@@ -50,7 +50,11 @@
         showYear: true,
         // Баннер главной сам включает трейлер, когда фокус постоял на карточке
         // (home.js спрашивает getHeroTrailers перед каждым отсчётом)
-        heroTrailers: true
+        heroTrailers: true,
+        // Убрать кнопки оценок зрителей («Огонь», «Лайк», «Дизлайк», «Какашка»)
+        // из карточки фильма: ни ставить, ни видеть варианты (catalog.js
+        // спрашивает getHideUserRatings, когда показывает строку)
+        hideUserRatings: false
     };
 
     // ==================== ТАБЛИЦЫ ЗНАЧЕНИЙ ====================
@@ -153,6 +157,7 @@
             return typeof v !== 'boolean' && v !== '' && isFinite(n) ? clampStep(n, SLIDERS.cardSize) : undefined;
         },
         heroTrailers: recBool,
+        hideUserRatings: recBool,
         showRatings: recBool,
         showYear: recBool,
         density: recEnum(DENSITIES),
@@ -168,7 +173,7 @@
     // Подписи для меню расширения: что именно поменяет «Применить рекомендуемые настройки»
     var RECOMMEND_LABELS = {
         catalogColumns: 'Колонки каталога', cardSize: 'Размер карточек',
-        heroTrailers: 'Трейлеры на главной', showRatings: 'Оценки', showYear: 'Год',
+        heroTrailers: 'Трейлеры на главной', hideUserRatings: 'Убрать оценки зрителей', showRatings: 'Оценки', showYear: 'Год',
         density: 'Плотность', borderRadius: 'Скругление', animations: 'Анимации',
         posterBrightness: 'Яркость постеров'
     };
@@ -359,6 +364,7 @@
         // Не !!: у тех, кто сохранял настройки до появления этой галки, ключа в
         // localStorage нет, и трейлеры выключились бы сами собой
         s.heroTrailers = s.heroTrailers !== false;
+        s.hideUserRatings = s.hideUserRatings === true;
         return s;
     }
 
@@ -865,6 +871,9 @@
         // посреди ряда и раскладка разъехалась бы (catalog.js: chunkAlignedToRows).
         try { if (typeof window.realignCatalogChunks === 'function') window.realignCatalogChunks(); } catch (e) { }
         syncHeroTrailers();
+        // Строку оценок в карточке прячет/возвращает catalog.js (там же класс
+        // has-user-ratings для вёрстки и сброс кэша фокуса)
+        try { if (typeof window.syncUserRatingsVisibility === 'function') window.syncUserRatingsVisibility(); } catch (e) { }
         tsLog('🎨 Настройки внешнего вида применены:', JSON.stringify(currentSettings));
     }
 
@@ -1182,6 +1191,7 @@
             '<div class="ui-customizer-group"><h3>Отображение элементов</h3>' +
             '<label class="ui-checkbox" data-check="showRatings"><input type="checkbox" id="ui-show-ratings"' + (currentSettings.showRatings ? ' checked' : '') + '><span>Показывать рейтинги</span></label>' +
             '<label class="ui-checkbox" data-check="showYear"><input type="checkbox" id="ui-show-year"' + (currentSettings.showYear ? ' checked' : '') + '><span>Показывать год</span></label>' +
+            '<label class="ui-checkbox" data-check="hideUserRatings"><input type="checkbox" id="ui-hide-user-ratings"' + (currentSettings.hideUserRatings ? ' checked' : '') + '><span>Убрать пользовательские оценки</span></label>' +
             '</div>' +
 
             '<div class="ui-customizer-group"><h3>Трейлеры на главной</h3>' +
@@ -1396,6 +1406,8 @@
         var r = document.getElementById('ui-show-ratings');
         var y = document.getElementById('ui-show-year');
         var t = document.getElementById('ui-hero-trailers');
+        var u = document.getElementById('ui-hide-user-ratings');
+        if (u) u.checked = !!currentSettings.hideUserRatings;
         if (r) r.checked = !!currentSettings.showRatings;
         if (y) y.checked = !!currentSettings.showYear;
         if (t) t.checked = currentSettings.heroTrailers !== false;
@@ -1444,6 +1456,12 @@
         if (year) year.addEventListener('change', function () {
             currentSettings.showYear = this.checked;
             applySettings();
+            autoSave();
+        });
+        var userRatings = document.getElementById('ui-hide-user-ratings');
+        if (userRatings) userRatings.addEventListener('change', function () {
+            currentSettings.hideUserRatings = this.checked;
+            applySettings();            // прячет/возвращает строку оценок в карточке
             autoSave();
         });
         var trailers = document.getElementById('ui-hero-trailers');
@@ -2045,6 +2063,7 @@
         getFocusColor: focusColor,
         getScrollAnim: scrollAnim,       // control.js: длительность твинов горизонтальной прокрутки
         getHeroTrailers: function () { return currentSettings.heroTrailers !== false; }, // home.js: заводить ли отсчёт трейлера
+        getHideUserRatings: function () { return currentSettings.hideUserRatings === true; }, // catalog.js: прятать кнопки оценок зрителей
         enterEmbedded: enterEmbedded,   // control.js: OK на пункте меню «Внешний вид»
         get: function () { return Object.assign({}, currentSettings); },
         // extensions.js: какие настройки расширение может рекомендовать и проверка значения

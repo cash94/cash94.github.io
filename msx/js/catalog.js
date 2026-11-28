@@ -5109,7 +5109,26 @@ function ensureUserRatingsRow() {
     return row;
 }
 
+/** «Внешний вид → Убрать пользовательские оценки»: строку кнопок не показываем */
+function userRatingsHiddenByUser() {
+    try { return !!(window.UICustomizer && UICustomizer.getHideUserRatings && UICustomizer.getHideUserRatings()); }
+    catch (e) { return false; }
+}
+
+/**
+ * Галку переключили (ui-customizer.js: applySettings) — строка открытой
+ * карточки прячется или возвращается сразу, без повторного открытия
+ */
+window.syncUserRatingsVisibility = function () {
+    var row = getEl('catalog-user-ratings');
+    if (!row) return;
+    setUserRatingsVisible(row, !userRatingsUnavailable && !!(userRatingsKey && userRatingsCache[userRatingsKey]));
+};
+
 function setUserRatingsVisible(row, visible) {
+    // Пользователь убрал оценки в настройках внешнего вида — ни кнопок, ни
+    // места под них. Счётчики грузятся как прежде: плашка «Зрители» остаётся
+    if (visible && userRatingsHiddenByUser()) visible = false;
     // Для вёрстки: на низком экране описание уступает строке оценок место
     // (styles.css, has-user-ratings) — :has() в Chrome 66 нет
     var dv = getEl('detail-view');

@@ -26,7 +26,8 @@
     focusColor: '#ff8c00',
     showRatings: true,
     showYear: true,
-    heroTrailers: true
+    heroTrailers: true,
+    hideUserRatings: false
   };
   var CARD_MAX_W = 260;
   var CARD_MAX_H = 460;
@@ -193,6 +194,7 @@
       return typeof v !== 'boolean' && v !== '' && isFinite(n) ? clampStep(n, SLIDERS.cardSize) : undefined;
     },
     heroTrailers: recBool,
+    hideUserRatings: recBool,
     showRatings: recBool,
     showYear: recBool,
     density: recEnum(DENSITIES),
@@ -211,6 +213,7 @@
     catalogColumns: 'Колонки каталога',
     cardSize: 'Размер карточек',
     heroTrailers: 'Трейлеры на главной',
+    hideUserRatings: 'Убрать оценки зрителей',
     showRatings: 'Оценки',
     showYear: 'Год',
     density: 'Плотность',
@@ -365,6 +368,7 @@
     s.showRatings = !!s.showRatings;
     s.showYear = !!s.showYear;
     s.heroTrailers = s.heroTrailers !== false;
+    s.hideUserRatings = s.hideUserRatings === true;
     return s;
   }
   var currentSettings;
@@ -627,6 +631,9 @@
       if (typeof window.realignCatalogChunks === 'function') window.realignCatalogChunks();
     } catch (e) {}
     syncHeroTrailers();
+    try {
+      if (typeof window.syncUserRatingsVisibility === 'function') window.syncUserRatingsVisibility();
+    } catch (e) {}
     tsLog('🎨 Настройки внешнего вида применены:', JSON.stringify(currentSettings));
   }
   var lastHeroTrailers = null;
@@ -714,7 +721,7 @@
     var overlay = document.createElement('div');
     overlay.id = 'ui-customizer-overlay';
     overlay.className = 'ui-customizer-overlay hidden';
-    overlay.innerHTML = '<div class="ui-customizer-panel" id="ui-customizer-panel" role="dialog" aria-label="Настройка интерфейса">' + '<div class="ui-customizer-header">' + '<div><h2>Внешний вид</h2>' + '<div class="ui-embed-hint">Всплывающим окном — в любом разделе: жёлтая кнопка пульта или клавиша «C».</div></div>' + '<button class="ui-customizer-close" id="ui-close-customizer" title="Закрыть"><i class="fi fi-rr-cross"></i></button>' + '</div>' + '<div class="ui-customizer-content">' + resolutionGroup() + '<div class="ui-customizer-group"><h3>Размер карточек и постеров</h3>' + '<div class="ui-customizer-hint">Один размер для сетки и для рядов-карусели. Максимум — 260 × 460.</div>' + sliderRow('cardSize', '120 × ' + posterHeight(SLIDERS.cardSize.min), CARD_MAX_W + ' × ' + CARD_MAX_H) + '</div>' + '<div class="ui-customizer-group"><h3>Шапка</h3>' + '<div class="ui-customizer-hint">Размер шрифта верхней строки: TorrStream, разделы, лупа, «Настройки», часы и дата. Не влезет в экран — шапка уменьшится до того, что влезает.</div>' + sliderRow('topbarScale', SLIDERS.topbarScale.min + '%', SLIDERS.topbarScale.max + '%') + '</div>' + '<div class="ui-customizer-group"><h3>Вид шапки</h3>' + '<div class="ui-customizer-hint">Разделы подписями или иконками: главная — домик, настройки — шестерёнка. Иконки занимают меньше места.</div>' + '<div class="ui-customizer-options">' + optionRow('topbarStyle', [['text', 'Текст'], ['icons', 'Иконки']]) + '</div></div>' + '<div class="ui-customizer-group"><h3>Экран «Настройки»</h3>' + '<div class="ui-customizer-hint">Размер всего экрана настроек — разделы, подписи, поля, переключатели, кнопки — и этой панели.</div>' + sliderRow('settingsScale', SLIDERS.settingsScale.min + '%', SLIDERS.settingsScale.max + '%') + '</div>' + '<div class="ui-customizer-group"><h3>Результаты поиска</h3>' + '<div class="ui-customizer-hint">Размер списка раздач в поиске по трекерам: название, трекер, размер, сиды, озвучки и отступы между ними.</div>' + sliderRow('searchScale', SLIDERS.searchScale.fmt(SLIDERS.searchScale.min), SLIDERS.searchScale.fmt(SLIDERS.searchScale.max)) + '</div>' + '<div class="ui-customizer-group"><h3>Количество колонок</h3>' + '<div class="ui-customizer-hint">«Авто» — колонки считаются из размера карточки.</div>' + '<div class="ui-customizer-options">' + optionRow('catalogColumns', [['auto', 'Авто'], ['3', '3'], ['4', '4'], ['5', '5'], ['6', '6'], ['7', '7'], ['8', '8']]) + '</div>' + '</div>' + '<div class="ui-customizer-group"><h3>Размер подписей карточки</h3>' + '<div class="ui-customizer-hint">Название под постером.</div>' + sliderRow('titleSize', SLIDERS.titleSize.min + ' px', SLIDERS.titleSize.max + ' px') + '<div class="ui-customizer-hint">Оценка на постере.</div>' + sliderRow('ratingSize', SLIDERS.ratingSize.min + ' px', SLIDERS.ratingSize.max + ' px') + '<div class="ui-customizer-hint">Тип: фильм или сериал.</div>' + sliderRow('typeSize', SLIDERS.typeSize.min + ' px', SLIDERS.typeSize.max + ' px') + '<div class="ui-customizer-hint">Год на постере.</div>' + sliderRow('yearSize', SLIDERS.yearSize.min + ' px', SLIDERS.yearSize.max + ' px') + '</div>' + '<div class="ui-customizer-group"><h3>Текст на баннере главной</h3>' + '<div class="ui-customizer-hint">Название, рейтинг с жанрами и описание. Кнопки и сам баннер не меняются.</div>' + sliderRow('heroTextScale', SLIDERS.heroTextScale.min + '%', SLIDERS.heroTextScale.max + '%') + '</div>' + '<div class="ui-customizer-group"><h3>Скругление углов</h3><div class="ui-customizer-options">' + optionRow('borderRadius', [['none', 'Без'], ['small', 'Малое'], ['medium', 'Среднее'], ['large', 'Большое']]) + '</div></div>' + '<div class="ui-customizer-group"><h3>Плотность интерфейса</h3><div class="ui-customizer-options">' + optionRow('density', [['compact', 'Компактный'], ['comfortable', 'Комфортный'], ['spacious', 'Просторный']]) + '</div></div>' + '<div class="ui-customizer-group"><h3>Анимации</h3><div class="ui-customizer-options">' + optionRow('animations', [['none', 'Отключить'], ['reduced', 'Быстрые'], ['normal', 'Обычные']]) + '</div></div>' + '<div class="ui-customizer-group"><h3>Анимация прокрутки рядов</h3>' + '<div class="ui-customizer-hint">Горизонтальное движение каруселей каталога и списков в карточке фильма. На слабых устройствах плавное движение может подтормаживать — выберите «Без анимации».</div>' + '<div class="ui-customizer-options">' + optionRow('scrollAnim', [['none', 'Без анимации'], ['fast', 'Быстрая'], ['smooth', 'Плавная']]) + '</div></div>' + '<div class="ui-customizer-group"><h3>Яркость постеров</h3><div class="ui-customizer-options">' + optionRow('posterBrightness', [['dim', 'Приглушённая'], ['normal', 'Обычная'], ['bright', 'Яркая']]) + '</div></div>' + '<div class="ui-customizer-group"><h3>Цвет фокуса</h3>' + '<div class="ui-customizer-hint">Цвет рамки вокруг выбранного элемента: карточки, кнопки, ряды, фильтры, плеер.</div>' + '<div class="ui-customizer-options ui-swatches">' + swatchRow() + '</div>' + '</div>' + '<div class="ui-customizer-group"><h3>Отображение элементов</h3>' + '<label class="ui-checkbox" data-check="showRatings"><input type="checkbox" id="ui-show-ratings"' + (currentSettings.showRatings ? ' checked' : '') + '><span>Показывать рейтинги</span></label>' + '<label class="ui-checkbox" data-check="showYear"><input type="checkbox" id="ui-show-year"' + (currentSettings.showYear ? ' checked' : '') + '><span>Показывать год</span></label>' + '</div>' + '<div class="ui-customizer-group"><h3>Трейлеры на главной</h3>' + '<div class="ui-customizer-hint">Постояв на карточке 5 секунд, баннер главной сам включает её трейлер вместо картинки. Выключите, если это мешает или тормозит на слабом устройстве.</div>' + '<label class="ui-checkbox" data-check="heroTrailers"><input type="checkbox" id="ui-hero-trailers"' + (currentSettings.heroTrailers ? ' checked' : '') + '><span>Автовоспроизведение трейлеров</span></label>' + '</div>' + '</div>' + '<div class="ui-customizer-footer">' + '<button class="ui-cust-btn" id="ui-reset-defaults">Сбросить</button>' + '<button class="ui-cust-btn primary" id="ui-apply-settings">Сохранить</button>' + '</div>' + '</div>';
+    overlay.innerHTML = '<div class="ui-customizer-panel" id="ui-customizer-panel" role="dialog" aria-label="Настройка интерфейса">' + '<div class="ui-customizer-header">' + '<div><h2>Внешний вид</h2>' + '<div class="ui-embed-hint">Всплывающим окном — в любом разделе: жёлтая кнопка пульта или клавиша «C».</div></div>' + '<button class="ui-customizer-close" id="ui-close-customizer" title="Закрыть"><i class="fi fi-rr-cross"></i></button>' + '</div>' + '<div class="ui-customizer-content">' + resolutionGroup() + '<div class="ui-customizer-group"><h3>Размер карточек и постеров</h3>' + '<div class="ui-customizer-hint">Один размер для сетки и для рядов-карусели. Максимум — 260 × 460.</div>' + sliderRow('cardSize', '120 × ' + posterHeight(SLIDERS.cardSize.min), CARD_MAX_W + ' × ' + CARD_MAX_H) + '</div>' + '<div class="ui-customizer-group"><h3>Шапка</h3>' + '<div class="ui-customizer-hint">Размер шрифта верхней строки: TorrStream, разделы, лупа, «Настройки», часы и дата. Не влезет в экран — шапка уменьшится до того, что влезает.</div>' + sliderRow('topbarScale', SLIDERS.topbarScale.min + '%', SLIDERS.topbarScale.max + '%') + '</div>' + '<div class="ui-customizer-group"><h3>Вид шапки</h3>' + '<div class="ui-customizer-hint">Разделы подписями или иконками: главная — домик, настройки — шестерёнка. Иконки занимают меньше места.</div>' + '<div class="ui-customizer-options">' + optionRow('topbarStyle', [['text', 'Текст'], ['icons', 'Иконки']]) + '</div></div>' + '<div class="ui-customizer-group"><h3>Экран «Настройки»</h3>' + '<div class="ui-customizer-hint">Размер всего экрана настроек — разделы, подписи, поля, переключатели, кнопки — и этой панели.</div>' + sliderRow('settingsScale', SLIDERS.settingsScale.min + '%', SLIDERS.settingsScale.max + '%') + '</div>' + '<div class="ui-customizer-group"><h3>Результаты поиска</h3>' + '<div class="ui-customizer-hint">Размер списка раздач в поиске по трекерам: название, трекер, размер, сиды, озвучки и отступы между ними.</div>' + sliderRow('searchScale', SLIDERS.searchScale.fmt(SLIDERS.searchScale.min), SLIDERS.searchScale.fmt(SLIDERS.searchScale.max)) + '</div>' + '<div class="ui-customizer-group"><h3>Количество колонок</h3>' + '<div class="ui-customizer-hint">«Авто» — колонки считаются из размера карточки.</div>' + '<div class="ui-customizer-options">' + optionRow('catalogColumns', [['auto', 'Авто'], ['3', '3'], ['4', '4'], ['5', '5'], ['6', '6'], ['7', '7'], ['8', '8']]) + '</div>' + '</div>' + '<div class="ui-customizer-group"><h3>Размер подписей карточки</h3>' + '<div class="ui-customizer-hint">Название под постером.</div>' + sliderRow('titleSize', SLIDERS.titleSize.min + ' px', SLIDERS.titleSize.max + ' px') + '<div class="ui-customizer-hint">Оценка на постере.</div>' + sliderRow('ratingSize', SLIDERS.ratingSize.min + ' px', SLIDERS.ratingSize.max + ' px') + '<div class="ui-customizer-hint">Тип: фильм или сериал.</div>' + sliderRow('typeSize', SLIDERS.typeSize.min + ' px', SLIDERS.typeSize.max + ' px') + '<div class="ui-customizer-hint">Год на постере.</div>' + sliderRow('yearSize', SLIDERS.yearSize.min + ' px', SLIDERS.yearSize.max + ' px') + '</div>' + '<div class="ui-customizer-group"><h3>Текст на баннере главной</h3>' + '<div class="ui-customizer-hint">Название, рейтинг с жанрами и описание. Кнопки и сам баннер не меняются.</div>' + sliderRow('heroTextScale', SLIDERS.heroTextScale.min + '%', SLIDERS.heroTextScale.max + '%') + '</div>' + '<div class="ui-customizer-group"><h3>Скругление углов</h3><div class="ui-customizer-options">' + optionRow('borderRadius', [['none', 'Без'], ['small', 'Малое'], ['medium', 'Среднее'], ['large', 'Большое']]) + '</div></div>' + '<div class="ui-customizer-group"><h3>Плотность интерфейса</h3><div class="ui-customizer-options">' + optionRow('density', [['compact', 'Компактный'], ['comfortable', 'Комфортный'], ['spacious', 'Просторный']]) + '</div></div>' + '<div class="ui-customizer-group"><h3>Анимации</h3><div class="ui-customizer-options">' + optionRow('animations', [['none', 'Отключить'], ['reduced', 'Быстрые'], ['normal', 'Обычные']]) + '</div></div>' + '<div class="ui-customizer-group"><h3>Анимация прокрутки рядов</h3>' + '<div class="ui-customizer-hint">Горизонтальное движение каруселей каталога и списков в карточке фильма. На слабых устройствах плавное движение может подтормаживать — выберите «Без анимации».</div>' + '<div class="ui-customizer-options">' + optionRow('scrollAnim', [['none', 'Без анимации'], ['fast', 'Быстрая'], ['smooth', 'Плавная']]) + '</div></div>' + '<div class="ui-customizer-group"><h3>Яркость постеров</h3><div class="ui-customizer-options">' + optionRow('posterBrightness', [['dim', 'Приглушённая'], ['normal', 'Обычная'], ['bright', 'Яркая']]) + '</div></div>' + '<div class="ui-customizer-group"><h3>Цвет фокуса</h3>' + '<div class="ui-customizer-hint">Цвет рамки вокруг выбранного элемента: карточки, кнопки, ряды, фильтры, плеер.</div>' + '<div class="ui-customizer-options ui-swatches">' + swatchRow() + '</div>' + '</div>' + '<div class="ui-customizer-group"><h3>Отображение элементов</h3>' + '<label class="ui-checkbox" data-check="showRatings"><input type="checkbox" id="ui-show-ratings"' + (currentSettings.showRatings ? ' checked' : '') + '><span>Показывать рейтинги</span></label>' + '<label class="ui-checkbox" data-check="showYear"><input type="checkbox" id="ui-show-year"' + (currentSettings.showYear ? ' checked' : '') + '><span>Показывать год</span></label>' + '<label class="ui-checkbox" data-check="hideUserRatings"><input type="checkbox" id="ui-hide-user-ratings"' + (currentSettings.hideUserRatings ? ' checked' : '') + '><span>Убрать пользовательские оценки</span></label>' + '</div>' + '<div class="ui-customizer-group"><h3>Трейлеры на главной</h3>' + '<div class="ui-customizer-hint">Постояв на карточке 5 секунд, баннер главной сам включает её трейлер вместо картинки. Выключите, если это мешает или тормозит на слабом устройстве.</div>' + '<label class="ui-checkbox" data-check="heroTrailers"><input type="checkbox" id="ui-hero-trailers"' + (currentSettings.heroTrailers ? ' checked' : '') + '><span>Автовоспроизведение трейлеров</span></label>' + '</div>' + '</div>' + '<div class="ui-customizer-footer">' + '<button class="ui-cust-btn" id="ui-reset-defaults">Сбросить</button>' + '<button class="ui-cust-btn primary" id="ui-apply-settings">Сохранить</button>' + '</div>' + '</div>';
     document.body.appendChild(overlay);
     updateActiveButtons();
     setupPanelListeners();
@@ -869,6 +876,8 @@
     var r = document.getElementById('ui-show-ratings');
     var y = document.getElementById('ui-show-year');
     var t = document.getElementById('ui-hero-trailers');
+    var u = document.getElementById('ui-hide-user-ratings');
+    if (u) u.checked = !!currentSettings.hideUserRatings;
     if (r) r.checked = !!currentSettings.showRatings;
     if (y) y.checked = !!currentSettings.showYear;
     if (t) t.checked = currentSettings.heroTrailers !== false;
@@ -907,6 +916,12 @@
     var year = document.getElementById('ui-show-year');
     if (year) year.addEventListener('change', function () {
       currentSettings.showYear = this.checked;
+      applySettings();
+      autoSave();
+    });
+    var userRatings = document.getElementById('ui-hide-user-ratings');
+    if (userRatings) userRatings.addEventListener('change', function () {
+      currentSettings.hideUserRatings = this.checked;
       applySettings();
       autoSave();
     });
@@ -1390,6 +1405,9 @@
     getScrollAnim: scrollAnim,
     getHeroTrailers: function () {
       return currentSettings.heroTrailers !== false;
+    },
+    getHideUserRatings: function () {
+      return currentSettings.hideUserRatings === true;
     },
     enterEmbedded: enterEmbedded,
     get: function () {

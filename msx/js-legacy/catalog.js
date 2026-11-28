@@ -3942,7 +3942,20 @@ function ensureUserRatingsRow() {
   actions.parentNode.insertBefore(row, actions);
   return row;
 }
+function userRatingsHiddenByUser() {
+  try {
+    return !!(window.UICustomizer && UICustomizer.getHideUserRatings && UICustomizer.getHideUserRatings());
+  } catch (e) {
+    return false;
+  }
+}
+window.syncUserRatingsVisibility = function () {
+  var row = getEl('catalog-user-ratings');
+  if (!row) return;
+  setUserRatingsVisible(row, !userRatingsUnavailable && !!(userRatingsKey && userRatingsCache[userRatingsKey]));
+};
 function setUserRatingsVisible(row, visible) {
+  if (visible && userRatingsHiddenByUser()) visible = false;
   var dv = getEl('detail-view');
   if (dv) dv.classList.toggle('has-user-ratings', !!visible);
   if (!row || row.classList.contains('hidden') === !visible) return;
