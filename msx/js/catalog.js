@@ -7089,6 +7089,18 @@ async function showCatalogDetail(item, index, posterUrl) {
     if (typeof Animations !== 'undefined' && typeof Animations.beginDetailSwap === 'function') {
         await Animations.beginDetailSwap();
     }
+    // #detail-view остаётся тем же прокручиваемым элементом при подмене.
+    // Сбрасываем позицию под скрывающей подложкой и отменяем прежний твин:
+    // иначе новая карточка проявляется снизу и едет к шапке за фокусом.
+    var detailView = getEl('detail-view');
+    if (detailView) {
+        if (typeof window.resetGridScrollTransform === 'function') window.resetGridScrollTransform(detailView);
+        if (typeof Animations !== 'undefined' && typeof Animations.tweenScroll === 'function') {
+            Animations.tweenScroll(detailView, { scrollTop: 0 }, { duration: 0 });
+        } else {
+            detailView.scrollTop = 0;
+        }
+    }
     // Остатки прошлой карточки (заголовок, постер, подзаголовок, метаданные,
     // блоки торрентного режима) снимаем ЗДЕСЬ, а не у вызывающей стороны:
     // к этому моменту карточка уже погасла, и разбор её на части никто не
