@@ -3,6 +3,29 @@
 (function () {
     'use strict';
 
+    if (window.WinterCache) WinterCache.onExpiry(function () {
+        // Удаляем напрямую: очистка должна работать и тогда, когда Web Worker
+        // не успел запуститься после открытия приложения 1 февраля.
+        if (!window.indexedDB) return;
+        var req;
+        try { req = indexedDB.open('CatalogFullCacheDB'); } catch (e) { return; }
+        req.onsuccess = function () {
+            var db = req.result;
+            if (!db.objectStoreNames.contains('catalogs')) { db.close(); return; }
+            try {
+                var tx = db.transaction('catalogs', 'readwrite');
+                var store = tx.objectStore('catalogs');
+                store.delete('newyear');
+                store.delete('christmas');
+                store.delete('holiday_classics');
+                tx.oncomplete = tx.onerror = tx.onabort = function () { db.close(); };
+            } catch (e) { db.close(); }
+        };
+        req.onerror = function () {
+            console.warn('⚠️ Не удалось очистить зимний кэш каталога');
+        };
+    });
+
     if (!window.CatalogWorker) {
         console.error('❌ catalog-idb-patch: CatalogWorker недоступен');
         return;
@@ -482,7 +505,9 @@
                 }
 
                 // Кэш свежий — сеть не трогаем
-                if (isFreshTimestamp(record.timestamp)) {
+                if (window.WinterCache && WinterCache.isKey(key)
+                    ? WinterCache.isFresh(record.timestamp, record.data.totalItems)
+                    : isFreshTimestamp(record.timestamp)) {
                     return;
                 }
 

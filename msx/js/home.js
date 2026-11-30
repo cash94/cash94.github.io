@@ -213,6 +213,9 @@
         // Отдаёт её модуль halloween-collection — url вместо source: 'tmdb',
         // формат ответа тот же. Модуль не установлен — 404, ряд пустой и не рисуется.
         { key: 'halloween', name: 'Хэллоуин', url: '/api/halloween/collection', season: 'halloween' },
+        { key: 'newyear', name: 'Новый год', url: '/api/newyear/collection', season: 'winter' },
+        { key: 'christmas', name: 'Рождество', url: '/api/christmas/collection', season: 'winter' },
+        { key: 'holiday_classics', name: 'Новогодняя классика', url: '/api/holiday_classics/collection', season: 'winter' },
         TRENDING_ROW,
         { key: 'pop_streaming', name: 'Что популярно · Онлайн', source: 'tmdb' },
         { key: 'pop_ontv', name: 'Что популярно · По ТВ', source: 'tmdb' },
@@ -575,6 +578,7 @@
     var ITEMS_SCHEMA_VERSION = 3;
     // Старый недельный ряд мог прийти из долгого кэша зеркала TMDB.
     var TRENDING_ITEMS_SCHEMA_VERSION = 5;
+    var WINTER_ITEMS_SCHEMA_VERSION = 4;
     var dbPromise = null;
 
     function openDb() {
@@ -613,10 +617,13 @@
     }
 
     function collectionSchemaVersion(key) {
+        if (window.WinterCache && WinterCache.isKey(key)) return WINTER_ITEMS_SCHEMA_VERSION;
         return key === TRENDING_ROW.key ? TRENDING_ITEMS_SCHEMA_VERSION : ITEMS_SCHEMA_VERSION;
     }
 
     function dbPut(key, items, ts) {
+        if (window.WinterCache && WinterCache.isKey(key) &&
+            !window.isSeasonActive('winter')) return Promise.resolve();
         return openDb().then(function (db) {
             if (!db) return;
             return new Promise(function (resolve) {
@@ -647,6 +654,23 @@
             });
         });
     }
+
+    function dbDeleteWinter() {
+        return openDb().then(function (db) {
+            if (!db) return;
+            return new Promise(function (resolve) {
+                try {
+                    var tx = db.transaction(DB_STORE, 'readwrite');
+                    var store = tx.objectStore(DB_STORE);
+                    store.delete('newyear');
+                    store.delete('christmas');
+                    store.delete('holiday_classics');
+                    tx.oncomplete = tx.onerror = tx.onabort = function () { resolve(); };
+                } catch (e) { resolve(); }
+            });
+        });
+    }
+    if (window.WinterCache) WinterCache.onExpiry(dbDeleteWinter);
 
     // ==================== ДАННЫЕ РЯДОВ ====================
 
@@ -700,12 +724,13 @@
     function loadCollectionItems(cfg, keepCurrent) {
         var ttl = HOME.TTL_MS;
         return dbGet(cfg.key).then(function (rec) {
+            var winter = window.WinterCache && WinterCache.isKey(cfg.key);
             var fresh = rec && rec.items && rec.items.length &&
                 rec.v === collectionSchemaVersion(cfg.key) &&
-                (Date.now() - (rec.ts || 0)) < ttl;
+                (winter ? WinterCache.isFresh(rec.ts) : (Date.now() - (rec.ts || 0)) < ttl);
             if (fresh) {
-                noteRowExpiry(cfg.key, rec.ts);
-                return rec.items;
+                if (!winter) noteRowExpiry(cfg.key, rec.ts);
+                return rec.items.slice(0, HOME.ITEMS_PER_ROW);
             }
 
             // Подборки Кинопоиска и сезонные отдают модули-расширения, всё
@@ -727,20 +752,23 @@
                         var ts = now;
                         if (data.stale) ts = now - ttl + HOME.STALE_RETRY_MS;
                         else if (typeof data.age === 'number' && data.age > 0 && data.age < ttl) ts = now - data.age;
-                        if (data.stale && keepCurrent) {
+                        if (data.stale && keepCurrent && !winter) {
                             noteRowExpiry(cfg.key, ts);
                             return [];
                         }
-                        // Запись в IndexedDB не блокирует показ ряда
-                        dbPut(cfg.key, data.items, ts);
-                        noteRowExpiry(cfg.key, ts);
-                        return data.items;
+                        // В ряду и его IndexedDB-кэше не более 20 карточек,
+                        // даже если модуль вернул всю категорию.
+                        var rowItems = data.items.slice(0, HOME.ITEMS_PER_ROW);
+                        dbPut(cfg.key, rowItems, ts);
+                        if (!winter) noteRowExpiry(cfg.key, ts);
+                        return rowItems;
                     }
                     if (isTrending) trendingCheckAt = Date.now() + HOME.STALE_RETRY_MS;
                     if (keepCurrent) return [];
-                    if (rec && rec.items && rec.items.length) {
+                    if (rec && rec.items && rec.items.length &&
+                        (!winter || WinterCache.isFresh(rec.ts))) {
                         console.warn('🏠 Подборка ' + cfg.key + ': сеть недоступна, берём старый кэш');
-                        return rec.items;
+                        return rec.items.slice(0, HOME.ITEMS_PER_ROW);
                     }
                     return [];
                 });
@@ -2681,6 +2709,9 @@
      */
     var CATEGORY_ART = {
         halloween: { icon: 'pumpkin', c1: '#ff8a1f', c2: '#3d1403' },
+        newyear: { icon: 'snowflake', c1: '#3b88d6', c2: '#102744' },
+        christmas: { icon: 'gift', c1: '#c93d4b', c2: '#3c1020' },
+        holiday_classics: { icon: 'star', c1: '#b9993e', c2: '#3d2b0b' },
         movie: { icon: 'film', c1: '#e5383b', c2: '#33090e' },
         tv: { icon: 'tv-retro', c1: '#3a86ff', c2: '#0a1a40' },
         cartoons: { icon: 'balloons', c1: '#ffb703', c2: '#4d2a00' },

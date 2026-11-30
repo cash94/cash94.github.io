@@ -30,10 +30,10 @@
     },
     "halloween-collection": {
       "name": "halloween-collection",
-      "version": "1.0.1",
-      "description": "Сезонная подборка «Хэллоуин» по ключевому слову TMDB: ряд главной (20 фильмов) и категория каталога (все фильмы и сериалы). Показ — только в сезон, решает фронт.",
+      "version": "1.2.0",
+      "description": "Сезонные подборки «Хэллоуин», «Новый год», «Рождество» и «Новогодняя классика». Зимние категории содержат по 100 разных фильмов и мультфильмов, ряды главной — до 20 карточек; показ с 1 декабря по 31 января.",
       "url": "https://cash94.github.io/torrstream-modules/halloween-collection/module.js",
-      "sha256": "d51e6ec94058554a84558a5b402ee6ef5fdf5455e35c902feda61cda8752943a"
+      "sha256": "c65ed98a9347a0ee6547feb1446da0c002284436bcd9498c04ea5cd1f3881475"
     },
     "smart-search": {
       "name": "smart-search",

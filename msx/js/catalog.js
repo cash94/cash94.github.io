@@ -232,12 +232,20 @@ var CATALOG_CONFIG = {
     favorites: { name: 'Избранное', url: null, mediaType: 'favorites', isFavorites: true }
 };
 
-// Сезонная категория (SEASONS в config.js) встаёт первым рядом и только в
-// сезон. Каталог целиком — модуль halloween-collection, формат как у /api/rus.
+// Сезонные категории (SEASONS в config.js) встают первыми рядами в свой сезон.
+// Каталог целиком — модуль halloween-collection, формат как у /api/rus.
 // Объект пересобирается, потому что порядок ключей — это порядок рядов.
-if (isSeasonActive('halloween')) {
+if (isSeasonActive('halloween') || isSeasonActive('winter')) {
     CATALOG_CONFIG = (function (base) {
-        var cfg = { halloween: { name: 'Хэллоуин', url: SERVER_URL + '/api/halloween', mediaType: 'movie' } };
+        var cfg = {};
+        if (isSeasonActive('halloween')) {
+            cfg.halloween = { name: 'Хэллоуин', url: SERVER_URL + '/api/halloween', mediaType: 'movie' };
+        }
+        if (isSeasonActive('winter')) {
+            cfg.newyear = { name: 'Новый год', url: SERVER_URL + '/api/newyear', mediaType: 'movie' };
+            cfg.christmas = { name: 'Рождество', url: SERVER_URL + '/api/christmas', mediaType: 'movie' };
+            cfg.holiday_classics = { name: 'Новогодняя классика', url: SERVER_URL + '/api/holiday_classics', mediaType: 'movie' };
+        }
         for (var k in base) if (base.hasOwnProperty(k)) cfg[k] = base[k];
         return cfg;
     })(CATALOG_CONFIG);

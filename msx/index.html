@@ -137,21 +137,21 @@
       "js/app.js": "51c477b3",
       "js/best-torrents-pick.js": "cd63487a",
       "js/best-torrents.js": "b0a98d04",
-      "js/catalog-idb-patch.js": "e1da61e4",
+      "js/catalog-idb-patch.js": "0eb7fb25",
       "js/catalog-worker-bridge.js": "7f94619a",
       "js/catalog-worker-patch.js": "7a059c17",
       "js/catalog-worker-posters-batch-patch.js": "36ae1c5c",
       "js/catalog-worker-posters-patch.js": "73a2970b",
-      "js/catalog-worker.js": "a8782e3d",
-      "js/catalog.js": "21a0e5c0",
+      "js/catalog-worker.js": "22f0a172",
+      "js/catalog.js": "b4cf735b",
       "js/category-banners.js": "46ea538e",
-      "js/config.js": "379b83f0",
+      "js/config.js": "7ab41e3c",
       "js/control.js": "f4530bd0",
       "js/donate.js": "d7b37dd5",
       "js/episode-picker.js": "06c66e2c",
       "js/extensions.js": "8d2a0a9a",
       "js/favorites-db.js": "8772a3b7",
-      "js/home.js": "8ad8de4c",
+      "js/home.js": "6abad93b",
       "js/magnet-store.js": "804dc285",
       "js/nav.js": "02a98d5e",
       "js/osk.js": "a9e73b09",
@@ -270,7 +270,8 @@
       window.SEASONS = {
         // Ряд главной и категория каталога — модуль halloween-collection;
         // паутина на часах, паук на заголовке, ведьма на заглушке загрузчика
-        halloween: { from: [10, 24], to: [11, 1] }
+        halloween: { from: [10, 24], to: [11, 1] },
+        winter: { from: [12, 1], to: [1, 31] }
       };
       window.isSeasonActive = function (name) {
         var s = window.SEASONS[name];

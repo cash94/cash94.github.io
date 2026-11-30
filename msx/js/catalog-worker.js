@@ -1490,6 +1490,11 @@ function catalogIdbGetRecord(key) {
 }
 
 function catalogIdbPutRecord(key, data, timestamp) {
+  if (isWinterCatalogKey(key)) {
+    var d = new Date();
+    var md = (d.getMonth() + 1) * 100 + d.getDate();
+    if (md < 1201 && md > 131) return Promise.resolve(false);
+  }
   if (!key || !data) return Promise.resolve(false);
 
   return openCatalogIdb().then(function (db) {
@@ -1567,6 +1572,21 @@ function isCatalogIdbFresh(timestamp) {
   return Date.now() - timestamp < CATALOG_IDB_DB.maxAgeMs;
 }
 
+function isWinterCatalogKey(key) {
+  return key === 'newyear' || key === 'christmas' || key === 'holiday_classics';
+}
+
+function isWinterCatalogFresh(record) {
+  if (!record || !record.timestamp || !record.data ||
+      !record.data.totalItems || record.data.totalItems < 100) return false;
+  var d = new Date();
+  var md = (d.getMonth() + 1) * 100 + d.getDate();
+  if (md < 1201 && md > 131) return false;
+  var year = d.getMonth() === 0 ? d.getFullYear() - 1 : d.getFullYear();
+  return record.timestamp >= new Date(year, 11, 1).getTime() &&
+    record.timestamp < new Date(year + 1, 1, 1).getTime();
+}
+
 function normalizeFullCatalogData(responseData) {
   var items = responseData && Array.isArray(responseData.items)
     ? responseData.items
@@ -1600,7 +1620,9 @@ function getFullCatalogFresh(key, url, limit) {
 
   var promise = catalogIdbGetRecord(key).then(function (record) {
     // 1. Если есть свежий кэш в IndexedDB — возвращаем без сети
-    if (record && record.data && isCatalogIdbFresh(record.timestamp)) {
+    if (record && record.data &&
+        (isWinterCatalogKey(key) ? isWinterCatalogFresh(record) :
+            isCatalogIdbFresh(record.timestamp))) {
       return {
         source: 'idb',
         key: key,
