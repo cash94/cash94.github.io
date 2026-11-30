@@ -202,6 +202,7 @@
     };
 
     // Порядок рядов сверху вниз. key для подборок TMDB — это preset эндпоинта.
+    var TRENDING_ROW = { key: 'trending_week', name: 'В тренде на этой неделе', source: 'tmdb' };
     var HOME_ROWS = [
         { key: 'history', name: 'Продолжить просмотр', source: 'history' },
         // Плитки категорий каталога (CATALOG_CONFIG в catalog.js) — вместо
@@ -212,7 +213,7 @@
         // Отдаёт её модуль halloween-collection — url вместо source: 'tmdb',
         // формат ответа тот же. Модуль не установлен — 404, ряд пустой и не рисуется.
         { key: 'halloween', name: 'Хэллоуин', url: '/api/halloween/collection', season: 'halloween' },
-        { key: 'trending_week', name: 'В тренде на этой неделе', source: 'tmdb' },
+        TRENDING_ROW,
         { key: 'pop_streaming', name: 'Что популярно · Онлайн', source: 'tmdb' },
         { key: 'pop_ontv', name: 'Что популярно · По ТВ', source: 'tmdb' },
         { key: 'pop_rent', name: 'Что популярно · Напрокат', source: 'tmdb' },
@@ -534,7 +535,7 @@
         return backdropFailed || !box.classList.contains('home-hero-empty');
     }
 
-    function homeFetch(url) {
+    function homeFetch(url, bypassCache) {
         return new Promise(function (resolve) {
             var ctrl = null;
             try { ctrl = new AbortController(); } catch (e) { ctrl = null; }
@@ -544,6 +545,7 @@
             // История, подборки, детали — через фоновый поток (BgFetch в
             // poster-prefetch.js): запрос и разбор JSON идут в воркере
             var init = ctrl ? { signal: ctrl.signal } : {};
+            if (bypassCache) init.cache = 'no-store';
             (window.bgFetch ? window.bgFetch(url, init) : fetch(url, init))
                 .then(function (r) {
                     if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -571,6 +573,8 @@
     // 3 — элементы несут logo (логотип названия): подборки, сохранённые раньше,
     // перезапрашиваем разом, а не спрашиваем логотип на каждой карточке.
     var ITEMS_SCHEMA_VERSION = 3;
+    // Старый недельный ряд мог прийти из долгого кэша зеркала TMDB.
+    var TRENDING_ITEMS_SCHEMA_VERSION = 5;
     var dbPromise = null;
 
     function openDb() {
@@ -608,6 +612,10 @@
         });
     }
 
+    function collectionSchemaVersion(key) {
+        return key === TRENDING_ROW.key ? TRENDING_ITEMS_SCHEMA_VERSION : ITEMS_SCHEMA_VERSION;
+    }
+
     function dbPut(key, items, ts) {
         return openDb().then(function (db) {
             if (!db) return;
@@ -615,7 +623,7 @@
                 try {
                     var tx = db.transaction(DB_STORE, 'readwrite');
                     tx.objectStore(DB_STORE).put({
-                        key: key, items: items, ts: ts || Date.now(), v: ITEMS_SCHEMA_VERSION
+                        key: key, items: items, ts: ts || Date.now(), v: collectionSchemaVersion(key)
                     });
                     tx.oncomplete = function () { resolve(); };
                     tx.onerror = function () { resolve(); };
@@ -670,8 +678,12 @@
 
     // Подборки на экране устареют к этому моменту — тогда главную пересобираем
     // при возврате на неё (showHome) или при выходе приложения из фона
-    function noteRowExpiry(ts) {
+    function noteRowExpiry(key, ts) {
         var at = ts + HOME.TTL_MS;
+        if (key === TRENDING_ROW.key) {
+            trendingCheckAt = at;
+            return;
+        }
         if (!homeState.staleAt || at < homeState.staleAt) homeState.staleAt = at;
     }
 
@@ -685,14 +697,14 @@
      * полей баннера) → запрос к серверу и перезапись.
      * Сеть молчит → рисуем что было; и этого нет — ряд не показываем.
      */
-    function loadCollectionItems(cfg) {
+    function loadCollectionItems(cfg, keepCurrent) {
         var ttl = HOME.TTL_MS;
         return dbGet(cfg.key).then(function (rec) {
             var fresh = rec && rec.items && rec.items.length &&
-                rec.v === ITEMS_SCHEMA_VERSION &&
+                rec.v === collectionSchemaVersion(cfg.key) &&
                 (Date.now() - (rec.ts || 0)) < ttl;
             if (fresh) {
-                noteRowExpiry(rec.ts);
+                noteRowExpiry(cfg.key, rec.ts);
                 return rec.items;
             }
 
@@ -704,7 +716,8 @@
                 ? serverUrl() + '/api/kinopoisk/collection?preset=' + encodeURIComponent(cfg.key)
                 : serverUrl() + '/api/tmdb/collection?preset=' + encodeURIComponent(cfg.key);
 
-            return homeFetch(url).then(function (data) {
+            var isTrending = cfg.key === TRENDING_ROW.key;
+            return homeFetch(url, isTrending).then(function (data) {
                     if (data && data.success && data.items && data.items.length) {
                         // Срок считаем от того, когда сервер (или модуль) сам
                         // собрал подборку (age — разница, а не время: часы
@@ -714,11 +727,17 @@
                         var ts = now;
                         if (data.stale) ts = now - ttl + HOME.STALE_RETRY_MS;
                         else if (typeof data.age === 'number' && data.age > 0 && data.age < ttl) ts = now - data.age;
+                        if (data.stale && keepCurrent) {
+                            noteRowExpiry(cfg.key, ts);
+                            return [];
+                        }
                         // Запись в IndexedDB не блокирует показ ряда
                         dbPut(cfg.key, data.items, ts);
-                        noteRowExpiry(ts);
+                        noteRowExpiry(cfg.key, ts);
                         return data.items;
                     }
+                    if (isTrending) trendingCheckAt = Date.now() + HOME.STALE_RETRY_MS;
+                    if (keepCurrent) return [];
                     if (rec && rec.items && rec.items.length) {
                         console.warn('🏠 Подборка ' + cfg.key + ': сеть недоступна, берём старый кэш');
                         return rec.items;
@@ -726,6 +745,81 @@
                     return [];
                 });
         });
+    }
+
+    // Недельный тренд проверяем по таймеру, даже если главную не покидали.
+    var trendingCheckAt = 0;
+    var trendingCheckTimer = null;
+    var trendingCheckPending = false;
+    var trendingItemsSignature = null;
+
+    function scheduleTrendingCheck() {
+        clearTimeout(trendingCheckTimer);
+        if (!trendingCheckAt || trendingCheckPending || homeState.loading ||
+            !homeState.built || document.hidden || !isHomeVisible()) return;
+        trendingCheckTimer = setTimeout(checkTrendingRow, Math.max(0, trendingCheckAt - Date.now()));
+    }
+
+    function checkTrendingRow() {
+        if (homeState.loading || !homeState.built || document.hidden || !isHomeVisible()) return;
+        if (Date.now() < trendingCheckAt) { scheduleTrendingCheck(); return; }
+
+        var data = homeState.data;
+        trendingCheckPending = true;
+        loadCollectionItems(TRENDING_ROW, !!data[TRENDING_ROW.key]).then(function (items) {
+            // Пока шёл запрос, главную могли пересобрать.
+            if (homeState.built && homeState.data === data && items.length) syncTrendingRow(items);
+        }).catch(function () {
+            trendingCheckAt = Date.now() + HOME.STALE_RETRY_MS;
+        }).then(function () {
+            trendingCheckPending = false;
+            scheduleTrendingCheck();
+        });
+    }
+
+    function syncTrendingRow(items) {
+        var key = TRENDING_ROW.key;
+        var oldItems = homeState.data[key] || [];
+        if (oldItems.length && JSON.stringify(items) === trendingItemsSignature) return;
+
+        var index = homeState.rowKeys.indexOf(key);
+        if (index < 0) {
+            var container = el('home-rows');
+            if (!container) return;
+            // Если при запуске TMDB не ответил, восстанавливаем ряд на его месте.
+            index = homeState.rowKeys.length;
+            for (var i = HOME_ROWS.indexOf(TRENDING_ROW) + 1; i < HOME_ROWS.length; i++) {
+                var next = homeState.rowKeys.indexOf(HOME_ROWS[i].key);
+                if (next !== -1) { index = next; break; }
+            }
+            var nextRow = homeState.rowEls[index] || null;
+            container.insertBefore(createHomeRow(TRENDING_ROW, items, index), nextRow);
+            if (index <= homeState.activeRow) homeState.activeRow++;
+            updateRowCounters();
+            invalidateFocus();
+            return;
+        }
+
+        var oldRow = homeState.rowEls[index];
+        var focused = oldRow.querySelector('.catalog-row-card.focused');
+        var oldCol = focused ? parseInt(focused.dataset.itemIndex, 10) : homeState.rowCols[index];
+        var anchor = heroKey(oldItems[oldCol]);
+        var col = Math.min(oldCol, items.length - 1);
+        for (var j = 0; anchor && j < items.length; j++) {
+            if (heroKey(items[j]) === anchor) { col = j; break; }
+        }
+        var row = createHomeRow(TRENDING_ROW, items, index, 1);
+        row.className = oldRow.className;
+        oldRow.parentNode.replaceChild(row, oldRow);
+        homeState.rowCols[index] = col;
+        if (homeState.lastRowKey === key) homeState.lastColIndex = col;
+        delete prefetchedRows[key];
+        updateRowCounters();
+        invalidateFocus();
+        if (homeState.activeRow === index && isHomeVisible()) {
+            loadRowPosters(index);
+            if (focused && isHomeFocusable()) focusCard(index, col);
+        }
     }
 
     /**
@@ -2615,7 +2709,7 @@
             '<i class="fi fi-rr-' + a.icon + ' home-cat-watermark"></i>' + mark + '</div>';
     }
 
-    function createHomeRow(cfg, items) {
+    function createHomeRow(cfg, items, index, replaceCount) {
         var row = document.createElement('section');
         // Ряд появляется скрытым: показан всегда ровно один, его выбирает
         // setActiveRow (стрелки вверх/вниз)
@@ -2647,6 +2741,8 @@
             viewport._txTrack = track;
         }
 
+        // Баннер может дополнить объекты после отрисовки. Сравниваем с исходным ответом.
+        if (cfg.key === TRENDING_ROW.key) trendingItemsSignature = JSON.stringify(items);
         homeState.data[cfg.key] = items;
 
         var cards = [];
@@ -2662,10 +2758,12 @@
         carousel.appendChild(viewport);
         row.appendChild(carousel);
 
-        homeState.rows.push(cards);
-        homeState.rowEls.push(row);
-        homeState.rowKeys.push(cfg.key);
-        homeState.rowCols.push(0);
+        if (index == null) index = homeState.rowKeys.length;
+        if (replaceCount == null) replaceCount = 0;
+        homeState.rows.splice(index, replaceCount, cards);
+        homeState.rowEls.splice(index, replaceCount, row);
+        homeState.rowKeys.splice(index, replaceCount, cfg.key);
+        homeState.rowCols.splice(index, replaceCount, 0);
         return row;
     }
 
@@ -4182,6 +4280,7 @@
             loadHomeRows().then(function (ok) {
                 homeState.loading = false;
                 homeState.built = !!ok;
+                scheduleTrendingCheck();
             });
             return true;
         }
@@ -4196,6 +4295,7 @@
         homeState.activated = true;
         setActiveRow(Math.min(homeState.activeRow, Math.max(0, homeState.rowEls.length - 1)));
         updateHistoryResume();
+        scheduleTrendingCheck();
 
         requestAnimationFrame(function () {
             if (!isHomeFocusable()) return;
@@ -4311,6 +4411,7 @@
                 showHome({ restoreFocus: true });
                 return;
             }
+            scheduleTrendingCheck();
             var f = document.querySelector('.focused');
             if (f && findCardPosition(f)) setHeroFromCard(f);
         });
