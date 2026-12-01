@@ -1,10 +1,10 @@
 // donate.js — окно доната.
 //
 // Вид — по макету «Донат: сейчас и после» (Figma): тёмная панель, оранжевый
-// акцент, чёрно-белый QR на белой плашке, две кнопки. На телевизоре и
+// акцент, чёрно-белые QR-коды на белых плашках. На телевизоре и
 // компьютере — окно по центру, размеры в vh от кадра 1920×1080, как у окна
 // описания сцены (catalog.js). На телефоне — нижняя шторка без QR: свой же
-// экран камерой не отсканировать, поэтому там главное — кнопка.
+// экран камерой не отсканировать, поэтому там доступны прямые ссылки.
 //
 // Пульт: экран 'donate' ведёт своя стратегия в ScreenStrategies (см. внизу).
 // Без неё стрелки и OK в окне не делали ничего, фокус оставался на вкладке
@@ -13,6 +13,9 @@
 var DONATE_URL = 'https://pay.cloudtips.ru/p/d3985402';
 var DONATE_URL_LABEL = 'pay.cloudtips.ru/p/d3985402';
 var DONATE_QR = 'https://cash94.github.io/msx/qr-donate.png';
+var DONATE_BOOSTY_URL = 'https://boosty.to/j0hnny94/donate';
+// PNG для DONATE_BOOSTY_URL встроен, чтобы QR-код не зависел от внешнего сервиса.
+var DONATE_BOOSTY_QR = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACUAAAAlAQAAAADt5R2uAAAA0UlEQVR42mP8z8DA8JOJgYGBgQGZZPmo6v3Agol9z1t5Bqa/7Yc+MbAw/H58fzkTA5cXAwMTc4MSHwPTT4vviQwM/z9J1v9g/DKF230eE/dW/1wGxk8TT7w8wsL9yDG4gfFDkvqHfhYuzb1P+Jn+PVhygoHh76Ml734w/Of5l/SD6f8LXTYGph/+B54yMPz5UnD1B8PvmJ2MPxj/f1pym4Phg+iGoB+M328t/cPG8CXiNMsPxi8x32KvMjEwvO5iYPh+43vVD6afVqZfGBhx+AIADvRUvTN7wSAAAAAASUVORK5CYII=';
 
 var donateOverlay = null;
 
@@ -28,9 +31,15 @@ function initDonateOverlay() {
             '<div class="donate-handle"></div>' +
             '<div class="donate-qr-col">' +
                 '<div class="donate-qr-card">' +
-                    '<img src="' + DONATE_QR + '" alt="QR-код страницы доната" class="donate-qr-image">' +
+                    '<img src="' + DONATE_QR + '" alt="QR-код CloudTips" class="donate-qr-image">' +
                 '</div>' +
                 '<div class="donate-qr-url">' + DONATE_URL_LABEL + '</div>' +
+            '</div>' +
+            '<div class="donate-qr-col">' +
+                '<div class="donate-qr-card">' +
+                    '<img src="' + DONATE_BOOSTY_QR + '" alt="QR-код Boosty" class="donate-qr-image donate-qr-image-boosty">' +
+                '</div>' +
+                '<div class="donate-qr-url">Boosty</div>' +
             '</div>' +
             '<div class="donate-main">' +
                 '<div class="donate-badge"><i class="fi fi-rr-hand-holding-heart"></i></div>' +
@@ -46,7 +55,8 @@ function initDonateOverlay() {
                     '<span class="donate-chip">Банковская карта</span>' +
                 '</div>' +
                 '<div class="donate-actions">' +
-                    '<a class="donate-btn donate-btn-primary" id="donate-open-btn" href="' + DONATE_URL + '" target="_blank" rel="noopener noreferrer">Открыть страницу доната</a>' +
+                    '<a class="donate-btn donate-btn-primary" id="donate-open-btn" href="' + DONATE_URL + '" target="_blank" rel="noopener noreferrer">Открыть CloudTips</a>' +
+                    '<a class="donate-btn donate-btn-primary" href="' + DONATE_BOOSTY_URL + '" target="_blank" rel="noopener noreferrer">Открыть Boosty</a>' +
                     // id прежний: по нему home.js возвращает фокус после закрытия
                     '<button type="button" class="donate-btn donate-btn-secondary" id="donate-close-btn">Позже</button>' +
                 '</div>' +
@@ -57,10 +67,10 @@ function initDonateOverlay() {
     document.body.appendChild(donateOverlay);
 
     // Нет картинки — прячем плашку, а не показываем битую иконку
-    var qrImg = donateOverlay.querySelector('.donate-qr-image');
-    if (qrImg) {
-        qrImg.addEventListener('error', function () {
-            var col = donateOverlay.querySelector('.donate-qr-col');
+    var qrImages = donateOverlay.querySelectorAll('.donate-qr-image');
+    for (var i = 0; i < qrImages.length; i++) {
+        qrImages[i].addEventListener('error', function () {
+            var col = this.closest('.donate-qr-col');
             if (col) col.style.display = 'none';
         });
     }
@@ -81,7 +91,7 @@ function initDonateOverlay() {
  * тот же медиазапрос, что в стилях ниже): окно по центру на ТВ не трогаем.
  * Касание короче DONATE_SWIPE_START_PX — обычный тап по кнопке.
  */
-var DONATE_SHEET_MQ = '(orientation: portrait), (max-height: 559px)';
+var DONATE_SHEET_MQ = '(max-aspect-ratio: 6/5), (max-height: 559px), (max-width: 1024px) and (hover: none) and (pointer: coarse)';
 var DONATE_SWIPE_START_PX = 8;
 var DONATE_SWIPE_CLOSE_SHARE = 0.3;
 var DONATE_SWIPE_FLICK_PX_MS = 0.5;
@@ -194,7 +204,7 @@ function showDonateOverlay() {
     if (!donateOverlay) return;
     AppState.currentScreen = 'donate';
     donateOverlay.classList.remove('hidden');
-    // Фокус — на «Открыть страницу доната». Ставим после кадра: до этого
+    // Фокус — на «Открыть CloudTips». Ставим после кадра: до этого
     // кнопки ещё не разложены и offsetParent у них null. На сенсорном экране
     // рамка фокуса ни к чему; если так ответит и какой-то ТВ, первое же
     // нажатие стрелки или OK поставит фокус (стратегия ниже).
@@ -245,7 +255,7 @@ function toggleDonateOverlay() {
     }
 }
 
-// Пульт в окне доната. Кнопок две, в ряд (на телефоне — столбиком, но там
+// Пульт в окне доната. Кнопки в ряд (на телефоне — столбиком, но там
 // пульта нет): влево/вверх — предыдущая, вправо/вниз — следующая, без
 // перескока по кругу. OK нажимает кнопку в фокусе.
 function registerDonateStrategy() {
@@ -319,12 +329,13 @@ function addDonateStyles() {
         '@keyframes donateFadeIn { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }',
         '.donate-handle { display: none; }',
 
-        '.donate-qr-col { -webkit-flex: none; flex: none; margin-right: ' + u(56) + ';',
+        '.donate-qr-col { -webkit-flex: none; flex: none; margin-right: ' + u(28) + ';',
         '  display: -webkit-flex; display: flex; -webkit-flex-direction: column; flex-direction: column;',
         '  -webkit-align-items: center; align-items: center; }',
-        '.donate-qr-card { box-sizing: border-box; width: ' + u(360) + '; height: ' + u(360) + '; padding: ' + u(20) + ';',
+        '.donate-qr-card { box-sizing: border-box; width: ' + u(260) + '; height: ' + u(260) + '; padding: ' + u(12) + ';',
         '  background: #fff; border-radius: ' + u(24) + '; }',
         '.donate-qr-image { display: block; width: 100%; height: 100%; }',
+        '.donate-qr-image-boosty { image-rendering: pixelated; }',
         '.donate-qr-url { margin-top: ' + u(20) + '; font-size: ' + u(20) + '; line-height: ' + u(26) + '; color: #83838f; }',
 
         '.donate-main { -webkit-flex: none; flex: none; width: ' + u(592) + '; }',
@@ -347,7 +358,7 @@ function addDonateStyles() {
         '.donate-actions { margin-top: ' + u(44) + '; display: -webkit-flex; display: flex; }',
         '.donate-btn { box-sizing: border-box; display: -webkit-inline-flex; display: inline-flex;',
         '  -webkit-align-items: center; align-items: center; -webkit-justify-content: center; justify-content: center;',
-        '  height: ' + u(64) + '; padding: 0 ' + u(36) + '; border: none; border-radius: ' + u(12) + ';',
+        '  height: ' + u(64) + '; padding: 0 ' + u(24) + '; border: none; border-radius: ' + u(12) + ';',
         '  font-family: inherit; font-size: ' + u(24) + '; font-weight: 600; white-space: nowrap;',
         '  text-decoration: none; cursor: pointer; outline: none; }',
         '.donate-btn-primary { margin-right: ' + u(16) + '; background: #fff; color: #000; }',
@@ -362,7 +373,7 @@ function addDonateStyles() {
         '@media (hover: none) and (pointer: coarse) { .donate-hint { display: none; } }',
 
         // Телефон (и любой низкий экран) — нижняя шторка в пикселях
-        '@media (orientation: portrait), (max-height: 559px) {',
+        '@media ' + DONATE_SHEET_MQ + ' {',
         '  .donate-overlay { -webkit-align-items: flex-end; align-items: flex-end; }',
         '  .donate-overlay-panel { display: block; width: 100%; max-width: 600px; max-height: 92vh;',
         '    padding: 12px 24px 34px; border-radius: 28px 28px 0 0; border: none;',
@@ -387,7 +398,7 @@ function addDonateStyles() {
         '  .donate-btn-primary { margin: 0 0 10px; }',
         '}',
         '@supports (padding-bottom: env(safe-area-inset-bottom)) {',
-        '  @media (orientation: portrait), (max-height: 559px) {',
+        '  @media ' + DONATE_SHEET_MQ + ' {',
         '    .donate-overlay-panel { padding-bottom: calc(34px + env(safe-area-inset-bottom)); }',
         '  }',
         '}',
