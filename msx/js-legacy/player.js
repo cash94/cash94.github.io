@@ -1574,7 +1574,7 @@ function _seekStream() {
                 throw error;
               }
             });
-            return function retrySeek(_x99, _x100) {
+            return function retrySeek(_x101, _x102) {
               return _ref2.apply(this, arguments);
             };
           }();
@@ -2263,6 +2263,7 @@ function _switchToEpisode() {
     }
     yield saveTimecodeToServer();
     var savedAudioTrack = currentAudioTrack;
+    var episodeSubtitleTrack = AppState.vidaaDirectPlay && AppState.transcodingFullOnOff ? currentSubtitleTrack : -1;
     var episodesPanel = getEl('episodes-panel');
     var episodesBtn = getEl('episodes-btn');
     if (episodesPanel) {
@@ -2285,7 +2286,7 @@ function _switchToEpisode() {
       videoPlayer.removeEventListener('ended', handleVideoEnded);
       destroyHls();
       if (currentTorrentHash && fileId) yield saveAudioPreference(currentTorrentHash, fileId, savedAudioTrack);
-      yield startHLSPlayback(playUrl, 0, lastPlaybackFromSearch, index, savedAudioTrack);
+      yield startHLSPlayback(playUrl, 0, lastPlaybackFromSearch, index, savedAudioTrack, episodeSubtitleTrack);
       var episodeTitle = getEpisodePlayerTitle(currentTorrentHash, fileId);
       var fileName = yield getFileNameByHash(currentTorrentHash, fileId);
       if (!episodeTitle && fileName && AppState.currentDetailItem) episodeTitle = AppState.currentDetailItem.title + ' - ' + fileName;
@@ -4288,6 +4289,9 @@ function _initTranscodingOffPlayback() {
     var onPlaying = function () {
       videoPlayer.removeEventListener('playing', onPlaying);
       hidePlayerLoading();
+      if (AppState.vidaaDirectPlay && !useWasm && nativeSubState.savedPref >= 0 && !signal.aborted) {
+        refreshNativeSubtitles(videoPlayer);
+      }
     };
     var onLoadedMetadata = function () {
       videoPlayer.removeEventListener('loadedmetadata', onLoadedMetadata);
@@ -4653,14 +4657,14 @@ function cancelPlaybackLaunch() {
   cancelCurrentPlayback();
 }
 window.cancelPlaybackLaunch = cancelPlaybackLaunch;
-function startHLSPlayback(_x69, _x70, _x71, _x72, _x73) {
+function startHLSPlayback(_x69, _x70, _x71, _x72, _x73, _x74) {
   return _startHLSPlayback.apply(this, arguments);
 }
 function _startHLSPlayback() {
-  _startHLSPlayback = _asyncToGenerator(function* (originalUrl, initialSeek, fromSearch, episodeIndex, audioTrack) {
+  _startHLSPlayback = _asyncToGenerator(function* (originalUrl, initialSeek, fromSearch, episodeIndex, audioTrack, episodeSubtitleTrack) {
     var ok = false;
     try {
-      ok = yield startHLSPlaybackNow(originalUrl, initialSeek, fromSearch, episodeIndex, audioTrack);
+      ok = yield startHLSPlaybackNow(originalUrl, initialSeek, fromSearch, episodeIndex, audioTrack, episodeSubtitleTrack);
       return ok;
     } finally {
       if (ok === false && typeof releasePreloadScreen === 'function') releasePreloadScreen(true);
@@ -4668,11 +4672,11 @@ function _startHLSPlayback() {
   });
   return _startHLSPlayback.apply(this, arguments);
 }
-function startHLSPlaybackNow(_x74, _x75, _x76, _x77, _x78) {
+function startHLSPlaybackNow(_x75, _x76, _x77, _x78, _x79, _x80) {
   return _startHLSPlaybackNow.apply(this, arguments);
 }
 function _startHLSPlaybackNow() {
-  _startHLSPlaybackNow = _asyncToGenerator(function* (originalUrl, initialSeek, fromSearch, episodeIndex, audioTrack) {
+  _startHLSPlaybackNow = _asyncToGenerator(function* (originalUrl, initialSeek, fromSearch, episodeIndex, audioTrack, episodeSubtitleTrack) {
     var launchSeq = playbackLaunchSeq;
     var playable = resolvePlayableStream(originalUrl);
     if (playable.error) {
@@ -4812,6 +4816,7 @@ function _startHLSPlaybackNow() {
     videoPlayer.addEventListener('ended', handleVideoEnded);
     var startDirect = function () {
       nativeSubState.savedPref = metadata && metadata.savedSubTrack !== null && metadata.savedSubTrack !== undefined ? metadata.savedSubTrack : -1;
+      if (nativeSubState.savedPref < 0 && episodeSubtitleTrack >= 0) nativeSubState.savedPref = episodeSubtitleTrack;
       var directAudio = metadata && metadata.savedAudioTrack !== null && metadata.savedAudioTrack !== undefined ? metadata.savedAudioTrack : metadata && metadata.audioChosen ? metadata.audioTrack : null;
       directAudio = parseInt(directAudio, 10);
       nativeAudioPref = directAudio >= 0 ? directAudio : -1;
@@ -5064,7 +5069,7 @@ function showDetailView(field = null) {
     }, 250);
   }
 }
-function updateDetailProgress(_x79) {
+function updateDetailProgress(_x81) {
   return _updateDetailProgress.apply(this, arguments);
 }
 function _updateDetailProgress() {
@@ -5168,7 +5173,7 @@ function updateCurrentFileProgress(hash, fileId, timecode, duration) {
     if (progressPercent > 5) targetItem.classList.add('has-progress');
   }
 }
-function loadFileInfo(_x80, _x81) {
+function loadFileInfo(_x82, _x83) {
   return _loadFileInfo.apply(this, arguments);
 }
 function _loadFileInfo() {
@@ -5233,7 +5238,7 @@ function applyNativeAudioPref(videoPlayer) {
   for (var i = 0; i < list.length; i++) list[i].enabled = i === index;
   return index;
 }
-function switchAudioTrack(_x82) {
+function switchAudioTrack(_x84) {
   return _switchAudioTrack.apply(this, arguments);
 }
 function _switchAudioTrack() {
@@ -6290,6 +6295,7 @@ function resetNativeSubtitles() {
   nativeSubState.tracks = [];
 }
 function switchNativeSubtitleTrack(index) {
+  if (AppState.vidaaDirectPlay) nativeSubState.savedPref = index;
   if (nativeSubState.mode === 'webos') {
     webosSetSubtitle(index);
     currentSubtitleTrack = index >= 0 ? index : -1;
@@ -6318,7 +6324,7 @@ function setupAudioButton() {
   });
   setupPlayerPanelsOutsideClick();
 }
-function saveAudioPreference(_x83, _x84, _x85) {
+function saveAudioPreference(_x85, _x86, _x87) {
   return _saveAudioPreference.apply(this, arguments);
 }
 function _saveAudioPreference() {
@@ -6341,7 +6347,7 @@ function _saveAudioPreference() {
   });
   return _saveAudioPreference.apply(this, arguments);
 }
-function loadMediaPreferences(_x86, _x87) {
+function loadMediaPreferences(_x88, _x89) {
   return _loadMediaPreferences.apply(this, arguments);
 }
 function _loadMediaPreferences() {
@@ -6368,7 +6374,7 @@ function _loadMediaPreferences() {
   });
   return _loadMediaPreferences.apply(this, arguments);
 }
-function loadPlaybackPrepare(_x88, _x89, _x90) {
+function loadPlaybackPrepare(_x90, _x91, _x92) {
   return _loadPlaybackPrepare.apply(this, arguments);
 }
 function _loadPlaybackPrepare() {
@@ -6418,7 +6424,7 @@ function _loadPlaybackPrepare() {
   });
   return _loadPlaybackPrepare.apply(this, arguments);
 }
-function loadAudioPreference(_x91, _x92) {
+function loadAudioPreference(_x93, _x94) {
   return _loadAudioPreference.apply(this, arguments);
 }
 function _loadAudioPreference() {
@@ -6459,7 +6465,7 @@ function renderSubtitleTracks() {
   subtitlesList.innerHTML = html;
   setupSubtitlesListDelegation();
 }
-function switchSubtitleTrack(_x93) {
+function switchSubtitleTrack(_x95) {
   return _switchSubtitleTrack.apply(this, arguments);
 }
 function _switchSubtitleTrack() {
@@ -6796,6 +6802,7 @@ function disableRegularSubtitles() {
     if (currentTimecodeData.hash && currentTimecodeData.fileId) saveSubtitlePreference(currentTimecodeData.hash, currentTimecodeData.fileId, -1);
   };
   if (AppState.transcodingFullOnOff) {
+    if (AppState.vidaaDirectPlay) nativeSubState.savedPref = -1;
     if (nativeSubState.mode === 'webos') webosSetSubtitle(-1);else applyNativeSubtitle(-1);
     currentSubtitleTrack = -1;
     save();
@@ -7156,7 +7163,7 @@ function setupSubtitlesButton() {
   });
   setupPlayerPanelsOutsideClick();
 }
-function saveSubtitlePreference(_x94, _x95, _x96) {
+function saveSubtitlePreference(_x96, _x97, _x98) {
   return _saveSubtitlePreference.apply(this, arguments);
 }
 function _saveSubtitlePreference() {
@@ -7179,7 +7186,7 @@ function _saveSubtitlePreference() {
   });
   return _saveSubtitlePreference.apply(this, arguments);
 }
-function loadSubtitlePreference(_x97, _x98) {
+function loadSubtitlePreference(_x99, _x100) {
   return _loadSubtitlePreference.apply(this, arguments);
 }
 function _loadSubtitlePreference() {

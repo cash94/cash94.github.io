@@ -2506,6 +2506,7 @@ async function switchToEpisode(index, fileId) {
   if (nearEndCheckInterval) { clearInterval(nearEndCheckInterval); nearEndCheckInterval = null; }
   await saveTimecodeToServer();
   var savedAudioTrack = currentAudioTrack;
+  var episodeSubtitleTrack = AppState.vidaaDirectPlay && AppState.transcodingFullOnOff ? currentSubtitleTrack : -1;
   var episodesPanel = getEl('episodes-panel');
   var episodesBtn = getEl('episodes-btn');
   if (episodesPanel) { episodesPanel.classList.add('hidden'); if (episodesBtn) episodesBtn.classList.remove('active'); }
@@ -2522,7 +2523,7 @@ async function switchToEpisode(index, fileId) {
     videoPlayer.removeEventListener('ended', handleVideoEnded);
     destroyHls();
     if (currentTorrentHash && fileId) await saveAudioPreference(currentTorrentHash, fileId, savedAudioTrack);
-    await startHLSPlayback(playUrl, 0, lastPlaybackFromSearch, index, savedAudioTrack);
+    await startHLSPlayback(playUrl, 0, lastPlaybackFromSearch, index, savedAudioTrack, episodeSubtitleTrack);
     var episodeTitle = getEpisodePlayerTitle(currentTorrentHash, fileId);
     var fileName = await getFileNameByHash(currentTorrentHash, fileId);
     if (!episodeTitle && fileName && AppState.currentDetailItem) episodeTitle = AppState.currentDetailItem.title + ' - ' + fileName;
@@ -4823,6 +4824,9 @@ async function initTranscodingOffPlayback(initialSeek, signal, knownFileName) {
   var onPlaying = function () {
     videoPlayer.removeEventListener('playing', onPlaying);
     hidePlayerLoading();
+    if (AppState.vidaaDirectPlay && !useWasm && nativeSubState.savedPref >= 0 && !signal.aborted) {
+      refreshNativeSubtitles(videoPlayer);
+    }
   };
 
   var onLoadedMetadata = function () {
@@ -5186,17 +5190,17 @@ window.cancelPlaybackLaunch = cancelPlaybackLaunch;
  * (PRELOAD_HOLD_MAX_MS), не в силах ничего нажать. Успешный встроенный плеер
  * (true) и внешние (undefined) снимают экран сами.
  */
-async function startHLSPlayback(originalUrl, initialSeek, fromSearch, episodeIndex, audioTrack) {
+async function startHLSPlayback(originalUrl, initialSeek, fromSearch, episodeIndex, audioTrack, episodeSubtitleTrack) {
   var ok = false;
   try {
-    ok = await startHLSPlaybackNow(originalUrl, initialSeek, fromSearch, episodeIndex, audioTrack);
+    ok = await startHLSPlaybackNow(originalUrl, initialSeek, fromSearch, episodeIndex, audioTrack, episodeSubtitleTrack);
     return ok;
   } finally {
     if (ok === false && typeof releasePreloadScreen === 'function') releasePreloadScreen(true);
   }
 }
 
-async function startHLSPlaybackNow(originalUrl, initialSeek, fromSearch, episodeIndex, audioTrack) {
+async function startHLSPlaybackNow(originalUrl, initialSeek, fromSearch, episodeIndex, audioTrack, episodeSubtitleTrack) {
   var launchSeq = playbackLaunchSeq;
   // Не видео (служебный файл Blu-ray, .exe, ISO) — подменить на фильм или не играть
   var playable = resolvePlayableStream(originalUrl);
@@ -5389,6 +5393,8 @@ async function startHLSPlaybackNow(originalUrl, initialSeek, fromSearch, episode
   var startDirect = function () {
     nativeSubState.savedPref = (metadata && metadata.savedSubTrack !== null && metadata.savedSubTrack !== undefined)
       ? metadata.savedSubTrack : -1;
+    // У новой серии может ещё не быть сохранённой дорожки.
+    if (nativeSubState.savedPref < 0 && episodeSubtitleTrack >= 0) nativeSubState.savedPref = episodeSubtitleTrack;
     // Дорожку передали (следующая серия, смена дорожки) или она сохранена
     // для файла — включим её, когда <video> отдаст список
     var directAudio = metadata && metadata.savedAudioTrack !== null && metadata.savedAudioTrack !== undefined
@@ -6878,6 +6884,7 @@ function resetNativeSubtitles() {
 }
 
 function switchNativeSubtitleTrack(index) {
+  if (AppState.vidaaDirectPlay) nativeSubState.savedPref = index;
   if (nativeSubState.mode === 'webos') {
     webosSetSubtitle(index);
     currentSubtitleTrack = index >= 0 ? index : -1;
@@ -7355,6 +7362,7 @@ function disableRegularSubtitles() {
     if (currentTimecodeData.hash && currentTimecodeData.fileId) saveSubtitlePreference(currentTimecodeData.hash, currentTimecodeData.fileId, -1);
   };
   if (AppState.transcodingFullOnOff) {
+    if (AppState.vidaaDirectPlay) nativeSubState.savedPref = -1;
     if (nativeSubState.mode === 'webos') webosSetSubtitle(-1); else applyNativeSubtitle(-1);
     currentSubtitleTrack = -1; save();
   } else if (AppState.serverTracks) {
