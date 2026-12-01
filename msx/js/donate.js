@@ -11,7 +11,6 @@
 // «Донат» за затемнением, и закрыть окно можно было только «Назад».
 
 var DONATE_URL = 'https://pay.cloudtips.ru/p/d3985402';
-var DONATE_URL_LABEL = 'pay.cloudtips.ru/p/d3985402';
 var DONATE_QR = 'https://cash94.github.io/msx/qr-donate.png';
 var DONATE_BOOSTY_URL = 'https://boosty.to/j0hnny94/donate';
 // PNG для DONATE_BOOSTY_URL встроен, чтобы QR-код не зависел от внешнего сервиса.
@@ -33,7 +32,7 @@ function initDonateOverlay() {
                 '<div class="donate-qr-card">' +
                     '<img src="' + DONATE_QR + '" alt="QR-код CloudTips" class="donate-qr-image">' +
                 '</div>' +
-                '<div class="donate-qr-url">' + DONATE_URL_LABEL + '</div>' +
+                '<div class="donate-qr-url">CloudTips</div>' +
             '</div>' +
             '<div class="donate-qr-col">' +
                 '<div class="donate-qr-card">' +
@@ -55,8 +54,8 @@ function initDonateOverlay() {
                     '<span class="donate-chip">Банковская карта</span>' +
                 '</div>' +
                 '<div class="donate-actions">' +
-                    '<a class="donate-btn donate-btn-primary" id="donate-open-btn" href="' + DONATE_URL + '" target="_blank" rel="noopener noreferrer">Открыть CloudTips</a>' +
-                    '<a class="donate-btn donate-btn-primary" href="' + DONATE_BOOSTY_URL + '" target="_blank" rel="noopener noreferrer">Открыть Boosty</a>' +
+                    '<a class="donate-btn donate-btn-primary" id="donate-open-btn" href="' + DONATE_URL + '" target="_blank" rel="noopener noreferrer">CloudTips</a>' +
+                    '<a class="donate-btn donate-btn-primary" href="' + DONATE_BOOSTY_URL + '" target="_blank" rel="noopener noreferrer">Boosty</a>' +
                     // id прежний: по нему home.js возвращает фокус после закрытия
                     '<button type="button" class="donate-btn donate-btn-secondary" id="donate-close-btn">Позже</button>' +
                 '</div>' +
@@ -204,7 +203,7 @@ function showDonateOverlay() {
     if (!donateOverlay) return;
     AppState.currentScreen = 'donate';
     donateOverlay.classList.remove('hidden');
-    // Фокус — на «Открыть CloudTips». Ставим после кадра: до этого
+    // Фокус — на CloudTips. Ставим после кадра: до этого
     // кнопки ещё не разложены и offsetParent у них null. На сенсорном экране
     // рамка фокуса ни к чему; если так ответит и какой-то ТВ, первое же
     // нажатие стрелки или OK поставит фокус (стратегия ниже).
@@ -355,10 +354,11 @@ function addDonateStyles() {
         '  border-radius: ' + u(22) + '; background: rgba(255, 255, 255, 0.14);',
         '  font-size: ' + u(20) + '; font-weight: 500; color: #fff; white-space: nowrap; }',
 
-        '.donate-actions { margin-top: ' + u(44) + '; display: -webkit-flex; display: flex; }',
+        '.donate-actions { margin-top: ' + u(34) + '; display: -webkit-flex; display: flex;',
+        '  -webkit-flex-wrap: wrap; flex-wrap: wrap; }',
         '.donate-btn { box-sizing: border-box; display: -webkit-inline-flex; display: inline-flex;',
         '  -webkit-align-items: center; align-items: center; -webkit-justify-content: center; justify-content: center;',
-        '  height: ' + u(64) + '; padding: 0 ' + u(24) + '; border: none; border-radius: ' + u(12) + ';',
+        '  height: ' + u(64) + '; margin-top: ' + u(10) + '; padding: 0 ' + u(24) + '; border: none; border-radius: ' + u(12) + ';',
         '  font-family: inherit; font-size: ' + u(24) + '; font-weight: 600; white-space: nowrap;',
         '  text-decoration: none; cursor: pointer; outline: none; }',
         '.donate-btn-primary { margin-right: ' + u(16) + '; background: #fff; color: #000; }',
@@ -392,8 +392,8 @@ function addDonateStyles() {
         '  .donate-text { margin-top: 12px; font-size: 16px; line-height: 24px; }',
         '  .donate-methods { margin-top: 20px; }',
         '  .donate-chip { height: 32px; padding: 0 14px; margin: 0 8px 8px 0; border-radius: 16px; font-size: 14px; }',
-        '  .donate-actions { margin-top: 20px; -webkit-flex-direction: column; flex-direction: column; }',
-        '  .donate-btn { width: 100%; height: 52px; padding: 0 24px; border-radius: 12px; font-size: 17px; }',
+        '  .donate-actions { margin-top: 20px; -webkit-flex-flow: column nowrap; flex-flow: column nowrap; }',
+        '  .donate-btn { width: 100%; height: 52px; margin-top: 0; padding: 0 24px; border-radius: 12px; font-size: 17px; }',
         '  .donate-btn.focused { border-radius: 12px; }',
         '  .donate-btn-primary { margin: 0 0 10px; }',
         '}',
