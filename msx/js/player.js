@@ -2506,7 +2506,10 @@ async function switchToEpisode(index, fileId) {
   if (nearEndCheckInterval) { clearInterval(nearEndCheckInterval); nearEndCheckInterval = null; }
   await saveTimecodeToServer();
   var savedAudioTrack = currentAudioTrack;
-  var episodeSubtitleTrack = AppState.vidaaDirectPlay && AppState.transcodingFullOnOff ? currentSubtitleTrack : -1;
+  var episodeSubtitleTrack;
+  if (AppState.vidaaDirectPlay && AppState.transcodingFullOnOff) {
+    episodeSubtitleTrack = currentSubtitleTrack >= 0 ? currentSubtitleTrack : nativeSubState.savedPref;
+  }
   var episodesPanel = getEl('episodes-panel');
   var episodesBtn = getEl('episodes-btn');
   if (episodesPanel) { episodesPanel.classList.add('hidden'); if (episodesBtn) episodesBtn.classList.remove('active'); }
@@ -4736,7 +4739,7 @@ function showWasmUnsupported(code, msg) {
   else alert(title);
 }
 
-async function initTranscodingOffPlayback(initialSeek, signal, knownFileName) {
+async function initTranscodingOffPlayback(initialSeek, signal, knownFileName, episodeSubtitleTrack) {
   // Адрес как у Lampa (Torserver.stream): с именем файла в пути, если оно уже
   // известно (getFileNameByHash по списку торрентов). Отдельно у TorrServer его
   // не спрашиваем: Vidaa отдаёт встроенные субтитры и по адресу без имени
@@ -4813,6 +4816,8 @@ async function initTranscodingOffPlayback(initialSeek, signal, knownFileName) {
     videoPlayer.removeEventListener('canplay', onCanPlay);
     videoPlayer.removeEventListener('error', onError);
     videoPlayer.removeEventListener('playing', onPlaying);
+    clearTimeout(nativeSubState.restartTimer);
+    nativeSubState.restartTimer = null;
   };
 
   // Спиннер — пока не пошли кадры. Без предзагрузки TorrServer отдаёт начало
@@ -4824,8 +4829,21 @@ async function initTranscodingOffPlayback(initialSeek, signal, knownFileName) {
   var onPlaying = function () {
     videoPlayer.removeEventListener('playing', onPlaying);
     hidePlayerLoading();
-    if (AppState.vidaaDirectPlay && !useWasm && nativeSubState.savedPref >= 0 && !signal.aborted) {
-      refreshNativeSubtitles(videoPlayer);
+    if (AppState.vidaaDirectPlay && !useWasm && !signal.aborted && nativeSubState.savedPref >= 0) {
+      if (episodeSubtitleTrack === undefined) {
+        refreshNativeSubtitles(videoPlayer);
+        return;
+      }
+      // VIDAA после смены файла может показывать дорожку выбранной, но не
+      // рисовать реплики. Даём декодеру время обработать disabled после playing.
+      var selected = currentSubtitleTrack;
+      clearInterval(nativeSubState.waitTimer);
+      applyNativeSubtitle(-1);
+      currentSubtitleTrack = selected;
+      nativeSubState.restartTimer = setTimeout(function () {
+        nativeSubState.restartTimer = null;
+        if (!signal.aborted && AppState.currentScreen === 'player') refreshNativeSubtitles(videoPlayer);
+      }, 300);
     }
   };
 
@@ -5393,15 +5411,15 @@ async function startHLSPlaybackNow(originalUrl, initialSeek, fromSearch, episode
   var startDirect = function () {
     nativeSubState.savedPref = (metadata && metadata.savedSubTrack !== null && metadata.savedSubTrack !== undefined)
       ? metadata.savedSubTrack : -1;
-    // У новой серии может ещё не быть сохранённой дорожки.
-    if (nativeSubState.savedPref < 0 && episodeSubtitleTrack >= 0) nativeSubState.savedPref = episodeSubtitleTrack;
+    // При смене серии сохраняем текущий выбор, в том числе «Выключено».
+    if (episodeSubtitleTrack !== undefined) nativeSubState.savedPref = episodeSubtitleTrack;
     // Дорожку передали (следующая серия, смена дорожки) или она сохранена
     // для файла — включим её, когда <video> отдаст список
     var directAudio = metadata && metadata.savedAudioTrack !== null && metadata.savedAudioTrack !== undefined
       ? metadata.savedAudioTrack : (metadata && metadata.audioChosen ? metadata.audioTrack : null);
     directAudio = parseInt(directAudio, 10);
     nativeAudioPref = directAudio >= 0 ? directAudio : -1;
-    return initTranscodingOffPlayback(initialSeek, signal, metadata && metadata.fileName);
+    return initTranscodingOffPlayback(initialSeek, signal, metadata && metadata.fileName, episodeSubtitleTrack);
   };
   try {
     if (AppState.transcodingOnOff) {
@@ -6689,7 +6707,7 @@ function webosSubsReset() {
 // конвейер телевизора реплики в режиме 'hidden' может и не присылать — тогда
 // дорожка выбрана, а на экране пусто. Размер текста — браузерный: растёт
 // с высотой видео. Названия дорожкам подписывает applyDirectProbe (выше).
-var nativeSubState = { tracks: [], savedPref: -1, listening: false, mode: 'tracks', waitTimer: null, snapTimer: null, fromProbe: false, tvIndex: -1 };
+var nativeSubState = { tracks: [], savedPref: -1, listening: false, mode: 'tracks', waitTimer: null, snapTimer: null, restartTimer: null, fromProbe: false, tvIndex: -1 };
 
 function collectNativeTextTracks(videoPlayer) {
   var list = videoPlayer && videoPlayer.textTracks, out = [];
@@ -6814,7 +6832,7 @@ function refreshNativeSubtitles(videoPlayer) {
   var want = currentSubtitleTrack >= 0 ? currentSubtitleTrack : nativeSubState.savedPref;
   want = want >= 0 && want < currentSubTracks.length ? want : -1;
   // Сохранённой дорожки у <video> пока нет (список из ffprobe) — дождёмся её
-  if (!applyNativeSubtitle(want) && want >= 0) waitNativeSubtitle(want);
+  if (nativeSubState.restartTimer === null && !applyNativeSubtitle(want) && want >= 0) waitNativeSubtitle(want);
   renderSubtitleTracks();
   // Подписи из ffprobe списку от <video> и дорожкам звука
   applyDirectProbe();
@@ -6879,11 +6897,15 @@ function resetNativeSubtitles() {
   webosSubsReset();
   clearInterval(nativeSubState.waitTimer);
   clearTimeout(nativeSubState.snapTimer);
+  clearTimeout(nativeSubState.restartTimer);
+  nativeSubState.restartTimer = null;
   applyNativeSubtitle(-1);
   nativeSubState.tracks = [];
 }
 
 function switchNativeSubtitleTrack(index) {
+  clearTimeout(nativeSubState.restartTimer);
+  nativeSubState.restartTimer = null;
   if (AppState.vidaaDirectPlay) nativeSubState.savedPref = index;
   if (nativeSubState.mode === 'webos') {
     webosSetSubtitle(index);
@@ -7357,11 +7379,14 @@ function parseSubtitleCues(text) {
 
 /** Выключить обычные субтитры (встроенные или серверные) — включились онлайн */
 function disableRegularSubtitles() {
-  if (currentSubtitleTrack === undefined || currentSubtitleTrack === null || currentSubtitleTrack < 0) return;
+  if (nativeSubState.restartTimer === null &&
+      (currentSubtitleTrack === undefined || currentSubtitleTrack === null || currentSubtitleTrack < 0)) return;
   var save = function () {
     if (currentTimecodeData.hash && currentTimecodeData.fileId) saveSubtitlePreference(currentTimecodeData.hash, currentTimecodeData.fileId, -1);
   };
   if (AppState.transcodingFullOnOff) {
+    clearTimeout(nativeSubState.restartTimer);
+    nativeSubState.restartTimer = null;
     if (AppState.vidaaDirectPlay) nativeSubState.savedPref = -1;
     if (nativeSubState.mode === 'webos') webosSetSubtitle(-1); else applyNativeSubtitle(-1);
     currentSubtitleTrack = -1; save();

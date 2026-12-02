@@ -888,6 +888,9 @@
 
         hero = document.createElement('section');
         hero.id = 'home-hero';
+        if (window.AppState && (AppState.platform === 'vidaa' || AppState.platform === 'tizen' || AppState.tizenApp)) {
+            hero.classList.add('home-hero-backdrop-overlay');
+        }
         hero.innerHTML =
             '<div id="home-hero-media">' +
             '<div id="home-hero-backdrop" class="home-hero-empty"></div>' +
@@ -2032,8 +2035,9 @@
         if (!isHomeVisible() || playerBusy()) return;
         // Последний рубеж: галку могли снять уже после отсчёта, пока искался трейлер
         if (!heroTrailersOn()) { hideHeroRing(); return; }
+        var hero = el('home-hero');
         var media = el('home-hero-media');
-        if (!media) return;
+        if (!hero || !media) return;
 
         // Прошлый трейлер, если его разбор ещё ждёт простоя, добиваем сейчас:
         // отсчёт кругляшка — не прокрутка, а два видео на один декодер — лишнее
@@ -2062,7 +2066,9 @@
         // потом может его не двигать: на webOS 4 кадр так и оставался на весь
         // баннер, хотя с первым кадром блок сужается вправо (home-hero-playing).
         // Здесь блок сразу такой, каким будет во время показа
-        if (heroTvPlayer()) {
+        if (hero.classList.contains('home-hero-backdrop-overlay')) {
+            fitTrailerBox(video);
+        } else if (heroTvPlayer()) {
             fitTrailerBox(video);
             video.style.left = 'auto';
             video.style.right = '0';
@@ -2098,8 +2104,7 @@
             if (video.classList.contains('home-hero-video-on')) return;
             fitTrailerBox(video);
             video.classList.add('home-hero-video-on');
-            var hero = el('home-hero');
-            if (hero) hero.classList.add('home-hero-playing');
+            hero.classList.add('home-hero-playing');
         }
         // Размер кадра известен с метаданных и может смениться при переходе
         // hls.js на другое качество

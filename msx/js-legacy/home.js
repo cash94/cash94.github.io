@@ -639,6 +639,9 @@
     if (!screen) return null;
     hero = document.createElement('section');
     hero.id = 'home-hero';
+    if (window.AppState && (AppState.platform === 'vidaa' || AppState.platform === 'tizen' || AppState.tizenApp)) {
+      hero.classList.add('home-hero-backdrop-overlay');
+    }
     hero.innerHTML = '<div id="home-hero-media">' + '<div id="home-hero-backdrop" class="home-hero-empty"></div>' + '</div>' + '<div id="home-hero-shade"></div>' + '<div class="home-hero-ring" id="home-hero-ring" hidden>' + '<svg viewBox="0 0 44 44">' + '<circle class="home-ring-track" cx="22" cy="22" r="19"></circle>' + '<circle class="home-ring-bar" cx="22" cy="22" r="19" transform="rotate(-90 22 22)"></circle>' + '</svg>' + '<div class="home-ring-icon">▶</div>' + '</div>' + '<div id="home-hero-body">' + '<div id="home-hero-head">' + '<div id="home-hero-logo"><img alt=""></div>' + '<h1 id="home-hero-title"></h1>' + '</div>' + '<div id="home-hero-meta"></div>' + '<div id="home-hero-overview"></div>' + '<div class="home-hero-actions">' + '<button type="button" class="home-hero-btn" id="home-play-btn" hidden>' + '<span class="home-hero-btn-icon">▶</span><span id="home-play-label">Смотреть</span></button>' + '<button type="button" class="home-hero-btn home-hero-arrow" id="home-prev-btn" hidden' + ' title="Предыдущий"><i class="fi fi-rr-angle-left"></i></button>' + '<button type="button" class="home-hero-btn home-hero-arrow" id="home-next-btn" hidden' + ' title="Следующий"><i class="fi fi-rr-angle-right"></i></button>' + '<div class="home-hero-dots" id="home-hero-dots" hidden></div>' + '</div>' + '</div>';
     var rows = el('home-rows');
     if (rows) screen.insertBefore(hero, rows);else screen.appendChild(hero);
@@ -1539,8 +1542,9 @@
       hideHeroRing();
       return;
     }
+    var hero = el('home-hero');
     var media = el('home-hero-media');
-    if (!media) return;
+    if (!hero || !media) return;
     stopHeroTrailer(true);
     hideHeroRing();
     var video = document.createElement('video');
@@ -1558,7 +1562,9 @@
     video.setAttribute('disableremoteplayback', '');
     media.appendChild(video);
     homeState.hero.video = video;
-    if (heroTvPlayer()) {
+    if (hero.classList.contains('home-hero-backdrop-overlay')) {
+      fitTrailerBox(video);
+    } else if (heroTvPlayer()) {
       fitTrailerBox(video);
       video.style.left = 'auto';
       video.style.right = '0';
@@ -1589,8 +1595,7 @@
       if (video.classList.contains('home-hero-video-on')) return;
       fitTrailerBox(video);
       video.classList.add('home-hero-video-on');
-      var hero = el('home-hero');
-      if (hero) hero.classList.add('home-hero-playing');
+      hero.classList.add('home-hero-playing');
     }
     video.addEventListener('loadedmetadata', function () {
       fitTrailerBox(video);

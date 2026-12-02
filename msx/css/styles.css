@@ -6553,16 +6553,23 @@ html.tizen-avplay #video-player {
   mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0) 0, #000 120px);
 }
 
-/* Samsung Tizen до 7 (html.tizen-legacy, config.js): трейлер играл звуком
-   без картинки — и через hls.js, и встроенным HLS. Видео там выводит
-   аппаратный слой, а ему мешает всё, что делает <video> «полупрозрачным»:
-   маска, opacity, скрытие через visibility до первого кадра (окно под видео
-   телевизор выделяет при запуске, у скрытого элемента его может не быть).
-   Поэтому на старом Tizen видео трейлера видно сразу и целиком, без маски
-   и плавного появления. !important — у трейлера карточки (#trailer-bg-video)
-   эти свойства стоят инлайном (catalog.js: startTrailerBackground). */
-html.tizen-legacy .home-hero-video,
-html.tizen-legacy #home-hero.home-hero-playing .home-hero-video,
+/* VIDAA и Tizen могут рисовать видео отдельным аппаратным слоем. Маска
+   на <video> обрывает край или скрывает кадр. Окно для кадра размещаем
+   справа уже до запуска, а картинка баннера прикрывает его до playing. */
+#home-hero.home-hero-backdrop-overlay .home-hero-video {
+  left: auto;
+  right: 0;
+  width: var(--trailer-w, 100%);
+  opacity: 1;
+  visibility: visible;
+  transition: none;
+  background: transparent;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+/* На Tizen до 7 видео карточки также рисуется отдельным слоем. Его
+   прозрачность и скрытие заданы инлайном (catalog.js: startTrailerBackground). */
 html.tizen-legacy #trailer-bg-video {
   opacity: 1 !important;
   visibility: visible !important;
@@ -6572,32 +6579,23 @@ html.tizen-legacy #trailer-bg-video {
   mask-image: none !important;
 }
 
-/* Левый край трейлера там же — растворение «наоборот». Маска на самом
-   <video> аппаратному слою не указ (Tizen до 7, webOS 4 — Chrome 53,
-   html.legacy-browser): кадр обрывается резкой границей. Зато всё, что лежит
-   на странице ПОВЕРХ видео, смешивается с ним (так работает и затемнение
-   баннера). Поэтому картинку баннера поднимаем над видео и маской делаем
-   прозрачной там, где начинается кадр (--trailer-w от home.js:
-   fitTrailerBox), с переходом в те же 120px, что у маски видео. z-index: 0
-   у #home-hero-media — чтобы картинка поднялась только над видео, а
-   затемнение и подписи остались выше неё.
-   Над видео картинка лежит всегда, а прозрачной становится только с
-   home-hero-playing (пошли кадры): видео на старом Tizen видно сразу
-   (правило выше), и до первого кадра оно закрывало картинку чёрным. */
-html.tizen-legacy #home-hero-media,
+/* Картинка лежит над видео под затемнением и подписями. Когда пошли
+   кадры, она растворяется на первых 120px трейлера. Остальная правая
+   часть открывает видео полностью. --trailer-w задаёт fitTrailerBox. */
+#home-hero.home-hero-backdrop-overlay #home-hero-media,
 html.legacy-browser #home-hero-media {
   z-index: 0;
 }
 
-html.tizen-legacy #home-hero-backdrop,
+#home-hero.home-hero-backdrop-overlay #home-hero-backdrop,
 html.legacy-browser #home-hero-backdrop {
   z-index: 1;
 }
 
-html.tizen-legacy #home-hero.home-hero-playing #home-hero-backdrop,
+#home-hero.home-hero-backdrop-overlay.home-hero-playing #home-hero-backdrop,
 html.legacy-browser #home-hero.home-hero-playing #home-hero-backdrop {
-  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - var(--trailer-w, 100%)), rgba(0, 0, 0, 0) calc(100% - var(--trailer-w, 100%) + 120px));
-  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - var(--trailer-w, 100%)), rgba(0, 0, 0, 0) calc(100% - var(--trailer-w, 100%) + 120px));
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - var(--trailer-w, 100%)), rgba(0, 0, 0, 0) calc(100% - var(--trailer-w, 100%) + 120px), rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - var(--trailer-w, 100%)), rgba(0, 0, 0, 0) calc(100% - var(--trailer-w, 100%) + 120px), rgba(0, 0, 0, 0) 100%);
 }
 
 /* Затемнение (#home-hero-shade) во время трейлера — то же, что у картинки:
