@@ -5951,7 +5951,7 @@ function setupPlayerWheelControl() {
 
 // ==================== УПРАВЛЕНИЕ МЫШЬЮ ====================
 function setupMouseControls() {
-    document.addEventListener('contextmenu', function (e) {
+    function backFromContextMenu(e) {
         // Не блокируем контекстное меню в полях ввода
         var target = e.target;
         if (target.tagName === 'INPUT' ||
@@ -5972,9 +5972,16 @@ function setupMouseControls() {
             window.backFromPointer = true;
             try { onBack(); } finally { window.backFromPointer = false; }
         }
+    }
 
-        return false;
-    });
+    // ПКМ доходит до «Назад» раньше действий карточки. Долгое касание
+    // по-прежнему сначала обрабатывает карточка.
+    document.addEventListener('contextmenu', function (e) {
+        if (e.button !== 2 || (e.pointerType && e.pointerType !== 'mouse') ||
+            (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents)) return;
+        backFromContextMenu(e);
+    }, true);
+    document.addEventListener('contextmenu', backFromContextMenu);
 }
 
 // ==================== НАВИГАЦИЯ ПО РЯДАМ-КАРУСЕЛЯМ (новый вид каталога) ====================

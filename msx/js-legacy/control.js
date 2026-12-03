@@ -5055,7 +5055,7 @@ function setupPlayerWheelControl() {
   });
 }
 function setupMouseControls() {
-  document.addEventListener('contextmenu', function (e) {
+  function backFromContextMenu(e) {
     var target = e.target;
     if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
       return;
@@ -5070,8 +5070,12 @@ function setupMouseControls() {
         window.backFromPointer = false;
       }
     }
-    return false;
-  });
+  }
+  document.addEventListener('contextmenu', function (e) {
+    if (e.button !== 2 || e.pointerType && e.pointerType !== 'mouse' || e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
+    backFromContextMenu(e);
+  }, true);
+  document.addEventListener('contextmenu', backFromContextMenu);
 }
 function isCatalogRowsMode() {
   if (window.catalogState.currentCatalog) return false;
