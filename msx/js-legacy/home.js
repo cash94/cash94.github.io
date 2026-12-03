@@ -2032,6 +2032,11 @@
       c1: '#f28c18',
       c2: '#2b1500'
     },
+    kp_reality: {
+      icon: 'screen',
+      c1: '#f28c18',
+      c2: '#2b1500'
+    },
     kp_top250: {
       icon: 'trophy',
       c1: '#f2b705',

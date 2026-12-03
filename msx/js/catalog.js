@@ -218,6 +218,7 @@ var CATALOG_CONFIG = {
     kp_popular: { name: 'Кинопоиск · Популярное', url: SERVER_URL + '/api/catalog/kp_popular', mediaType: 'movie' },
     kp_pop_movies: { name: 'Кинопоиск · Популярные фильмы', url: SERVER_URL + '/api/catalog/kp_pop_movies', mediaType: 'movie' },
     kp_pop_series: { name: 'Кинопоиск · Популярные сериалы', url: SERVER_URL + '/api/catalog/kp_pop_series', mediaType: 'tv' },
+    kp_reality: { name: 'Реалити шоу', url: SERVER_URL + '/api/catalog/kp_reality', mediaType: 'tv' },
     kp_top250: { name: 'Кинопоиск · Топ 250 фильмов', url: SERVER_URL + '/api/catalog/kp_top250', mediaType: 'movie' },
     kp_top250_tv: { name: 'Кинопоиск · Топ 250 сериалов', url: SERVER_URL + '/api/catalog/kp_top250_tv', mediaType: 'tv' },
     kp_family: { name: 'Кинопоиск · Семейное', url: SERVER_URL + '/api/catalog/kp_family', mediaType: 'movie' },

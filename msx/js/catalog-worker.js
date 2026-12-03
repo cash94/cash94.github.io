@@ -152,7 +152,7 @@ function getTmdbCacheStats() {
 }
 
 // ==================== СЕТЬ (fetch в Worker) ====================
-function safeFetch(url, options, fallback) {
+function safeFetch(url, options, fallback, readResponse) {
   options = options || {};
   var timeout = options.timeout || WORKER_CONSTANTS.FETCH_TIMEOUT_MS;
   var controller = new AbortController();
@@ -168,7 +168,7 @@ function safeFetch(url, options, fallback) {
   return fetch(url, fetchOptions)
     .then(function (resp) {
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
-      return resp.json();
+      return readResponse ? readResponse(resp) : resp.json();
     })
     .catch(function (e) {
       if (e.name === 'AbortError') {
@@ -1611,6 +1611,17 @@ function normalizeFullCatalogData(responseData) {
   };
 }
 
+function readRealityRelease(response) {
+  return response.arrayBuffer().then(function (buffer) {
+    var bytes = new Uint8Array(buffer);
+    if (bytes[0] !== 31 || bytes[1] !== 139) {
+      return new Response(buffer).json();
+    }
+    if (!self.pako) importScripts('https://cdn.jsdelivr.net/npm/pako@1.0.11/dist/pako_inflate.min.js');
+    return JSON.parse(self.pako.ungzip(bytes, { to: 'string' }));
+  });
+}
+
 function getFullCatalogFresh(key, url, limit) {
   if (!key || !url) return Promise.resolve(null);
 
@@ -1634,7 +1645,20 @@ function getFullCatalogFresh(key, url, limit) {
     // 2. Если кэша нет или он старше 6 часов — обновляем через сеть
     var fetchUrl = url + '/items?from=0&limit=' + (limit || 1000);
 
-    return safeFetch(fetchUrl, { timeout: 30000 }).then(function (responseData) {
+    var request = safeFetch(fetchUrl, { timeout: 30000 });
+    if (key === 'kp_reality') {
+      request = request.catch(function () { return null; }).then(function (data) {
+        if (data && data.success) return data;
+        // Старые серверы ещё не знают эту категорию.
+        return safeFetch('https://cash94.github.io/releases/kp_reality_id.json',
+          { timeout: 30000 }, null, readRealityRelease)
+          .then(function (release) {
+            if (!release || !Array.isArray(release.items)) return null;
+            return { success: true, items: release.items };
+          });
+      });
+    }
+    return request.then(function (responseData) {
       if (!responseData || !responseData.success) {
         // Если сеть недоступна, но есть старый кэш — отдаём старый кэш
         if (record && record.data) {

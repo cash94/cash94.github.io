@@ -2726,6 +2726,7 @@
         kp_popular: { icon: 'fire-flame-curved', c1: '#ff6a00', c2: '#2b1000' },
         kp_pop_movies: { icon: 'clapperboard', c1: '#ff7f11', c2: '#2e1300' },
         kp_pop_series: { icon: 'screen', c1: '#f28c18', c2: '#2b1500' },
+        kp_reality: { icon: 'screen', c1: '#f28c18', c2: '#2b1500' },
         kp_top250: { icon: 'trophy', c1: '#f2b705', c2: '#332500' },
         kp_top250_tv: { icon: 'medal', c1: '#e8a33d', c2: '#2e1d00' },
         kp_family: { icon: 'family', c1: '#ff9b42', c2: '#33190a' },

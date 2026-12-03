@@ -134,6 +134,11 @@ var CATALOG_CONFIG = {
     url: SERVER_URL + '/api/catalog/kp_pop_series',
     mediaType: 'tv'
   },
+  kp_reality: {
+    name: 'Реалити шоу',
+    url: SERVER_URL + '/api/catalog/kp_reality',
+    mediaType: 'tv'
+  },
   kp_top250: {
     name: 'Кинопоиск · Топ 250 фильмов',
     url: SERVER_URL + '/api/catalog/kp_top250',
