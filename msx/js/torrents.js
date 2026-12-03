@@ -2173,10 +2173,11 @@ async function addProgressToDetail(torrent, preloadedFiles) {
             // «▶ Играть» — первая серия, выбранная по сути вручную: прогресс
             // серий после неё стирается (player.js). «Продолжить» и
             // «Следующая серия» (has-progress) идут по месту просмотра — их не трогаем
-            if (!btn.classList.contains('has-progress') && typeof window.prepareSeriesRewatch === 'function') {
+            var resumeSubtitles = btn.classList.contains('has-progress');
+            if (!resumeSubtitles && typeof window.prepareSeriesRewatch === 'function') {
                 await window.prepareSeriesRewatch(detailTorrentFor(hash), null, fileId);
             }
-            startHLSPlayback(playUrl, timecode, false, episodeIndex).finally(function () {
+            startHLSPlayback(playUrl, timecode, false, episodeIndex, undefined, undefined, resumeSubtitles).finally(function () {
                 getEl('playback-overlay').classList.remove('active');
                 if (detailView) detailView.style.pointerEvents = 'auto';
             });

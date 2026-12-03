@@ -4064,7 +4064,7 @@ window.playBestPick = playBestPick;
  * @param {Element} [from] запуск из карточки — элемент под фокусом
  * @returns {Promise<boolean|undefined>} false — плеер не поднялся
  */
-async function playOpenedTorrent(item, torrent, videoFiles, idx, seek, from) {
+async function playOpenedTorrent(item, torrent, videoFiles, idx, seek, from, resumeSubtitles) {
   var hash = String(torrent.hash).toLowerCase();
   // Раздача становится «открытой»: плеер берёт из неё серии, заголовок и тип
   if (!torrent.tmdbId && item.id) torrent.tmdbId = String(item.id);
@@ -4094,7 +4094,7 @@ async function playOpenedTorrent(item, torrent, videoFiles, idx, seek, from) {
   if (overlay && AppState.preloadBeforePlay) overlay.classList.remove('active');
   resumingFromHome = true;
   var started;
-  try { started = await startHLSPlayback(playUrl, seek, false, idx); }
+  try { started = await startHLSPlayback(playUrl, seek, false, idx, undefined, undefined, resumeSubtitles); }
   finally { resumingFromHome = false; }
   if (window.AndroidJS) AppState.currentScreen = fromCard ? 'detail' : 'home';
   if (started === false && fromCard) {
@@ -4147,7 +4147,7 @@ async function resumeWatching(item, resume, opts) {
       seek = null;
     }
 
-    var started = await playOpenedTorrent(item, torrent, videoFiles, idx, seek, opts && opts.card);
+    var started = await playOpenedTorrent(item, torrent, videoFiles, idx, seek, opts && opts.card, !(opts && opts.rewatch));
     return started === false ? 'missing' : 'started';
   } finally {
     if (overlay) overlay.classList.remove('active');
@@ -4739,7 +4739,7 @@ function showWasmUnsupported(code, msg) {
   else alert(title);
 }
 
-async function initTranscodingOffPlayback(initialSeek, signal, knownFileName, episodeSubtitleTrack) {
+async function initTranscodingOffPlayback(initialSeek, signal, knownFileName, restartSubtitles) {
   // Адрес как у Lampa (Torserver.stream): с именем файла в пути, если оно уже
   // известно (getFileNameByHash по списку торрентов). Отдельно у TorrServer его
   // не спрашиваем: Vidaa отдаёт встроенные субтитры и по адресу без имени
@@ -4830,11 +4830,11 @@ async function initTranscodingOffPlayback(initialSeek, signal, knownFileName, ep
     videoPlayer.removeEventListener('playing', onPlaying);
     hidePlayerLoading();
     if (AppState.vidaaDirectPlay && !useWasm && !signal.aborted && nativeSubState.savedPref >= 0) {
-      if (episodeSubtitleTrack === undefined) {
+      if (!restartSubtitles) {
         refreshNativeSubtitles(videoPlayer);
         return;
       }
-      // VIDAA после смены файла может показывать дорожку выбранной, но не
+      // VIDAA после смены файла или возобновления может показывать дорожку выбранной, но не
       // рисовать реплики. Даём декодеру время обработать disabled после playing.
       var selected = currentSubtitleTrack;
       clearInterval(nativeSubState.waitTimer);
@@ -5208,17 +5208,17 @@ window.cancelPlaybackLaunch = cancelPlaybackLaunch;
  * (PRELOAD_HOLD_MAX_MS), не в силах ничего нажать. Успешный встроенный плеер
  * (true) и внешние (undefined) снимают экран сами.
  */
-async function startHLSPlayback(originalUrl, initialSeek, fromSearch, episodeIndex, audioTrack, episodeSubtitleTrack) {
+async function startHLSPlayback(originalUrl, initialSeek, fromSearch, episodeIndex, audioTrack, episodeSubtitleTrack, resumeSubtitles) {
   var ok = false;
   try {
-    ok = await startHLSPlaybackNow(originalUrl, initialSeek, fromSearch, episodeIndex, audioTrack, episodeSubtitleTrack);
+    ok = await startHLSPlaybackNow(originalUrl, initialSeek, fromSearch, episodeIndex, audioTrack, episodeSubtitleTrack, resumeSubtitles);
     return ok;
   } finally {
     if (ok === false && typeof releasePreloadScreen === 'function') releasePreloadScreen(true);
   }
 }
 
-async function startHLSPlaybackNow(originalUrl, initialSeek, fromSearch, episodeIndex, audioTrack, episodeSubtitleTrack) {
+async function startHLSPlaybackNow(originalUrl, initialSeek, fromSearch, episodeIndex, audioTrack, episodeSubtitleTrack, resumeSubtitles) {
   var launchSeq = playbackLaunchSeq;
   // Не видео (служебный файл Blu-ray, .exe, ISO) — подменить на фильм или не играть
   var playable = resolvePlayableStream(originalUrl);
@@ -5419,7 +5419,7 @@ async function startHLSPlaybackNow(originalUrl, initialSeek, fromSearch, episode
       ? metadata.savedAudioTrack : (metadata && metadata.audioChosen ? metadata.audioTrack : null);
     directAudio = parseInt(directAudio, 10);
     nativeAudioPref = directAudio >= 0 ? directAudio : -1;
-    return initTranscodingOffPlayback(initialSeek, signal, metadata && metadata.fileName, episodeSubtitleTrack);
+    return initTranscodingOffPlayback(initialSeek, signal, metadata && metadata.fileName, episodeSubtitleTrack !== undefined || resumeSubtitles);
   };
   try {
     if (AppState.transcodingOnOff) {
@@ -5676,7 +5676,8 @@ async function updateDetailProgress(torrent) {
         getEl('playback-overlay').classList.remove('active');
         if (detailView) detailView.style.pointerEvents = 'auto';
       };
-      startHLSPlayback(playUrl, timecode, false, episodeIndex).then(done)['catch'](done);
+      var resumeSubtitles = btn.classList.contains('has-progress');
+      startHLSPlayback(playUrl, timecode, false, episodeIndex, undefined, undefined, resumeSubtitles).then(done)['catch'](done);
     });
   }
 
