@@ -97,8 +97,8 @@ var WasmPlayback = (function () {
    * Звук, который браузер принимает в MSE сам: { кодек ffmpeg: строка MSE }.
    * Только VIDAA — телевизор декодирует Dolby сам, кодировать в AAC незачем
    * (кодер AAC — почти вся работа воркера, на ТВ он не успевал за 4K), и
-   * многоканальный звук остаётся многоканальным. Чего ТВ не берёт (DTS,
-   * TrueHD…) — по-прежнему в AAC 2.0. В браузерах на ПК — FLAC → Opus → AAC
+   * многоканальный звук остаётся многоканальным. DTS пробуем в AC3, остальной
+   * неподдерживаемый звук — в AAC 2.0. В браузерах на ПК — FLAC → Opus → AAC
    * (pcAudio). Отладка на ПК: ?wasm=native — как на VIDAA, без проверки поддержки
    */
   var nativeLogged = false;
@@ -122,22 +122,24 @@ var WasmPlayback = (function () {
 
   /**
    * Перекодировать звук в AC3 (Dolby Digital), сохраняя каналы (до 5.1), а
-   * не в AAC 2.0. Только Tizen: WASM там включается ради DTS/TrueHD, а AC3
-   * телевизор декодирует сам или отдаёт саундбару битстримом. Настройка
+   * не в AAC 2.0. На Tizen — для DTS/TrueHD, на VIDAA в режиме WASM — для DTS.
+   * AC3 телевизор декодирует сам или отдаёт саундбару битстримом. Настройка
    * «Преобразовать DTS в Dolby Digital…» (app.js: setupDtsAc3Setting),
    * включена по умолчанию — хранится как «выключена». Связку видео + ac-3
    * в одном SourceBuffer Tizen 5.0 не берёт — тогда видео и звук идут в два
    * буфера (splitWanted); не взял и так — onInfo перезапустит с AAC.
    * Отладка на ПК: ?wasm=ac3 — без проверки поддержки (вместе с ?wasm=dump)
    */
-  function ac3Available() { return AppState.platform === 'tizen' || !!AppState.tizenApp; }
+  function ac3Available() {
+    return AppState.platform === 'tizen' || !!AppState.tizenApp || (AppState.platform === 'vidaa' && !AppState.vidaaDirectPlay);
+  }
 
   function ac3Wanted() { return !ac3Why(); }
 
   /** Почему звук пойдёт не в AC3 ('' — пойдёт в AC3) — для диагностики */
   function ac3Why() {
     if (location.search.indexOf('wasm=ac3') !== -1) return '';
-    if (!ac3Available()) return 'не Tizen';
+    if (!ac3Available()) return 'нет режима AC3 для устройства';
     try { if (localStorage.getItem('dtsToAc3Off') === 'true') return 'выключено в настройках плеера'; } catch (e) { }
     return typeOk('audio/mp4; codecs="ac-3"') ? '' : 'MSE не берёт ac-3';
   }
@@ -319,59 +321,68 @@ var WasmPlayback = (function () {
       pendingData: [], gen: 0, info: null, ended: false, needClear: false, selfSeek: false,
       startTime: (opts && opts.time > 0) ? opts.time : 0, tickTimer: null, objectUrl: null,
       subs: {}, listeners: [], appended: 0, firstAppendAt: 0, played: false,
+      stock: /[?&]wasmstock=1(?:&|$)/.test(location.search), backpressure: false,
       mse: { ms: 0, n: 0, t0: 0 }, msePrev: { ms: 0, n: 0 }, perfLine: '', perfVerdict: '', perfLogAt: 0
     };
     last = { at: nowText(), file: fileFromUrl(url), used: true, stage: 'запуск воркера' };
     saveLast();
-    startWorker(false);
     on(video, 'seeking', onSeeking);
     on(video, 'loadedmetadata', onLoadedMetadata);
     on(video, 'playing', function () {
       if (!s) return;
       if (!s.played) note({ stage: 'показ пошёл' });
       s.played = true;
+      s.wantsPlay = true;
     });
-    on(video, 'error', onVideoError);
+    on(video, 'pause', function () { if (s && s.ms && !video.error) s.wantsPlay = false; });
+    on(video, 'error', onVideoError, true);
     s.startPending = s.startTime > 0;
     s.tickTimer = setInterval(function () {
       if (!s || !s.worker) return;
+      if (s.backpressure) pump();
+      if (!s) return;
       checkStall();
       if (!s) return;
       recoverGap();
       watchFreeze();
+      if (!s) return;
       // Старт с таймкода: пока <video> не встал на стартовую позицию (это
       // случится только после первого сегмента), он стоит на 0 — и воркер,
       // решив, что собрал далеко вперёд, засыпал, не отдав даже заголовок
       var t = s.startPending ? s.startTime : s.video.currentTime;
       s.worker.postMessage({ type: 'tick', time: t });
     }, TICK_MS);
+    startWorker(false);
   }
 
   function startWorker(useBlob) {
     var st = s;
     try { st.worker = createWorker(useBlob); }
-    catch (e) { fail('', 'Не удалось запустить воркер: ' + e.message); return; }
+    catch (e) { fail('', 'Не удалось запустить воркер: ' + e.message, true); return; }
+    var worker = st.worker;
     st.usedBlob = useBlob;
     note({ worker: useBlob ? 'с зеркала (Blob)' : 'с сервера' });
     var gotMessage = false;
     st.worker.onmessage = function (ev) {
-      if (!gotMessage && s === st && !st.info) note({ stage: 'воркер ответил' });
+      if (s !== st || st.worker !== worker) return;
+      if (!gotMessage && !st.info) note({ stage: 'воркер ответил' });
       gotMessage = true;
-      if (s === st) onWorker(ev.data);
+      onWorker(ev.data);
     };
     st.worker.onerror = function (e) {
-      if (s !== st) return;
+      if (s !== st || st.worker !== worker) return;
       // Маршрута на сервере ещё нет (старый сервер) — пробуем через Blob
       if (!gotMessage && !st.usedBlob) {
         try { st.worker.terminate(); } catch (x) { }
         startWorker(true);
         return;
       }
-      fail('', 'Ошибка воркера: ' + (e && e.message || ''));
+      fail('', 'Ошибка воркера: ' + (e && e.message || ''), true);
     };
     st.encodeWhy = st.nativeOff ? '' : ac3Why();
     st.encode = !st.nativeOff && !st.encodeWhy ? 'ac3' : 'aac';
     if (st.encode === 'aac') pcAudio(st);
+    st.dtsToAc3 = st.encode === 'ac3' && AppState.platform === 'vidaa';
     st.split = splitWanted(st);
     // ?wasm=mvp — отладка: совместимая сборка libav.js, как у браузеров до Chrome 75
     // Файл воркер читает только напрямую с TorrServer/MonoServer — не через сервер TorrStream
@@ -379,8 +390,8 @@ var WasmPlayback = (function () {
       mvp: location.search.indexOf('wasm=mvp') !== -1, native: st.nativeOff ? {} : (pcMode() ? pcNative(st) : nativeAudio()),
       // ПК: как есть — только то, что проверил pcNative (без «стерео — как есть»)
       nativeOnly: pcMode(),
-      // AC3 со всеми каналами вместо AAC 2.0 (Tizen); связку не взял — откат nativeOff
-      encode: st.encode, opusLevel: st.opusLevel,
+      // На VIDAA AC3 пробуем только для дорожки DTS.
+      encode: st.encode, opusLevel: st.opusLevel, dtsToAc3: st.dtsToAc3,
       // видео и звук отдельными потоками — в два SourceBuffer (см. splitWanted)
       split: st.split,
       // настройка «Читать файл двумя запросами» (проба): следующий кусок внахлёст
@@ -395,7 +406,8 @@ var WasmPlayback = (function () {
       // iPhone: памяти под MediaSource меньше — запас впереди скромнее
       maxAhead: managed() ? 40e6 : 0,
       // ?wasm=libavmux — отладка: фрагменты fMP4 собирает libav, как до 1.0.68
-      libavMux: location.search.indexOf('wasm=libavmux') !== -1 });
+      libavMux: location.search.indexOf('wasm=libavmux') !== -1,
+      stock: st.stock });
   }
 
   /**
@@ -501,7 +513,7 @@ var WasmPlayback = (function () {
     try { if (st.worker) st.worker.terminate(); } catch (e) { }
     for (var i = 0; i < st.listeners.length; i++) {
       var l = st.listeners[i];
-      l[0].removeEventListener(l[1], l[2]);
+      l[0].removeEventListener(l[1], l[2], l[3]);
     }
     for (var k in st.subs) {
       if (st.subs[k].el && st.subs[k].el.parentNode) st.subs[k].el.parentNode.removeChild(st.subs[k].el);
@@ -515,11 +527,12 @@ var WasmPlayback = (function () {
     if (st.remoteOff) st.video.disableRemotePlayback = false;
   }
 
-  function on(el, type, fn) { el.addEventListener(type, fn); s.listeners.push([el, type, fn]); }
+  function on(el, type, fn, capture) { el.addEventListener(type, fn, !!capture); s.listeners.push([el, type, fn, !!capture]); }
 
-  function fail(code, msg) {
+  function fail(code, msg, tryStock) {
     var st = s;
     if (!st) return;
+    if (tryStock && retryTvPlayback(msg)) return;
     note({ error: (code ? code + ': ' : '') + msg }, false);
     console.warn('🧩 WASM: ' + (code ? code + ': ' : '') + msg);
     detach();
@@ -549,7 +562,7 @@ var WasmPlayback = (function () {
     else if (m.type === 'perf') { if (last && !last.build) note({ build: m.fast ? 'быстрая' : 'совместимая' }, false); onPerf(m.w, m.fast); }
     else if (m.type === 'error') {
       if (m.code === 'encoder' && s.info && audioFallback(s.info, m.msg, 'нет кодера в сборке libav.js (старая в кэше?)')) return;
-      fail(m.code || '', m.msg);
+      fail(m.code || '', m.msg, !/^(?:net|cors|ts)$/.test(m.code || ''));
     }
     else if (m.type === 'net') {
       if (!m.ok) note({ net: m.error + ' (попытка ' + m.attempt + ')' });
@@ -569,14 +582,40 @@ var WasmPlayback = (function () {
     // новый воркер считает поколения с 0 (перезапуск на ходу — после смены
     // дорожки или перемотки у страницы уже не 0, и все фрагменты отбрасывались)
     s.gen = 0; s.needClear = false; s.ended = false; s.outT = 0;
+    s.backpressure = false; s.played = false; s.appended = 0; s.firstAppendAt = 0;
+    s.fz = null; s.gapSince = 0; s.selfSeek = false; s.sourceAt = 0;
     try { s.worker.terminate(); } catch (e) { }
+    s.worker = null; s.ms = null;
     if (s.objectUrl) {
       if (s.video.src === s.objectUrl) { s.video.removeAttribute('src'); try { s.video.load(); } catch (e) { } }
       try { URL.revokeObjectURL(s.objectUrl); } catch (e) { }
       s.objectUrl = null;
     }
-    s.ms = null; s.bufs = []; s.pendingData = [];
+    s.bufs = []; s.pendingData = [];
     startWorker(s.usedBlob);
+  }
+
+  function restartAtPosition(flags) {
+    var t = s.video.currentTime;
+    if (!s.startPending || t > 0) s.startTime = t;
+    s.startPending = s.startTime > 0;
+    s.resumePlay = s.resumePlay || s.wantsPlay || !s.video.paused;
+    restartWorker(flags);
+  }
+
+  function retryTvPlayback(reason) {
+    if (!ac3Available()) return false;
+    if (!s.stock) {
+      console.warn('🧩 WASM: ' + reason + ' — старый тракт с той же позиции');
+      restartAtPosition({ stock: true });
+      return true;
+    }
+    if (s.encode === 'ac3' && (!s.info || s.info.aCodec === 'ac-3') && !s.nativeOff) {
+      console.warn('🧩 WASM: ' + reason + ' — AAC с той же позиции');
+      restartAtPosition({ nativeOff: true, forceSplit: false, nativeCodec: 'ac-3' });
+      return true;
+    }
+    return false;
   }
 
   function pad2(n) { return ('0' + n).slice(-2); }
@@ -620,6 +659,14 @@ var WasmPlayback = (function () {
     return true;
   }
 
+  function retrySplit(m) {
+    if (m.split || s.forceSplit || s.nativeOff || m.aCodec !== 'ac-3' || s.encode !== 'ac3' || !ac3Available()) return false;
+    if (!typeOk('video/mp4; codecs="' + m.vCodec + '"') || !typeOk('audio/mp4; codecs="ac-3"')) return false;
+    tsLog('🧩 WASM: пробую AC3 в отдельном буфере');
+    restartAtPosition({ forceSplit: true });
+    return true;
+  }
+
   function onInfo(m) {
     s.info = m;
     // Старый воркер (без rev) сообщения 'audio' не шлёт — строку «звук»
@@ -658,11 +705,7 @@ var WasmPlayback = (function () {
       // AC3 (Tizen): связку в одном буфере ТВ не берёт, а звук отдельно
       // берёт — тот же файл раздельными буферами (видео не H.264, и
       // splitWanted не угадал)
-      if (vOnly && aOnly && !m.split && !s.nativeOff && m.aCodec === 'ac-3' && s.encode === 'ac3' && ac3Available()) {
-        console.warn('🧩 WASM: связку ' + mime + ' MSE не берёт — видео и звук раздельными буферами');
-        restartWorker({ forceSplit: true });
-        return;
-      }
+      if (vOnly && aOnly && retrySplit(m)) return;
       // ПК: связку с этим видео MSE не берёт для FLAC/Opus — следующий кодек
       if (vOnly && audioFallback(m, 'связку ' + mime + ' MSE не берёт', 'MSE не берёт с ' + m.vCodec.split('.')[0])) return;
       // Звук шёл как есть (VIDAA, ПК) или в AC3 (Tizen), а связку не берёт —
@@ -682,19 +725,22 @@ var WasmPlayback = (function () {
     // ?wasm=dump — отладка: fMP4 не в MSE, а в WasmPlayback.dump() (ffprobe на ПК)
     if (location.search.indexOf('wasm=dump') !== -1) { s.dump = []; tsLog('🧩 WASM: дамп вместо MSE, ' + mime); return; }
     var MS = mediaSourceCtor(), st = s;
-    var ms = new MS();
+    var ms;
+    try { ms = new MS(); } catch (e) { fail('video', 'MediaSource: ' + e.message, true); return; }
     s.ms = ms;
+    s.sourceAt = Date.now();
     // ManagedMediaSource (iPhone) не откроется, пока у <video> разрешён
     // AirPlay, — второго источника для AirPlay у нас нет
     if (managed() && !s.video.disableRemotePlayback) { s.video.disableRemotePlayback = true; s.remoteOff = true; }
     s.objectUrl = URL.createObjectURL(ms);
     ms.addEventListener('sourceopen', function () {
-      if (s !== st) return;
-      if (m.duration > 0) ms.duration = m.duration;
+      if (s !== st || st.ms !== ms) return;
       var tracks = m.split ? ['v', 'a'] : [''];
       try {
+        if (m.duration > 0) ms.duration = m.duration;
         for (var i = 0; i < mimes.length; i++) st.bufs.push({ track: tracks[i], sb: ms.addSourceBuffer(mimes[i]), q: [], t0: 0 });
       } catch (e) {
+        if (retrySplit(m)) return;
         if (!m.split && audioFallback(m, 'addSourceBuffer: ' + e.message, 'MSE не открыл буфер: ' + e.message)) return;
         // Раздельно с AC3 не взял — последний шанс: AAC 2.0 в одном буфере.
         // VIDAA: Dolby как есть — isTypeSupported сказал «да», а буфер не
@@ -704,7 +750,7 @@ var WasmPlayback = (function () {
           restartWorker({ nativeOff: true, forceSplit: false, splitFailed: e.message, nativeCodec: m.aCodec, vCodecSeen: m.vCodec });
           return;
         }
-        fail('video', 'MediaSource: ' + e.message); return;
+        fail('video', 'MediaSource: ' + e.message, true); return;
       }
       note({ stage: 'MediaSource открыт' + (m.split ? ' (видео и звук раздельно)' : '') });
       st.bufs.forEach(function (bf) {
@@ -712,9 +758,13 @@ var WasmPlayback = (function () {
         // воркер сдвигает все метки на +offset (fMP4 не любит отрицательные DTS)
         bf.sb.timestampOffset = -(m.offset || 0);
         bf.sb.addEventListener('updateend', function () {
-          if (s !== st) return;
+          if (s !== st || st.ms !== ms) return;
           if (bf.t0) { st.mse.ms += performance.now() - bf.t0; st.mse.n++; bf.t0 = 0; }
-          pump(); jumpStartGap();
+          pump();
+          if (s === st && st.ms === ms) jumpStartGap();
+        });
+        bf.sb.addEventListener('error', function () {
+          if (s === st && st.ms === ms) fail('video', 'MediaSource отклонил фрагмент', true);
         });
       });
       pump();
@@ -738,6 +788,32 @@ var WasmPlayback = (function () {
     var n = s.pendingData.length;
     for (var i = 0; i < s.bufs.length; i++) n += s.bufs[i].q.length;
     return n;
+  }
+
+  var QUOTA_RETRY_MS = 500;
+  var QUOTA_TIMEOUT_MS = 8000;
+
+  function setBackpressure(paused) {
+    if (s.backpressure === paused) return;
+    s.backpressure = paused;
+    s.worker.postMessage({ type: 'buffer', paused: paused });
+  }
+
+  function makeSpace(bf, time) {
+    var now = Date.now();
+    var q = bf.quota || (bf.quota = { since: now, removed: Object.create(null) });
+    setBackpressure(true);
+    bf.t0 = 0;
+    q.retryAt = now + QUOTA_RETRY_MS;
+    var b = bf.sb.buffered, cutoff = time - 3;
+    for (var i = 0; i < b.length; i++) {
+      var start = b.start(i), end = Math.min(b.end(i), cutoff);
+      if (end <= start || end <= q.removed[start]) continue;
+      bf.sb.remove(start, end);
+      q.removed[start] = end;
+      q.retryAt = 0;   // updateend сообщит, когда удаление закончится
+      break;
+    }
   }
 
   function pump() {
@@ -780,18 +856,30 @@ var WasmPlayback = (function () {
       var bf = s.bufs[i], sb = bf.sb;
       if (sb.updating) { idle = false; continue; }
       var b = sb.buffered;
-      if (b.length && t - b.start(0) > keep * 2) { sb.remove(0, t - keep); idle = false; continue; }
+      if (!bf.quota && b.length && t - b.start(0) > keep * 2) { sb.remove(b.start(0), Math.min(t - keep, b.end(0))); idle = false; continue; }
       if (!bf.q.length) continue;
       idle = false;
+      if (bf.quota) {
+        var now = Date.now();
+        if (s.played && s.video.paused) { bf.quota.since = now; continue; }
+        if (now - bf.quota.since >= QUOTA_TIMEOUT_MS) { fail('video', 'MediaSource не освободил место в буфере', true); return; }
+        if (now < bf.quota.retryAt) continue;
+      }
       var chunk = bf.q.shift();
       try {
         bf.t0 = performance.now(); sb.appendBuffer(chunk);
+        if (bf.quota) {
+          bf.quota = null;
+          setBackpressure(s.bufs.some(function (buf) { return !!buf.quota; }));
+        }
         s.appended += chunk.byteLength;
         if (!s.firstAppendAt) { s.firstAppendAt = Date.now(); note({ stage: 'фрагменты идут в <video>' }); }
       }
       catch (e) {
-        if (e.name === 'QuotaExceededError') { bf.q.unshift(chunk); sb.remove(0, Math.max(0.1, t - 3)); }
-        else { fail('video', 'appendBuffer: ' + e.message); return; }
+        if (e.name === 'QuotaExceededError') {
+          bf.q.unshift(chunk);
+          try { makeSpace(bf, t); } catch (x) { fail('video', 'MediaSource.remove: ' + x.message, true); return; }
+        } else { fail('video', 'appendBuffer: ' + e.message, true); return; }
       }
     }
     if (idle && s.ended && s.ms.readyState === 'open') { try { s.ms.endOfStream(); } catch (e) { } }
@@ -814,6 +902,9 @@ var WasmPlayback = (function () {
   }
 
   function checkStall() {
+    if (s.sourceAt && !s.bufs.length && s.pendingData.length && Date.now() - s.sourceAt >= STALL_MS) {
+      fail('stall', 'MediaSource не открылся', true); return;
+    }
     if (!s.info || s.played || !s.firstAppendAt || s.video.readyState >= 3) return;
     if (Date.now() - s.firstAppendAt < STALL_MS) return;
     if (aheadSeconds() < 2 && s.appended < 20e6) return;   // данных ещё нет — это сеть, не декодер
@@ -822,7 +913,7 @@ var WasmPlayback = (function () {
       ', буфер ' + bufferedText() + ', передано ' + Math.round(s.appended / 1048576) + ' МБ, ' + describe());
     var hdr = s.info.dv || (s.info.hdr && s.info.hdr !== 'SDR');
     fail('stall', 'Устройство приняло поток, но не показывает его (' + describe() + ')' +
-      (hdr ? '. Похоже, HDR через браузер этот телевизор не воспроизводит' : ''));
+      (hdr ? '. Похоже, HDR через браузер этот телевизор не воспроизводит' : ''), true);
   }
 
   // ---------- дыра в буфере под плеером ----------
@@ -852,13 +943,14 @@ var WasmPlayback = (function () {
     return out.join(', ') || 'пуст';
   }
 
-  // Ошибка самого <video> (декодер, MSE) — баннер покажет player.js, а сюда в
-  // консоль — подробности: код, текст браузера и что за поток
-  function onVideoError() {
+  // Перехватываем ошибку раньше общего обработчика прямого файла в player.js.
+  function onVideoError(event) {
     var e = s.video.error;
-    note({ videoError: e ? 'код ' + e.code + (e.message ? ' — ' + e.message : '') : '?', end: snapshot(s) });
-    console.warn('🧩 WASM: ошибка <video>: ' + (e ? 'код ' + e.code + (e.message ? ' — ' + e.message : '') : '?') +
-      ', буфер ' + bufferedText() + ', ' + describe());
+    if (!e) return;
+    event.stopImmediatePropagation();
+    var detail = 'код ' + e.code + (e.message ? ' — ' + e.message : '');
+    note({ videoError: detail, end: snapshot(s) });
+    fail('video', 'Ошибка <video>: ' + detail + ', ' + describe(), true);
   }
 
   function inBuffer(t) {
@@ -899,9 +991,10 @@ var WasmPlayback = (function () {
 
   function restart(msg, time) {
     s.gen++;
-    s.pendingData = []; s.bufs.forEach(function (bf) { bf.q = []; }); s.ended = false; s.outT = 0;
+    s.pendingData = []; s.bufs.forEach(function (bf) { bf.q = []; bf.quota = null; }); s.ended = false; s.outT = 0;
     msg.time = time; msg.gen = s.gen;
     s.worker.postMessage(msg);
+    setBackpressure(false);
     s.needClear = true;
     pump();
   }
@@ -915,6 +1008,7 @@ var WasmPlayback = (function () {
     if (!s || !s.worker) return false;
     var t = s.video.currentTime;
     s.opts.audio = index;   // перезапуск плеера целиком (audioCodecChange) — с этой дорожкой
+    if (s.dtsToAc3) { restartAtPosition({ forceSplit: false }); return true; }
     restart({ type: 'audio', index: index }, t);
     s.selfSeek = true;
     s.video.currentTime = t;
@@ -940,6 +1034,7 @@ var WasmPlayback = (function () {
     var v = s.video, now = Date.now(), frames = frameCount(v), fz = s.fz;
     var playing = s.played && !v.paused && !v.seeking && !v.ended && v.readyState >= 3 && aheadSeconds() > 1;
     var moved = !fz || (v.currentTime - fz.t > 0.05 && (!frames || frames !== fz.frames));   // стоит время или кадры
+    if (playing && !moved && fz.since && now - fz.since >= 12000 && retryTvPlayback('показ замер при заполненном буфере')) return;
     if (fz && fz.since && (moved || !playing)) {
       var ms = now - fz.since;
       if (ms >= FREEZE_MS && playing) {
@@ -975,7 +1070,8 @@ var WasmPlayback = (function () {
   function onPerf(w, fast) {
     // паузы ровного темпа (paceMs) — не работа: «итого» показывает, сколько воркер может
     var active = w.wallMs - w.sleepMs - (w.paceMs || 0);
-    var cpu = w.readMs + w.decMs + w.encMs + w.muxMs;
+    var pcmMs = w.pcmMs || 0;
+    var cpu = w.readMs + w.decMs + pcmMs + w.encMs + w.muxMs;
     var net = w.netBusyMs > 50 ? w.netBytes * 8 / w.netBusyMs / 1000 : null;   // Мбит/с
     var need = s.info && s.info.duration ? s.info.size * 8 / s.info.duration / 1e6 : null;
     var mseN = s.mse.n - s.msePrev.n, mseMs = s.mse.ms - s.msePrev.ms;
@@ -987,7 +1083,8 @@ var WasmPlayback = (function () {
       ', разбор ждал данных ' + pct(active > 0 ? w.waitMs / active : 0));
     if (cpu > 50 && w.mediaSec > 0) {
       parts.push('обработка ×' + (w.mediaSec / (cpu / 1000)).toFixed(1) + ' (разбор ' + pct(w.readMs / cpu) +
-        ', декодер звука ' + pct(w.decMs / cpu) + ', кодер ' + ({ 'ac-3': 'AC3', flac: 'FLAC', opus: 'Opus' }[s.aCodecCur || (s.info && s.info.aCodec)] || 'AAC') + ' ' + pct(w.encMs / cpu) + ', MP4 ' + pct(w.muxMs / cpu) + ')');
+        ', декодер звука ' + pct(w.decMs / cpu) + (pcmMs ? ', PCM ' + pct(pcmMs / cpu) : '') +
+        ', кодер ' + ({ 'ac-3': 'AC3', flac: 'FLAC', opus: 'Opus' }[s.aCodecCur || (s.info && s.info.aCodec)] || 'AAC') + ' ' + pct(w.encMs / cpu) + ', MP4 ' + pct(w.muxMs / cpu) + ')');
     }
     if (active > 200 && w.mediaSec > 0) parts.push('итого ×' + (w.mediaSec / (active / 1000)).toFixed(1));
     if (mseN) parts.push('MSE ' + Math.round(mseMs / mseN) + ' мс/фрагмент');

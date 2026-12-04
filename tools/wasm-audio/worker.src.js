@@ -83,16 +83,18 @@ var libav, url, size;
 var fmt, pkt, streams = [];
 var vIdx = -1, aIdx = -1, audioList = [];
 var vTb, aTb;
-var outCodec = 'flac', copyAudio = false;
+var outCodec = 'flac', requestedCodec = 'flac', dtsToAc3 = false, copyAudio = false;
 var opusLevel = 5;   // сложность libopus (0–10), m.opusLevel
 // Версия воркера — в «Диагностику» и «Об устройстве»: сервер TorrStream отдаёт
 // воркер из своего кэша зеркала (5 мин), а без зеркала — свою копию из
 // установки, и тогда страница новее воркера. Повышать при заметных правках
-var WORKER_REV = '1.0.68-native-pc';
+var WORKER_REV = '1.0.68-tv-recovery';
 var dec = null, enc = null, mux = null;
 var gen = 0, playhead = 0, outTime = 0, eof = false;
 var pending = null;           // {kind:'seek'|'audio', time, gen, index}
 var wake = null, sleeping = false;
+var interruptReads = false, seekInterrupted = false, outputPaused = false;
+var seekCancellation = codedError('seek-cancelled', 'Чтение отменено перемоткой');
 var stats = { bytes: 0, requests: 0, workMs: 0, mediaSec: 0, aFrames: 0 };
 
 // ---------- замеры скорости (диагностика: где теряется время) ----------
@@ -101,7 +103,7 @@ var stats = { bytes: 0, requests: 0, workMs: 0, mediaSec: 0, aFrames: 0 };
 // простоял, ожидая кусок. Процессор: разбор (без ожидания), декодирование
 // звука, кодирование AAC, сборка MP4. mediaSec — сколько секунд фильма
 // собрано. Страница (wasm-playback.js) сводит это с MSE и пишет в консоль.
-var perf = { netBytes: 0, netBusyMs: 0, waitMs: 0, readMs: 0, decMs: 0, encMs: 0, muxMs: 0, sleepMs: 0, paceMs: 0, mediaSec: 0 };
+var perf = { netBytes: 0, netBusyMs: 0, waitMs: 0, readMs: 0, decMs: 0, pcmMs: 0, encMs: 0, muxMs: 0, borrowedBytes: 0, sleepMs: 0, paceMs: 0, mediaSec: 0 };
 var netActive = 0, netBusyFrom = 0, perfPrev = null, perfAt = 0;
 var PERF_MS = 2000;
 
@@ -137,8 +139,15 @@ onmessage = function (ev) {
   var m = ev.data;
   if (m.type === 'open') open(m).catch(fail);
   else if (m.type === 'tick') { playhead = m.time; poke(); }
-  else if (m.type === 'seek') { pending = { kind: 'seek', time: m.time, gen: m.gen }; poke(); wakePace(); }
-  else if (m.type === 'audio') { pending = { kind: 'audio', time: m.time, gen: m.gen, index: m.index }; poke(); wakePace(); }
+  else if (m.type === 'seek' || m.type === 'audio') {
+    var index = m.type === 'audio' ? m.index : pending && pending.index;
+    pending = { kind: m.type, time: m.time, gen: m.gen, index: index };
+    if (interruptReads) abortLoads(true);
+    poke(); wakePace();
+  } else if (m.type === 'buffer') {
+    outputPaused = !!m.paused;
+    poke(); wakePace();
+  }
   else if (m.type === 'mem') postMessage({ type: 'mem', mem: memReport() });
 };
 
@@ -329,10 +338,11 @@ function put(c, v) {
 }
 
 function readInto(r, c, onProgress) {
+  if (c.aborted) { if (r.body && r.body.cancel) return r.body.cancel(); return; }
   if (!r.body || typeof r.body.getReader !== 'function') {
     return r.arrayBuffer().then(function (b) { put(c, new Uint8Array(b)); });
   }
-  var reader = r.body.getReader();
+  var reader = c.reader = r.body.getReader();
   function next() {
     return reader.read().then(function (x) {
       if (x.done) return;
@@ -371,7 +381,7 @@ function loadChunk(c) {
       clearTimeout(timer); endNet();
       if (c.aborted) return;
       if (c.got < c.buf.length) throw new Error(c.got > gotBefore ? 'ответ оборвался' : 'пустой ответ');
-      c.done = true; c.ac = null;
+      c.done = true; c.ac = null; c.reader = null;
       if (attempt) postMessage({ type: 'net', ok: true, attempt: attempt });
       notify(c);
       ensureAhead();
@@ -391,18 +401,24 @@ function loadChunk(c) {
  * Перемотка: недокачанные куски никому больше не нужны — обрываем, чтобы не
  * делили скорость с новым местом. Пришедшее оставляем (кусок укорачиваем)
  */
-function abortLoads() {
+function abortLoads(interrupt) {
   chunks = chunks.filter(function (c) {
-    if (c.done || c.failed || c.waiters.length) return true;
+    if (c.done || c.failed || (!interrupt && c.waiters.length)) return true;
     c.aborted = true;
     if (c.ac) try { c.ac.abort(); } catch (e) { }
+    else if (c.reader) try { c.reader.cancel().catch(noop); } catch (e) { }
+    if (c.waiters.length) {
+      seekInterrupted = true;
+      c.waiters.forEach(function (w) { w.rej(seekCancellation); });
+      c.waiters = [];
+    }
     if (!c.got) return false;
     c.buf = c.buf.slice(0, c.got);
     c.end = c.start + c.got - 1;
     c.done = true;
     return true;
   });
-  lastEnd = -1;
+  lastEnd = -1; lastLen = 0;
   readChunk = null;
 }
 
@@ -410,6 +426,7 @@ function abortLoads() {
 // весь файл: на VIDAA такое соединение подвешивало воспроизведение
 // (проверено пользователем, 2026-11-26)
 function onBlockRead(name, pos, len) {
+  if (interruptReads && pending) { seekInterrupted = true; return Promise.reject(seekCancellation); }
   var c = findChunk(pos, true) || newChunk(pos, false);
   if (parallel) { readChunk = c; ensureAhead(); }
   // Следующий кусок — заранее, но когда этот догружен: на холодном старте с
@@ -614,23 +631,7 @@ async function videoCodecString(par, name) {
   throw new Error('Видео ' + name + ' в MSE не положить');
 }
 
-async function open(m) {
-  url = m.url;
-  // Цель перекодирования: AAC 2.0 (по умолчанию) или AC3 (Dolby Digital) со
-  // всеми каналами до 5.1 — на Tizen, где телевизор AC3 декодирует сам или
-  // отдаёт саундбару (настройка «Преобразовать DTS в Dolby Digital»)
-  // (проба: FLAC / Opus 2.0 — кодировать в разы дешевле AAC)
-  outCodec = { ac3: 'ac3', flac: 'flac', opus: 'opus' }[m.encode] || 'aac';
-  if (m.opusLevel >= 0 && m.opusLevel <= 10) opusLevel = m.opusLevel;
-  net = { auth: m.auth || '' };
-  knownSize = m.size > 0 ? m.size : 0;
-  dvPreferred = !!m.dv;
-  jsMuxOff = !!m.libavMux;
-  splitOut = !!m.split;
-  parallel = !!m.parallel;
-  paceOn = m.pace !== false;
-  nativeAudio = m.native || {};
-  nativeOnly = !!m.nativeOnly;
+async function loadWasm(m) {
   // Сборка libav.js лежит не рядом с воркером (он идёт через маршрут сервера
   // или Blob): адрес папки wasm-audio/ присылает страница — зеркало или
   // локальный public/ при ?local=1
@@ -641,13 +642,26 @@ async function open(m) {
   // m.mvp — отладка (?wasm=mvp у страницы): путь старых браузеров на ПК
   var fast = !m.mvp && wasmBulkMemory();
   libFast = fast;
-  libav = await LibAV.LibAV({ noworker: true, nothreads: true, base: base, wasmurl: base + '/' + (fast ? LIBAV_WASM_FAST : LIBAV_WASM_MVP) });
+  var assetVersion = '?v=' + WORKER_REV;
+  libav = await LibAV.LibAV({ noworker: true, nothreads: true, base: base,
+    toImport: base + '/' + LIBAV_JS.replace(/\.js$/, '.wasm.js') + assetVersion,
+    wasmurl: base + '/' + (fast ? LIBAV_WASM_FAST : LIBAV_WASM_MVP) });
+  if (!m.stock && libav.torrstreamMemory && (outCodec === 'flac' || outCodec === 'opus')) {
+    try {
+      var dspResponse = await fetch(base + '/media-dsp.wasm' + assetVersion);
+      if (!dspResponse.ok) throw new Error('HTTP ' + dspResponse.status);
+      var dspModule = await WebAssembly.instantiate(await dspResponse.arrayBuffer(), { env: { memory: libav.torrstreamMemory } });
+      audioDsp = dspModule.instance.exports;
+      log('PCM: Rust, общая память LibAV');
+    } catch (e) { log('PCM: использование JS (' + e.message + ')'); }
+  }
   log('libav.js ' + LibAV.VER + (fast ? '' : ' (совместимая сборка)') + ', загрузка ' + Math.round(performance.now() - tl) + ' мс');
   // Журнал самого ffmpeg («[eac3 @ …] Could not update timestamps…» на
   // каждом старте) — в консоль только при отладке (?debug=1 у страницы)
   try { await libav.av_log_set_level(m.debug ? 32 /* AV_LOG_INFO */ : 8 /* AV_LOG_FATAL */); } catch (e) { }
-  libav.onblockread = onBlockRead;
-  libav.onwrite = onWrite;
+}
+
+async function readFileHeader() {
   size = await fileSize();
   // MPEG-TS (.ts, .m2ts) не поддерживаем: у libav.js в нём раздувается куча
   // (сотни МБ) и после перемотки пропадает звук. Узнаём по синхробайту 0x47
@@ -655,6 +669,28 @@ async function open(m) {
   var head = newChunk(0, false);
   await waitChunk(head, Math.min(1024, size));
   if (isMpegTs(head.buf.subarray(0, head.got))) throw codedError('ts', 'MPEG-TS не поддерживается');
+}
+
+async function open(m) {
+  url = m.url;
+  requestedCodec = outCodec = { ac3: 'ac3', flac: 'flac', opus: 'opus' }[m.encode] || 'aac';
+  dtsToAc3 = m.dtsToAc3 && requestedCodec === 'ac3';
+  if (m.opusLevel >= 0 && m.opusLevel <= 10) opusLevel = m.opusLevel;
+  net = { auth: m.auth || '' };
+  knownSize = m.size > 0 ? m.size : 0;
+  dvPreferred = !!m.dv;
+  jsMuxOff = !!m.libavMux;
+  borrowVideo = !m.stock;
+  splitOut = !!m.split;
+  parallel = !!m.parallel;
+  paceOn = m.pace !== false;
+  nativeAudio = m.native || {};
+  nativeOnly = !!m.nativeOnly;
+  // Запрашиваем Range до importScripts: холодная сеть работает, пока грузится LibAV.
+  if (m.stock) { await loadWasm(m); await readFileHeader(); }
+  else await Promise.all([readFileHeader(), loadWasm(m)]);
+  libav.onblockread = onBlockRead;
+  libav.onwrite = onWrite;
   await libav.mkblockreaderdev('in', size);
   var t0 = performance.now();
   var r = await libav.ff_init_demuxer_file('in');
@@ -723,7 +759,7 @@ async function open(m) {
   var vCodec = await videoCodecString(streams[vIdx].codecpar, streams[vIdx].name);
   await setupAudio();
   // Раздельный выход — только когда есть звук; фрагменты тогда всегда свои (jsWrite)
-  splitOut = splitOut && !!aCodecString();
+  splitOut = splitOut && !!aCodecString() && (!dtsToAc3 || outCodec === 'ac3');
   if (splitOut) jsMuxOff = false;
   postMessage({
     type: 'info', rev: WORKER_REV, split: splitOut, parallel: parallel, duration: duration, size: size, streams: list,
@@ -733,7 +769,8 @@ async function open(m) {
     chunkMax: chunkMax,
     openMs: Math.round(performance.now() - t0)
   });
-  pending = { kind: 'seek', time: m.time || 0, gen: 0, first: true };
+  if (!pending) pending = { kind: 'seek', time: m.time || 0, gen: 0, first: true };
+  interruptReads = !m.stock;
   run().catch(fail);
 }
 
@@ -821,6 +858,7 @@ function aCodecString() {
 // ---------- звук: декодер + кодер ----------
 
 async function setupAudio() {
+  freeSharedPcm();
   if (dec) {
     if (dec.kind === 'eac3') dec.d.free();
     else await libav.ff_free_decoder(dec.c, dec.pkt, dec.frame);
@@ -829,6 +867,7 @@ async function setupAudio() {
   if (enc) { await libav.ff_free_encoder(enc.c, enc.frame, enc.pkt); enc = null; }
   if (aIdx === undefined || aIdx < 0) return;
   var s = streams[aIdx];
+  outCodec = dtsToAc3 && !/^(dts|dca)$/.test(s.name) ? 'aac' : requestedCodec;
   // Как есть — только то, что уже стерео и с настройкой кодека (extradata):
   // цель — AAC 2.0, а у AAC из TS (ADTS) настройки нет — mov пишет moov с
   // пустым esds, и Chrome не может разобрать поток. Остальное перекодируем.
@@ -876,7 +915,7 @@ async function setupAudio() {
 }
 
 /** Пакеты звука → кадры { data: Float32Array[] | …, nb_samples, channels, … } */
-async function decodePackets(aIn) {
+async function decodePackets(aIn, pointers) {
   if (dec.kind === 'eac3') {
     var frames = [];
     for (var i = 0; i < aIn.length; i++) {
@@ -888,7 +927,9 @@ async function decodePackets(aIn) {
     }
     return frames;
   }
-  var decoded = await libav.ff_decode_multi(dec.c, dec.pkt, dec.frame, aIn, { ignoreErrors: true });
+  var decodeOpts = { ignoreErrors: true };
+  if (pointers) decodeOpts.copyoutFrame = 'ptr';
+  var decoded = await libav.ff_decode_multi(dec.c, dec.pkt, dec.frame, aIn, decodeOpts);
   if (dec.coreCheck) {
     if (decoded.length) dec.coreCheck = false;   // ядро есть — дальше не проверяем
     else if ((dec.coreMiss += aIn.length) > 60) {
@@ -1108,6 +1149,134 @@ function makeFrame(planes, pts) {
   return fr;
 }
 
+var audioDsp = null, sharedPcm = null;
+
+function freeSharedPcm() {
+  if (!sharedPcm) return;
+  ['config', 'mixed', 'input', 'queued'].forEach(function (name) {
+    if (sharedPcm[name]) libav.free_sync(sharedPcm[name].ptr);
+  });
+  sharedPcm = null;
+}
+
+function reserveSharedPcm(name, bytes) {
+  var old = sharedPcm[name];
+  if (old && old.bytes >= bytes) return old.ptr;
+  var capacity = Math.max(bytes, old ? old.bytes * 2 : 4096);
+  var ptr = libav.malloc_sync(capacity);
+  if (!ptr) throw new Error('Не удалось выделить буфер PCM');
+  if (old) {
+    if (name === 'queued') libav.HEAPU8.copyWithin(ptr, old.ptr, old.ptr + sharedPcm.samples * 8);
+    libav.free_sync(old.ptr);
+  }
+  sharedPcm[name] = { ptr: ptr, bytes: capacity };
+  return ptr;
+}
+
+function frameMetadata(ref) {
+  return { channels: libav.AVFrame_channels_sync(ref), channel_layout: libav.AVFrame_channel_layout_sync(ref),
+    sample_rate: libav.AVFrame_sample_rate_sync(ref), pts: libav.AVFrame_pts_sync(ref), ptshi: libav.AVFrame_ptshi_sync(ref),
+    time_base_num: libav.AVFrame_time_base_num_sync(ref), time_base_den: libav.AVFrame_time_base_den_sync(ref) };
+}
+
+function sharedPcmInput(ref, config, samples) {
+  var channels = enc.inChannels;
+  var fmt = libav.AVFrame_format_sync(ref);
+  var planar = fmt >= 5 && fmt <= 8;
+  if ((fmt >= 0 && fmt <= 3) || planar) {
+    var table = new Uint32Array(libav.HEAPU8.buffer, config, channels);
+    for (var c = 0; c < (planar ? channels : 1); c++) table[c] = libav.AVFrame_data_a_sync(ref, c) || table[0];
+    return fmt;
+  }
+
+  // Редкие форматы сохраняют правила преобразования исходной JS-ветки.
+  var frame = libav.ff_copyout_frame_sync(ref);
+  var isPlanar = Array.isArray(frame.data);
+  var input = reserveSharedPcm('input', samples * channels * 4);
+  var planes = new Float32Array(libav.HEAPU8.buffer, input, samples * channels);
+  var pointers = new Uint32Array(libav.HEAPU8.buffer, config, channels);
+  var count = isPlanar ? channels : 1;
+  for (var i = 0; i < count; i++) {
+    pointers[i] = input + i * samples * 4;
+    planes.set(toFloat(isPlanar ? (frame.data[i] || frame.data[0]) : frame.data, frame.format), i * samples);
+  }
+  return isPlanar ? 8 : 3;
+}
+
+function encodeSharedPcm(ptr, packets) {
+  var frame = enc.frame, count = enc.frameSize;
+  var data = libav.AVFrame_data_a_sync(frame, 0), ret;
+  if (!data) {
+    libav.AVFrame_channel_layout_s_sync(frame, enc.layout);
+    libav.AVFrame_channels_s_sync(frame, enc.channels);
+    libav.AVFrame_format_s_sync(frame, enc.fmt);
+    libav.AVFrame_sample_rate_s_sync(frame, enc.sr);
+    libav.AVFrame_nb_samples_s_sync(frame, count);
+    ret = libav.av_frame_get_buffer_sync(frame, 0);
+  } else ret = libav.av_frame_make_writable_sync(frame);
+  if (ret < 0) throw new Error('Не выделен кадр кодера: ' + ret);
+  data = libav.AVFrame_data_a_sync(frame, 0);
+  if (enc.fmt === libav.AV_SAMPLE_FMT_S16) audioDsp.pcm_s16(ptr, data, count * 2);
+  else libav.HEAPU8.copyWithin(data, ptr, ptr + count * 8);
+  var pts = sharedPcm.pts;
+  var hi = Math.floor(pts / 4294967296);
+  libav.AVFrame_pts_s_sync(frame, pts - hi * 4294967296);
+  libav.AVFrame_ptshi_s_sync(frame, hi);
+  sharedPcm.pts += count;
+  var t = performance.now();
+  ret = libav.avcodec_send_frame_sync(enc.c, frame);
+  if (ret < 0) throw new Error('Кодер не принял PCM: ' + ret);
+  for (;;) {
+    ret = libav.avcodec_receive_packet_sync(enc.c, enc.pkt);
+    if (ret === -libav.EAGAIN || ret === libav.AVERROR_EOF) break;
+    if (ret < 0) throw new Error('Кодирование PCM: ' + ret);
+    try {
+      var packet = libav.ff_copyout_packet_sync(enc.pkt);
+      if (!packet.time_base_num) { packet.time_base_num = 1; packet.time_base_den = enc.sr; }
+      packets.push(packet);
+    } finally { libav.av_packet_unref_sync(enc.pkt); }
+  }
+  perf.encMs += performance.now() - t;
+}
+
+function pushSharedPcm(frames, firstPts) {
+  var channels = enc.inChannels, rs = enc.rs, packets = [];
+  if (!sharedPcm) {
+    sharedPcm = { samples: 0, pts: firstPts };
+    var addr = reserveSharedPcm('config', 32 + channels * 16);
+    var weights = new Float64Array(libav.HEAPU8.buffer, addr + 32, channels * 2);
+    if (enc.mix) { weights.set(enc.mix[0]); weights.set(enc.mix[1], channels); }
+    else { weights.fill(0); weights[0] = 1; weights[channels + 1] = 1; }
+  }
+  var config = sharedPcm.config.ptr;
+  for (var i = 0; i < frames.length; i++) {
+    var samples = libav.AVFrame_nb_samples_sync(frames[i]);
+    if (!samples) continue;
+    var count = rs ? Math.ceil((samples + 1) / rs.step) + 2 : samples;
+    var queued = reserveSharedPcm('queued', (sharedPcm.samples + count) * 8);
+    var output = queued + sharedPcm.samples * 8;
+    var mixed = rs ? reserveSharedPcm('mixed', samples * 8) : output;
+    var fmt = sharedPcmInput(frames[i], config, samples);
+    audioDsp.mix_stereo(config, config + 32, mixed, samples, channels, fmt >= 5 ? fmt - 5 : fmt, fmt >= 5 ? 1 : 0);
+    if (rs) {
+      var stereo = new Float32Array(libav.HEAPU8.buffer, mixed, samples * 2);
+      if (!rs.prev) rs.prev = [stereo[0], stereo[1]];
+      count = audioDsp.resample_stereo(mixed, output, samples, rs.pos, rs.step, rs.prev[0], rs.prev[1]);
+      rs.pos += count * rs.step - samples;
+      rs.prev[0] = stereo[stereo.length - 2]; rs.prev[1] = stereo[stereo.length - 1];
+    }
+    sharedPcm.samples += count;
+    var offset = 0;
+    while (sharedPcm.samples >= enc.frameSize) {
+      encodeSharedPcm(queued + offset * 8, packets);
+      offset += enc.frameSize;
+      sharedPcm.samples -= enc.frameSize;
+    }
+    if (offset && sharedPcm.samples) libav.HEAPU8.copyWithin(queued, queued + offset * 8, queued + (offset + sharedPcm.samples) * 8);
+  }
+  return packets;
+}
+
 // ---------- мультиплексор fMP4 ----------
 
 // Выход мультиплексора — как файл: mov пишет заголовок moof с размером 0
@@ -1263,7 +1432,10 @@ function primeAudio() {
 async function closeMuxer() {
   if (!mux) return;
   var m = mux; mux = null;
-  if (m.js) return;
+  if (m.js) {
+    m.tracks.forEach(function (track) { if (track && track.held) releasePacket(track.held); });
+    return;
+  }
   try { await libav.ff_free_muxer(m.oc, m.pb); } catch (e) { }
   try { await libav.av_packet_free_js(m.pkt); } catch (e) { }
   try { await libav.unlink(m.name); } catch (e) { }
@@ -1363,6 +1535,7 @@ function flushSplitInit(g) {
 // default_base_moof, без editlist): tfdt = DTS первого сэмпла (+OFFSET).
 // ?wasm=libavmux — отладка: фрагменты снова собирает libav
 var jsMuxOff = false;
+var borrowVideo = false;
 var splitOut = false;   // видео и звук отдельными потоками (см. splitInit)
 var FLAG_SYNC = 0x02000000;          // sample_depends_on = 2 (ни от кого)
 var FLAG_NON_SYNC = 0x01010000;      // depends_on = 1, is_non_sync_sample
@@ -1376,7 +1549,23 @@ function sampleOf(p, from, to) {
   if (dts === null) dts = pts;
   if (dts === null) dts = pts = 0;
   var d = Math.round(dts * k);
-  return { dts: d + off, cto: Math.round(pts * k) - d, data: p.data, key: !!(p.flags & 1), dur: 0 };
+  return { dts: d + off, cto: Math.round(pts * k) - d, data: p.data, key: !!(p.flags & 1), dur: 0,
+    ref: p.ref, address: p.address, size: p.ref ? p.size : p.data.length };
+}
+
+function releasePacket(packet) {
+  if (packet.ref) { libav.av_packet_free_js_sync(packet.ref); packet.ref = 0; }
+}
+
+function packetFromRef(ref) {
+  var stream = libav.AVPacket_stream_index_sync(ref);
+  if (stream !== vIdx) {
+    try { return libav.ff_copyout_packet_sync(ref); }
+    finally { libav.av_packet_free_js_sync(ref); }
+  }
+  return { ref: ref, stream_index: stream, size: libav.AVPacket_size_sync(ref), address: libav.AVPacket_data_sync(ref),
+    pts: libav.AVPacket_pts_sync(ref), ptshi: libav.AVPacket_ptshi_sync(ref),
+    dts: libav.AVPacket_dts_sync(ref), dtshi: libav.AVPacket_dtshi_sync(ref), flags: libav.AVPacket_flags_sync(ref) };
 }
 
 /**
@@ -1404,7 +1593,7 @@ function jsFragment(trafs) {
   trafs.forEach(function (t) {
     t.size = 8 + 16 + 20 + 20 + 16 * t.samples.length;
     t.bytes = 0;
-    t.samples.forEach(function (s) { t.bytes += s.data.length; });
+    t.samples.forEach(function (s) { t.bytes += s.size; });
     moofSize += t.size;
     payload += t.bytes;
   });
@@ -1425,7 +1614,7 @@ function jsFragment(trafs) {
     // trun v1: data-offset, duration, size, flags, composition offset (со знаком)
     box(20 + 16 * t.samples.length, 'trun'); dv.setUint32(o, 0x01000F01); dv.setUint32(o + 4, t.samples.length); dv.setInt32(o + 8, dataOff); o += 12;
     t.samples.forEach(function (s) {
-      dv.setUint32(o, s.dur); dv.setUint32(o + 4, s.data.length);
+      dv.setUint32(o, s.dur); dv.setUint32(o + 4, s.size);
       dv.setUint32(o + 8, !t.video || s.key ? FLAG_SYNC : FLAG_NON_SYNC); dv.setInt32(o + 12, s.cto);
       o += 16;
     });
@@ -1433,7 +1622,15 @@ function jsFragment(trafs) {
   });
   box(8 + payload, 'mdat');
   trafs.forEach(function (t) {
-    t.samples.forEach(function (s) { buf.set(s.data, o); o += s.data.length; });
+    t.samples.forEach(function (s) {
+      if (s.ref) {
+        // Берём представление перед копированием: куча LibAV могла вырасти.
+        buf.set(libav.HEAPU8.subarray(s.address, s.address + s.size), o);
+        perf.borrowedBytes += s.size;
+        releasePacket(s);
+      } else buf.set(s.data, o);
+      o += s.size;
+    });
   });
   return buf;
 }
@@ -1466,8 +1663,13 @@ async function doPending() {
   var p = pending; pending = null;
   sleeping = false;
   if (!p.first && p.kind === 'seek') abortLoads();
+  if (seekInterrupted) {
+    seekInterrupted = false;
+    await libav.ff_block_reader_dev_send('in', 0, new Uint8Array(0));
+  }
   await closeMuxer();
-  if (p.kind === 'audio') {
+  heldVideo = []; lastVDts = null;
+  if (p.index !== null && p.index !== undefined) {
     aIdx = audioList[p.index];
     await applyDiscard();
   }
@@ -1475,7 +1677,10 @@ async function doPending() {
   gen = p.gen;
   var target = Math.round(p.time * vTb[1] / vTb[0]);
   var hi = Math.floor(target / 4294967296);
-  var ret = await libav.avformat_seek_file_max(fmt, vIdx, target - hi * 4294967296, hi, 0);
+  var ret;
+  try { ret = await libav.avformat_seek_file_max(fmt, vIdx, target - hi * 4294967296, hi, 0); }
+  catch (e) { if (pending && seekInterrupted) return; throw e; }
+  if (pending) return;
   if (ret < 0) log('перемотка: ' + ret);
   debugBatches = self.DEBUG_SEEK ? 6 : 0;
   eof = false; outTime = p.time; playhead = p.time;
@@ -1485,22 +1690,65 @@ async function doPending() {
 
 var audioStart = null;   // первая метка звука после перемотки, в сэмплах
 
+async function encodeAudio(aIn) {
+  var refs = !!audioDsp && dec.kind === 'libav';
+  var td = performance.now();
+  var frames = await decodePackets(aIn, refs);
+  perf.decMs += performance.now() - td;
+  stats.aFrames += frames.length;
+  if (!frames.length) return [];
+  try {
+    var first = refs ? frameMetadata(frames[0]) : frames[0];
+    if (!enc) await setupEncoder(first);
+    if (audioStart === null) {
+      // Начало звука берём у первого кадра декодера в его шкале времени.
+      var tb = aTb;
+      var pts = first.srcPts !== undefined ? first.srcPts : ts(first, 'pts');
+      if (first.srcPts === undefined && first.time_base_num && first.time_base_den) tb = [first.time_base_num, first.time_base_den];
+      if (pts === null || pts === undefined) { pts = ts(aIn[0], 'pts') || 0; tb = aTb; }
+      audioStart = Math.round(pts * tb[0] / tb[1] * enc.sr);
+      if (dec.skipped) log('декодер пропустил пакетов в начале: ' + dec.skipped);
+    }
+    var startPcm = performance.now();
+    if (refs && enc.inChannels <= 8 && enc.channels === 2) {
+      var encBefore = perf.encMs;
+      var packets = pushSharedPcm(frames, audioStart);
+      perf.pcmMs += performance.now() - startPcm - (perf.encMs - encBefore);
+      return packets;
+    }
+    var prepared = pushFrames(refs ? frames.map(function (ref) { return libav.ff_copyout_frame_sync(ref); }) : frames, audioStart);
+    perf.pcmMs += performance.now() - startPcm;
+    var te = performance.now();
+    var output = prepared.length ? await libav.ff_encode_multi(enc.c, enc.frame, enc.pkt, prepared) : [];
+    perf.encMs += performance.now() - te;
+    return output;
+  } finally {
+    if (refs) frames.forEach(function (ref) { libav.av_frame_free_js_sync(ref); });
+  }
+}
+
 async function run() {
   for (;;) {
     await yieldTask();
     if (pending) { await doPending(); continue; }
     var ahead = outTime - playhead;
-    if (eof || ahead > AHEAD || (sleeping && ahead > AHEAD - WAKE_GAP)) { sleeping = true; await sleep(); continue; }
+    if (outputPaused || eof || ahead > AHEAD || (sleeping && ahead > AHEAD - WAKE_GAP)) { sleeping = true; await sleep(); continue; }
     sleeping = false;
 
     var t0 = performance.now(), w0 = perf.waitMs;
-    var r = await libav.ff_read_frame_multi(fmt, pkt, { limit: READ_LIMIT, unify: true });
-    perf.readMs += performance.now() - t0 - (perf.waitMs - w0);
+    var borrowed = borrowVideo && mux && mux.js && !video.strip;
+    var readOpts = { limit: READ_LIMIT, unify: true };
+    if (borrowed) readOpts.copyoutPacket = 'ptr';
+    var r;
+    try { r = await libav.ff_read_frame_multi(fmt, pkt, readOpts); }
+    catch (e) { if (pending && seekInterrupted) continue; throw e; }
     var res = r[0], list = r[1][0] || [];
+    if (borrowed) list = list.map(packetFromRef);
+    perf.readMs += performance.now() - t0 - (perf.waitMs - w0);
     // реплики с абсолютным временем — годятся при любом поколении
     var cues = subCues(list);
     if (cues.length) postMessage({ type: 'cues', cues: cues });
-    if (pending) continue;                // перемотали, пока читали — выбросить
+    if (pending) { list.forEach(releasePacket); continue; }
 
     var vOut = [], aIn = [];
     for (var i = 0; i < list.length; i++) {
@@ -1513,30 +1761,7 @@ async function run() {
     }
     var aOut = [];
     if (aIn.length && copyAudio) aOut = aIn;
-    else if (aIn.length) {
-      var td = performance.now();
-      var frames = await decodePackets(aIn);
-      perf.decMs += performance.now() - td;
-      stats.aFrames += frames.length;
-      if (frames.length) {
-        if (!enc) await setupEncoder(frames[0]);
-        if (audioStart === null) {
-          // начало звука — по метке пакета, из которого вышел первый кадр
-          // (не первого пакета: декодер мог его пропустить — сдвиг на кадр)
-          var f0 = frames[0], tb = aTb;
-          var fp = f0.srcPts !== undefined ? f0.srcPts : ts(f0, 'pts');
-          // libav.js 6.11: у кадра свой time_base (может быть 1/частота)
-          if (f0.srcPts === undefined && f0.time_base_num && f0.time_base_den) tb = [f0.time_base_num, f0.time_base_den];
-          if (fp === null || fp === undefined) { fp = ts(aIn[0], 'pts') || 0; tb = aTb; }
-          audioStart = Math.round(fp * tb[0] / tb[1] * enc.sr);
-          if (dec.skipped) log('декодер пропустил пакетов в начале: ' + dec.skipped);
-        }
-        var fr = pushFrames(frames, audioStart);
-        var te = performance.now();
-        aOut = fr.length ? await libav.ff_encode_multi(enc.c, enc.frame, enc.pkt, fr) : [];
-        perf.encMs += performance.now() - te;
-      }
-    }
+    else if (aIn.length) aOut = await encodeAudio(aIn);
     if (!mux && (vOut.length || aOut.length)) {
       // AC3 (свой кодер или как есть при раздельном выходе) — ещё и первые
       // пакеты: из них mov берёт dac3
@@ -1571,7 +1796,7 @@ async function run() {
     }
     var tm = performance.now();
     if (packets.length) await libav.ff_write_multi(mux.oc, mux.pkt, packets);
-    if (pending) continue;
+    if (pending) { vOut.forEach(releasePacket); continue; }
     // секунды фильма, собранные этим заходом (без скачков перемотки)
     var batchSec = lastV > outTime && lastV - outTime < 30 ? lastV - outTime : 0;
     perf.mediaSec += batchSec;

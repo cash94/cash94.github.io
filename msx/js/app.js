@@ -2339,9 +2339,8 @@ function setupWasmSetting() {
 }
 
 /**
- * «Преобразовать DTS в Dolby Digital, сохраняя количество каналов» — только
- * Tizen (WasmPlayback.ac3Available). DTS/TrueHD, которых Samsung не играет,
- * WASM кодирует в AC3 с теми же каналами (до 5.1); выключено — в AAC 2.0.
+ * «Преобразовать DTS в Dolby Digital, сохраняя количество каналов» — для
+ * VIDAA с WASM и Tizen. На Tizen также применяется к TrueHD.
  * Включена по умолчанию, хранится как «выключена»; читает WasmPlayback.ac3Wanted
  */
 function setupDtsAc3Setting() {
@@ -2354,7 +2353,7 @@ function setupDtsAc3Setting() {
   box.checked = !off;
   box.addEventListener('change', function (e) {
     try { localStorage.setItem('dtsToAc3Off', e.target.checked ? 'false' : 'true'); } catch (x) { }
-    tsLog('🧩 WASM: DTS/TrueHD → ' + (e.target.checked ? 'Dolby Digital (AC3), каналы как есть' : 'AAC 2.0'));
+    tsLog('🧩 WASM: DTS → ' + (e.target.checked ? 'Dolby Digital (AC3), каналы как есть' : 'AAC 2.0'));
   });
 }
 

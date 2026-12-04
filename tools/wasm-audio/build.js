@@ -56,19 +56,54 @@
  * Секций должно быть 1–7, 9–11, без 12 (DataCount). Цена — ~16 % скорости
  * воркера на ПК (×7,4 вместо ×8,8 на 1080p 40 Мбит/с), запас всё равно большой.
  *
- * Запуск: node tools/wasm-audio/build.js, потом tools/legacy-build (ASSET_V).
+ * Запуск: node tools/wasm-audio/build.js --dsp, потом tools/legacy-build (ASSET_V).
+ * Для рабочего public/ из этой копии зеркала — --local --dsp.
+ * --dsp требует Rust с wasm32v1-none. Компилятор можно задать через TORRSTREAM_RUSTC.
  */
 'use strict';
 var fs = require('fs');
 var path = require('path');
-var babel = require(path.join(__dirname, '../legacy-build/node_modules/@babel/core'));
-var presetEnv = path.join(__dirname, '../legacy-build/node_modules/@babel/preset-env');
-
 var ROOT = path.resolve(__dirname, '../..');
 var VER = '6.11.9.0.2';
+var local = process.argv.indexOf('--local') !== -1;
+var output = local ? path.resolve(ROOT, '../public') : path.join(ROOT, 'msx');
+var dependencies = path.join(ROOT, 'tools/legacy-build/node_modules/@babel');
+if (local && !fs.existsSync(path.join(dependencies, 'core'))) {
+  dependencies = path.resolve(ROOT, '../tools/legacy-build/node_modules/@babel');
+}
+var babel = require(path.join(dependencies, 'core'));
+var presetEnv = path.join(dependencies, 'preset-env');
 
-function build(src, out, chrome, banner, prefix) {
+function buildDsp() {
+  var compiler = process.env.TORRSTREAM_RUSTC || 'rustc';
+  var target = path.join(output, 'js/wasm-audio/media-dsp.wasm');
+  var temporary = target + '.tmp';
+  require('node:child_process').execFileSync(compiler, [
+    '--edition=2024', '--crate-type=cdylib', '--target=wasm32v1-none', '-Copt-level=3',
+    '-Cpanic=abort', '-Cstrip=symbols', '-Clto=fat', '-Ccodegen-units=1',
+    '-Clink-arg=--import-memory', '-Clink-arg=-zstack-size=0', '-o', temporary,
+    path.join(__dirname, 'media-dsp.rs')
+  ], { stdio: 'inherit' });
+  var wasm = fs.readFileSync(temporary);
+  var imports = WebAssembly.Module.imports(new WebAssembly.Module(wasm));
+  if (imports.length !== 1 || imports[0].module !== 'env' || imports[0].name !== 'memory' || imports[0].kind !== 'memory') {
+    throw new Error('PCM должен использовать только импортированную память LibAV');
+  }
+  for (var i = 8; i < wasm.length;) {
+    var section = wasm[i++];
+    // Rust не должен инициализировать чужую память или заводить в ней свой стек.
+    if (section === 6 || section === 8 || section === 11) throw new Error('PCM содержит секцию общей памяти ' + section);
+    var length = 0, shift = 0, b;
+    do { b = wasm[i++]; length += (b & 127) * Math.pow(2, shift); shift += 7; } while (b & 128);
+    i += length;
+  }
+  fs.renameSync(temporary, target);
+  console.log(path.relative(ROOT, target) + ': ' + wasm.length + ' байт');
+}
+
+function build(src, out, chrome, banner, prefix, transform) {
   var code = fs.readFileSync(src, 'utf8').replace(/\r\n/g, '\n');
+  if (transform) code = transform(code);
   var res = babel.transformSync(code, {
     filename: path.basename(src), babelrc: false, configFile: false, sourceType: 'script', compact: false,
     presets: [[presetEnv, { targets: { chrome: String(chrome) }, modules: false, bugfixes: true, useBuiltIns: false }]]
@@ -77,10 +112,20 @@ function build(src, out, chrome, banner, prefix) {
   console.log(path.relative(ROOT, out) + ': ' + Math.round(res.code.length / 1024) + ' КБ (Chrome ' + chrome + ')');
 }
 
-build(path.join(__dirname, 'worker.src.js'), path.join(ROOT, 'msx/js/wasm-audio-worker.js'), 53,
+if (process.argv.indexOf('--dsp') !== -1) buildDsp();
+
+build(path.join(__dirname, 'worker.src.js'), path.join(output, 'js/wasm-audio-worker.js'), 53,
   '/* Сборка из tools/wasm-audio/worker.src.js (tools/wasm-audio/build.js) — руками не править. */\n');
 
 build(path.join(__dirname, 'libav-' + VER + '-torrstream.wasm.src.js'),
-  path.join(ROOT, 'msx/js/wasm-audio/libav-' + VER + '-torrstream.wasm.js'), 57,
+  path.join(output, 'js/wasm-audio/libav-' + VER + '-torrstream.wasm.js'), 57,
   '/* libav.js ' + VER + ' (torrstream), фабрика Emscripten под Chrome 57 — tools/wasm-audio/build.js. */\n',
-  'if (typeof globalThis === "undefined") self.globalThis = self;\n');
+  'if (typeof globalThis === "undefined") self.globalThis = self;\n', function (code) {
+    var memory = 'wasmMemory=wasmExports["I"];';
+    var read = 'return Promise.all([]).then(step)})}()}Module.ff_read_frame_multi=';
+    if (code.indexOf(memory) < 0 || code.indexOf(read) < 0) throw new Error('Изменилась сборка LibAV');
+    return code.replace(memory, memory + 'Module["torrstreamMemory"]=wasmMemory;').replace(read,
+      'return Promise.all([]).then(step)})}().catch(function(e){' +
+      'if(opts.copyoutPacket==="ptr")Object.keys(outPackets).forEach(function(k){outPackets[k].forEach(av_packet_free_js)});' +
+      'av_packet_unref(pkt);throw e})}Module.ff_read_frame_multi=');
+  });

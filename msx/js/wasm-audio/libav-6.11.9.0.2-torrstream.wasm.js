@@ -3554,6 +3554,7 @@ var LibAVFactory = (_globalThis$document => {
       _asyncify_start_rewind = wasmExports["ni"];
       _asyncify_stop_rewind = wasmExports["oi"];
       wasmMemory = wasmExports["I"];
+      Module["torrstreamMemory"] = wasmMemory;
       wasmExports["__indirect_function_table"];
       Module["_ff_h264_cabac_tables"] = wasmExports["eh"].value;
     }
@@ -5547,7 +5548,13 @@ var LibAVFactory = (_globalThis$document => {
           if (opts.limit && sz >= opts.limit) return [-6, outPackets];
           return Promise.all([]).then(step);
         });
-      }();
+      }().catch(function (e) {
+        if (opts.copyoutPacket === "ptr") Object.keys(outPackets).forEach(function (k) {
+          outPackets[k].forEach(av_packet_free_js);
+        });
+        av_packet_unref(pkt);
+        throw e;
+      });
     }
     Module.ff_read_frame_multi = function () {
       var args = arguments;

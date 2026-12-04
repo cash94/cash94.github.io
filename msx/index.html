@@ -134,7 +134,7 @@
       "js-legacy/legacy-polyfills.js": "e0e9de38",
       "js/account.js": "65c22e09",
       "js/animations.js": "f5352ec9",
-      "js/app.js": "51c477b3",
+      "js/app.js": "52fca1f8",
       "js/best-torrents-pick.js": "cd63487a",
       "js/best-torrents.js": "b0a98d04",
       "js/catalog-idb-patch.js": "0eb7fb25",
@@ -175,8 +175,8 @@
       "js/torrents.js": "a40712fa",
       "js/torrserverstats.js": "e27bc0f7",
       "js/ui-customizer.js": "ba7661b5",
-      "js/wasm-audio-worker.js": "e72da935",
-      "js/wasm-playback.js": "296e4f57"
+      "js/wasm-audio-worker.js": "6b58d103",
+      "js/wasm-playback.js": "321cf2aa"
       // ASSET_V:end
     };
     function assetV(p) {
@@ -869,10 +869,10 @@
                   <input type="checkbox" id="wasm-playback">
                   <span>Обработка файла в браузере (WASM)<small class="setting-desc">При полностью отключённом транскодировании: звук Dolby и DTS, MKV, перемотка и субтитры. Выключите — файл пойдёт напрямую в плеер браузера, без обработки</small></span>
                 </div>
-                <!-- Только Tizen — app.js: setupDtsAc3Setting -->
+                <!-- VIDAA с WASM и Tizen — app.js: setupDtsAc3Setting -->
                 <div class="checkbox-container" hidden>
                   <input type="checkbox" id="dts-to-ac3">
-                  <span>Преобразовать DTS в Dolby Digital, сохраняя количество каналов<small class="setting-desc">DTS и TrueHD, которые телевизор не играет: 5.1 останется 5.1 и пойдёт на саундбар. Выключите — звук будет сведён в AAC 2.0</small></span>
+                  <span>Преобразовать DTS в Dolby Digital, сохраняя количество каналов<small class="setting-desc">До 5.1 каналов. На Tizen также для TrueHD. Если Dolby Digital недоступен или настройка выключена, плеер выберет AAC 2.0</small></span>
                 </div>
                 <!-- Там же, где WASM — app.js: setupWasmParallelSetting -->
                 <div class="checkbox-container" hidden>

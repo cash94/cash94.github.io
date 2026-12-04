@@ -1829,7 +1829,7 @@ function setupDtsAc3Setting() {
     try {
       localStorage.setItem('dtsToAc3Off', e.target.checked ? 'false' : 'true');
     } catch (x) {}
-    tsLog('🧩 WASM: DTS/TrueHD → ' + (e.target.checked ? 'Dolby Digital (AC3), каналы как есть' : 'AAC 2.0'));
+    tsLog('🧩 WASM: DTS → ' + (e.target.checked ? 'Dolby Digital (AC3), каналы как есть' : 'AAC 2.0'));
   });
 }
 function setupWasmParallelSetting() {
