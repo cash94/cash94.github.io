@@ -12,9 +12,6 @@
 
 var DONATE_URL = 'https://pay.cloudtips.ru/p/d3985402';
 var DONATE_QR = 'https://cash94.github.io/msx/qr-donate.png';
-var DONATE_BOOSTY_URL = 'https://boosty.to/j0hnny94/donate';
-// PNG для DONATE_BOOSTY_URL встроен, чтобы QR-код не зависел от внешнего сервиса.
-var DONATE_BOOSTY_QR = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACUAAAAlAQAAAADt5R2uAAAA0UlEQVR42mP8z8DA8JOJgYGBgQGZZPmo6v3Agol9z1t5Bqa/7Yc+MbAw/H58fzkTA5cXAwMTc4MSHwPTT4vviQwM/z9J1v9g/DKF230eE/dW/1wGxk8TT7w8wsL9yDG4gfFDkvqHfhYuzb1P+Jn+PVhygoHh76Ml734w/Of5l/SD6f8LXTYGph/+B54yMPz5UnD1B8PvmJ2MPxj/f1pym4Phg+iGoB+M328t/cPG8CXiNMsPxi8x32KvMjEwvO5iYPh+43vVD6afVqZfGBhx+AIADvRUvTN7wSAAAAAASUVORK5CYII=';
 
 var donateOverlay = null;
 
@@ -34,12 +31,6 @@ function initDonateOverlay() {
                 '</div>' +
                 '<div class="donate-qr-url">CloudTips</div>' +
             '</div>' +
-            '<div class="donate-qr-col">' +
-                '<div class="donate-qr-card">' +
-                    '<img src="' + DONATE_BOOSTY_QR + '" alt="QR-код Boosty" class="donate-qr-image donate-qr-image-boosty">' +
-                '</div>' +
-                '<div class="donate-qr-url">Boosty</div>' +
-            '</div>' +
             '<div class="donate-main">' +
                 '<div class="donate-badge"><i class="fi fi-rr-hand-holding-heart"></i></div>' +
                 '<div class="donate-eyebrow">Поддержка проекта</div>' +
@@ -55,7 +46,6 @@ function initDonateOverlay() {
                 '</div>' +
                 '<div class="donate-actions">' +
                     '<a class="donate-btn donate-btn-primary" id="donate-open-btn" href="' + DONATE_URL + '" target="_blank" rel="noopener noreferrer">CloudTips</a>' +
-                    '<a class="donate-btn donate-btn-primary" href="' + DONATE_BOOSTY_URL + '" target="_blank" rel="noopener noreferrer">Boosty</a>' +
                     // id прежний: по нему home.js возвращает фокус после закрытия
                     '<button type="button" class="donate-btn donate-btn-secondary" id="donate-close-btn">Позже</button>' +
                 '</div>' +
@@ -334,7 +324,6 @@ function addDonateStyles() {
         '.donate-qr-card { box-sizing: border-box; width: ' + u(260) + '; height: ' + u(260) + '; padding: ' + u(12) + ';',
         '  background: #fff; border-radius: ' + u(24) + '; }',
         '.donate-qr-image { display: block; width: 100%; height: 100%; }',
-        '.donate-qr-image-boosty { image-rendering: pixelated; }',
         '.donate-qr-url { margin-top: ' + u(20) + '; font-size: ' + u(20) + '; line-height: ' + u(26) + '; color: #83838f; }',
 
         '.donate-main { -webkit-flex: none; flex: none; width: ' + u(592) + '; }',
