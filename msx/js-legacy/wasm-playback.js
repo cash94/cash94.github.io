@@ -124,7 +124,6 @@ var WasmPlayback = function () {
     var from = audioName(a.from) + (a.inCh ? ' ' + chName(a.inCh) : '');
     var line;
     if (a.to === 'copy') line = from + ' как есть';else line = from + ' → ' + (a.to === 'ac3' ? 'AC3 (Dolby Digital)' : audioName(a.to)) + (a.outCh ? ' ' + chName(a.outCh) : '');
-    if (st.hevcInfo) return line + ' · HEVC → H.264';
     if (a.coreOnly) line += ', только ядро DTS';
     if (/^(ac3|flac|opus)$/.test(st.encode) && a.to !== st.encode && a.to !== 'copy') line += ' (' + (st.encode === 'ac3' ? 'AC3' : audioName(st.encode)) + ' просили — воркер старый, ' + (st.info && st.info.rev ? st.info.rev : 'без версии') + ')';else if (a.to !== 'copy' && st.nativeOff && !ac3Available()) line += ' (не как есть: ' + (st.splitFailed ? 'MSE не открыл буфер: ' + st.splitFailed : 'связку видео + ' + (st.nativeCodec || 'звук') + ' MSE не взял') + ')';else if (a.to !== 'copy' && a.to !== 'flac' && st.pcWhy) line += ' (' + st.pcWhy + ')';else if (a.to === 'aac' && ac3Available()) line += ' (не AC3: ' + (st.nativeOff ? st.splitFailed ? 'MSE не взял ac-3 ни в связке, ни отдельным буфером: ' + st.splitFailed : 'связку видео + ac-3 MSE не взял' : st.encodeWhy || '?') + ')';
     if (st.info && st.info.split) line += ' · видео и звук — раздельные буферы MSE';
@@ -133,18 +132,7 @@ var WasmPlayback = function () {
   function assetBase() {
     return (isLocal() ? location.origin + '/js/' : MIRROR_BASE) + 'wasm-audio';
   }
-  function videoAssetBase() {
-    return (isLocal() ? location.origin + '/js/' : MIRROR_BASE) + 'wasm-video';
-  }
   function createWorker(useBlob) {
-    if (s.hevcInfo) {
-      var path = videoAssetBase() + '/h264-worker.js';
-      if (isLocal()) return new Worker(path);
-      s.videoWorkerUrl = URL.createObjectURL(new Blob(['importScripts(' + JSON.stringify(path) + ');'], {
-        type: 'application/javascript'
-      }));
-      return new Worker(s.videoWorkerUrl);
-    }
     if (!useBlob) return new Worker(tsWorkerUrl('wasm-audio-worker.js'));
     var src = (isLocal() ? location.origin + '/js/' : MIRROR_BASE) + 'wasm-audio-worker.js';
     var blob = new Blob(['importScripts(' + JSON.stringify(src) + ');'], {
@@ -360,7 +348,7 @@ var WasmPlayback = function () {
     };
     st.worker.onerror = function (e) {
       if (s !== st || st.worker !== worker) return;
-      if (!gotMessage && !st.usedBlob && !st.hevcInfo) {
+      if (!gotMessage && !st.usedBlob) {
         try {
           st.worker.terminate();
         } catch (x) {}
@@ -369,20 +357,6 @@ var WasmPlayback = function () {
       }
       fail('', 'Ошибка воркера: ' + (e && e.message || ''), true);
     };
-    if (st.hevcInfo) {
-      worker.postMessage({
-        type: 'open',
-        url: st.url,
-        base: videoAssetBase(),
-        info: st.hevcInfo,
-        time: st.startTime,
-        audio: st.opts.audio >= 0 ? st.opts.audio : 0,
-        auth: torrServerAuth(),
-        width: 1280,
-        height: 720
-      });
-      return;
-    }
     st.encodeWhy = st.nativeOff ? '' : ac3Why();
     st.encode = !st.nativeOff && !st.encodeWhy ? 'ac3' : 'aac';
     if (st.encode === 'aac') pcAudio(st);
@@ -504,7 +478,9 @@ var WasmPlayback = function () {
       saveLast();
     }
     clearInterval(st.tickTimer);
-    stopWorker(st);
+    try {
+      if (st.worker) st.worker.terminate();
+    } catch (e) {}
     for (var i = 0; i < st.listeners.length; i++) {
       var l = st.listeners[i];
       l[0].removeEventListener(l[1], l[2], l[3]);
@@ -529,16 +505,6 @@ var WasmPlayback = function () {
       } catch (e) {}
     }
     if (st.remoteOff) st.video.disableRemotePlayback = false;
-  }
-  function stopWorker(st) {
-    try {
-      if (st.worker) st.worker.terminate();
-    } catch (e) {}
-    st.worker = null;
-    if (st.videoWorkerUrl) {
-      URL.revokeObjectURL(st.videoWorkerUrl);
-      st.videoWorkerUrl = null;
-    }
   }
   function on(el, type, fn, capture) {
     el.addEventListener(type, fn, !!capture);
@@ -618,7 +584,10 @@ var WasmPlayback = function () {
     s.gapSince = 0;
     s.selfSeek = false;
     s.sourceAt = 0;
-    stopWorker(s);
+    try {
+      s.worker.terminate();
+    } catch (e) {}
+    s.worker = null;
     s.ms = null;
     if (s.objectUrl) {
       if (s.video.src === s.objectUrl) {
@@ -708,16 +677,6 @@ var WasmPlayback = function () {
     });
     return true;
   }
-  function tryH264(m, mimesOk) {
-    if (s.hevcInfo || AppState.platform !== 'desktop' || AppState.tizenApp || AppState.applePlatform === 'apple' || location.search.indexOf('wasm=dump') !== -1 || !/^(?:hvc1|hev1)\./.test(m.vCodec || '') || !m.audioTracks || !(m.duration > 0) || !(m.size > 0)) return false;
-    if (mimesOk || typeOk('video/mp4; codecs="' + m.vCodec + '"')) return false;
-    if (!typeOk('video/mp4; codecs="avc1.42C028' + (m.audioTracks.length ? ',mp4a.40.2' : '') + '"')) return false;
-    tsLog('🧩 WASM: переключаю видео HEVC → H.264');
-    restartAtPosition({
-      hevcInfo: m
-    });
-    return true;
-  }
   function onInfo(m) {
     s.info = m;
     if (!m.rev && m.audioTracks && m.audio >= 0 && m.audioTracks[m.audio]) {
@@ -743,7 +702,6 @@ var WasmPlayback = function () {
     var mime = 'video/mp4; codecs="' + m.vCodec + (m.aCodec ? ',' + m.aCodec : '') + '"';
     var mimes = m.split ? ['video/mp4; codecs="' + m.vCodec + '"', 'audio/mp4; codecs="' + m.aCodec + '"'] : [mime];
     var mimesOk = mimes.every(typeOk);
-    if (tryH264(m, mimesOk)) return;
     note({
       stage: 'файл разобран',
       rev: m.rev || 'старый (без версии)',
@@ -853,7 +811,7 @@ var WasmPlayback = function () {
       var m = s.pendingData.shift(),
         bf = s.bufs[0];
       for (var i = 0; i < s.bufs.length; i++) if (s.bufs[i].track === (m.track || '')) bf = s.bufs[i];
-      bf.q.push(m.start === undefined ? m.bytes : m);
+      bf.q.push(m.bytes);
     }
   }
   function queued() {
@@ -963,10 +921,8 @@ var WasmPlayback = function () {
         }
         if (now < bf.quota.retryAt) continue;
       }
-      var queuedChunk = bf.q.shift();
-      var chunk = queuedChunk.start === undefined ? queuedChunk : queuedChunk.bytes;
+      var chunk = bf.q.shift();
       try {
-        if (queuedChunk.start !== undefined) sb.timestampOffset = queuedChunk.start;
         bf.t0 = performance.now();
         sb.appendBuffer(chunk);
         if (bf.quota) {
@@ -984,7 +940,7 @@ var WasmPlayback = function () {
         }
       } catch (e) {
         if (e.name === 'QuotaExceededError') {
-          bf.q.unshift(queuedChunk);
+          bf.q.unshift(chunk);
           try {
             makeSpace(bf, t);
           } catch (x) {
