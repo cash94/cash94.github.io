@@ -285,7 +285,7 @@ var WasmPlayback = (function () {
       return parts.join(' · ');
     }
     if (r.stream) parts.push(r.stream);
-    if (r.worker) parts.push('воркер ' + r.worker + (r.rev ? ' ' + r.rev : ''));
+    if (r.worker) parts.push('воркер ' + r.worker);
     if (r.audio) parts.push('звук ' + r.audio);
     if (r.build) parts.push('сборка ' + r.build);
     parts.push('дошёл до: ' + (r.stage || 'запуск воркера'));
