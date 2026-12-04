@@ -125,7 +125,7 @@ var WasmPlayback = function () {
     var line;
     if (a.to === 'copy') line = from + ' как есть';else line = from + ' → ' + (a.to === 'ac3' ? 'AC3 (Dolby Digital)' : audioName(a.to)) + (a.outCh ? ' ' + chName(a.outCh) : '');
     if (a.coreOnly) line += ', только ядро DTS';
-    if (/^(ac3|flac|opus)$/.test(st.encode) && a.to !== st.encode && a.to !== 'copy') line += ' (' + (st.encode === 'ac3' ? 'AC3' : audioName(st.encode)) + ' просили — воркер старый, ' + (st.info && st.info.rev ? st.info.rev : 'без версии') + ')';else if (a.to !== 'copy' && st.nativeOff && !ac3Available()) line += ' (не как есть: ' + (st.splitFailed ? 'MSE не открыл буфер: ' + st.splitFailed : 'связку видео + ' + (st.nativeCodec || 'звук') + ' MSE не взял') + ')';else if (a.to !== 'copy' && a.to !== 'flac' && st.pcWhy) line += ' (' + st.pcWhy + ')';else if (a.to === 'aac' && ac3Available()) line += ' (не AC3: ' + (st.nativeOff ? st.splitFailed ? 'MSE не взял ac-3 ни в связке, ни отдельным буфером: ' + st.splitFailed : 'связку видео + ac-3 MSE не взял' : st.encodeWhy || '?') + ')';
+    if (/^(ac3|flac|opus)$/.test(st.encode) && a.to !== st.encode && a.to !== 'copy') line += ' (' + (st.encode === 'ac3' ? 'AC3' : audioName(st.encode)) + ' просили' + ')';else if (a.to !== 'copy' && st.nativeOff && !ac3Available()) line += ' (не как есть: ' + (st.splitFailed ? 'MSE не открыл буфер: ' + st.splitFailed : 'связку видео + ' + (st.nativeCodec || 'звук') + ' MSE не взял') + ')';else if (a.to !== 'copy' && a.to !== 'flac' && st.pcWhy) line += ' (' + st.pcWhy + ')';else if (a.to === 'aac' && ac3Available()) line += ' (не AC3: ' + (st.nativeOff ? st.splitFailed ? 'MSE не взял ac-3 ни в связке, ни отдельным буфером: ' + st.splitFailed : 'связку видео + ac-3 MSE не взял' : st.encodeWhy || '?') + ')';
     if (st.info && st.info.split) line += ' · видео и звук — раздельные буферы MSE';
     return line;
   }
@@ -228,7 +228,7 @@ var WasmPlayback = function () {
     }
     if (r.stream) parts.push(r.stream);
     if (r.worker) parts.push('воркер ' + r.worker);
-    if (r.audio) parts.push('звук ' + r.audio);
+    if (r.audio) parts.push('звук ' + r.audio.replace(/ — воркер старый, [^)]+(?=\))/, ''));
     if (r.build) parts.push('сборка ' + r.build);
     parts.push('дошёл до: ' + (r.stage || 'запуск воркера'));
     if (r.error) parts.push('ошибка: ' + r.error);
