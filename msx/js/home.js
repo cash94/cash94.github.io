@@ -216,6 +216,7 @@
         { key: 'newyear', name: 'Новый год', url: '/api/newyear/collection', season: 'winter' },
         { key: 'christmas', name: 'Рождество', url: '/api/christmas/collection', season: 'winter' },
         { key: 'holiday_classics', name: 'Новогодняя классика', url: '/api/holiday_classics/collection', season: 'winter' },
+        { key: 'popular_weekly', name: 'В тренде у пользователей за неделю', url: '/api/history/popular-weekly' },
         TRENDING_ROW,
         { key: 'pop_streaming', name: 'Что популярно · Онлайн', source: 'tmdb' },
         { key: 'pop_ontv', name: 'Что популярно · По ТВ', source: 'tmdb' },
@@ -723,9 +724,10 @@
      */
     function loadCollectionItems(cfg, keepCurrent) {
         var ttl = HOME.TTL_MS;
+        var isPopular = cfg.key === 'popular_weekly';
         return dbGet(cfg.key).then(function (rec) {
             var winter = window.WinterCache && WinterCache.isKey(cfg.key);
-            var fresh = rec && rec.items && rec.items.length &&
+            var fresh = rec && rec.items && (rec.items.length || isPopular) &&
                 rec.v === collectionSchemaVersion(cfg.key) &&
                 (winter ? WinterCache.isFresh(rec.ts) : (Date.now() - (rec.ts || 0)) < ttl);
             if (fresh) {
@@ -742,8 +744,8 @@
                 : serverUrl() + '/api/tmdb/collection?preset=' + encodeURIComponent(cfg.key);
 
             var isTrending = cfg.key === TRENDING_ROW.key;
-            return homeFetch(url, isTrending).then(function (data) {
-                    if (data && data.success && data.items && data.items.length) {
+            return homeFetch(url, isTrending || isPopular).then(function (data) {
+                    if (data && data.success && data.items && (data.items.length || isPopular)) {
                         // Срок считаем от того, когда сервер (или модуль) сам
                         // собрал подборку (age — разница, а не время: часы
                         // телевизора и сервера могут не совпадать). Старый
@@ -751,6 +753,7 @@
                         var now = Date.now();
                         var ts = now;
                         if (data.stale) ts = now - ttl + HOME.STALE_RETRY_MS;
+                        else if (isPopular) ts = now - ttl + data.refreshIn;
                         else if (typeof data.age === 'number' && data.age > 0 && data.age < ttl) ts = now - data.age;
                         if (data.stale && keepCurrent && !winter) {
                             noteRowExpiry(cfg.key, ts);

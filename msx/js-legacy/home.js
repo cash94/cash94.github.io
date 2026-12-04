@@ -82,6 +82,10 @@
     name: 'Хэллоуин',
     url: '/api/halloween/collection',
     season: 'halloween'
+  }, {
+    key: 'popular_weekly',
+    name: 'В тренде у пользователей за неделю',
+    url: '/api/history/popular-weekly'
   }, TRENDING_ROW, {
     key: 'pop_streaming',
     name: 'Что популярно · Онлайн',
@@ -505,19 +509,20 @@
   }
   function loadCollectionItems(cfg, keepCurrent) {
     var ttl = HOME.TTL_MS;
+    var isPopular = cfg.key === 'popular_weekly';
     return dbGet(cfg.key).then(function (rec) {
-      var fresh = rec && rec.items && rec.items.length && rec.v === collectionSchemaVersion(cfg.key) && Date.now() - (rec.ts || 0) < ttl;
+      var fresh = rec && rec.items && (rec.items.length || isPopular) && rec.v === collectionSchemaVersion(cfg.key) && Date.now() - (rec.ts || 0) < ttl;
       if (fresh) {
         noteRowExpiry(cfg.key, rec.ts);
         return rec.items;
       }
       var url = cfg.url ? serverUrl() + cfg.url : cfg.source === 'kinopoisk' ? serverUrl() + '/api/kinopoisk/collection?preset=' + encodeURIComponent(cfg.key) : serverUrl() + '/api/tmdb/collection?preset=' + encodeURIComponent(cfg.key);
       var isTrending = cfg.key === TRENDING_ROW.key;
-      return homeFetch(url, isTrending).then(function (data) {
-        if (data && data.success && data.items && data.items.length) {
+      return homeFetch(url, isTrending || isPopular).then(function (data) {
+        if (data && data.success && data.items && (data.items.length || isPopular)) {
           var now = Date.now();
           var ts = now;
-          if (data.stale) ts = now - ttl + HOME.STALE_RETRY_MS;else if (typeof data.age === 'number' && data.age > 0 && data.age < ttl) ts = now - data.age;
+          if (data.stale) ts = now - ttl + HOME.STALE_RETRY_MS;else if (isPopular) ts = now - ttl + data.refreshIn;else if (typeof data.age === 'number' && data.age > 0 && data.age < ttl) ts = now - data.age;
           if (data.stale && keepCurrent) {
             noteRowExpiry(cfg.key, ts);
             return [];
