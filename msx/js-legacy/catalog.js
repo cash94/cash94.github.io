@@ -5596,6 +5596,12 @@ function _showCatalogDetail() {
     AppState.currentDetailItem = item;
     AppState.currentScreen = 'detail';
     if (typeof Animations !== 'undefined') Animations.animateDetailShow();
+    if (typeof window.resetGridScrollTransform === 'function') window.resetGridScrollTransform(dv);
+    if (typeof Animations !== 'undefined' && typeof Animations.tweenScroll === 'function') {
+      Animations.tweenScroll(dv, { scrollTop: 0 }, { duration: 0 });
+    } else {
+      dv.scrollTop = 0;
+    }
     dv.style.pointerEvents = 'auto';
     if (mc) mc.style.pointerEvents = 'none';
     if (typeof window.hideCatalogDetailExtra === 'function') window.hideCatalogDetailExtra();
