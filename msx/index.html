@@ -122,6 +122,8 @@
     // учитывает и js-legacy/X.js: старые браузеры грузят его под тем же ?v=.
     // Файла нет в карте или ?local=1 — Date.now(), как раньше.
     var VERSION = Date.now();
+    // Ревизия JS для принудительного обновления кэша модулей после выкладки.
+    var JS_CACHE_REVISION = '20261207';
     var ASSET_V = {
       // ASSET_V:begin
       "css/flex-gap-fallback.css": "8acd2bbb",
@@ -181,7 +183,8 @@
     };
     function assetV(p) {
       if (location.search.indexOf('local=1') !== -1) return VERSION;
-      return ASSET_V.hasOwnProperty(p) ? ASSET_V[p] : VERSION;
+      var version = ASSET_V.hasOwnProperty(p) ? ASSET_V[p] : VERSION;
+      return /\.js$/.test(p) ? version + '-' + JS_CACHE_REVISION : version;
     }
 
     // Отладка на ПК: ?local=1 грузит css/js из локального public/ (его раздаёт
