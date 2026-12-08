@@ -83,6 +83,21 @@
     url: '/api/halloween/collection',
     season: 'halloween'
   }, {
+    key: 'newyear',
+    name: 'Новый год',
+    url: '/api/newyear/collection',
+    season: 'winter'
+  }, {
+    key: 'christmas',
+    name: 'Рождество',
+    url: '/api/christmas/collection',
+    season: 'winter'
+  }, {
+    key: 'holiday_classics',
+    name: 'Новогодняя классика',
+    url: '/api/holiday_classics/collection',
+    season: 'winter'
+  }, {
     key: 'popular_weekly',
     name: 'В тренде у пользователей за неделю',
     url: '/api/history/popular-weekly'
@@ -369,6 +384,7 @@
   var DB_STORE = 'collections';
   var ITEMS_SCHEMA_VERSION = 3;
   var TRENDING_ITEMS_SCHEMA_VERSION = 5;
+  var WINTER_ITEMS_SCHEMA_VERSION = 4;
   var dbPromise = null;
   function openDb() {
     if (dbPromise) return dbPromise;
@@ -424,9 +440,11 @@
     });
   }
   function collectionSchemaVersion(key) {
+    if (window.WinterCache && WinterCache.isKey(key)) return WINTER_ITEMS_SCHEMA_VERSION;
     return key === TRENDING_ROW.key ? TRENDING_ITEMS_SCHEMA_VERSION : ITEMS_SCHEMA_VERSION;
   }
   function dbPut(key, items, ts) {
+    if (window.WinterCache && WinterCache.isKey(key) && !window.isSeasonActive('winter')) return Promise.resolve();
     return openDb().then(function (db) {
       if (!db) return;
       return new Promise(function (resolve) {
@@ -475,6 +493,26 @@
       });
     });
   }
+  function dbDeleteWinter() {
+    return openDb().then(function (db) {
+      if (!db) return;
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction(DB_STORE, 'readwrite');
+          var store = tx.objectStore(DB_STORE);
+          store.delete('newyear');
+          store.delete('christmas');
+          store.delete('holiday_classics');
+          tx.oncomplete = tx.onerror = tx.onabort = function () {
+            resolve();
+          };
+        } catch (e) {
+          resolve();
+        }
+      });
+    });
+  }
+  if (window.WinterCache) WinterCache.onExpiry(dbDeleteWinter);
   function historyRowItem(it) {
     var pp = it.posterPath;
     if (pp && pp.indexOf('http') !== 0) pp = pp.charAt(0) === '/' ? pp : '/' + pp;
@@ -511,10 +549,11 @@
     var ttl = HOME.TTL_MS;
     var isPopular = cfg.key === 'popular_weekly';
     return dbGet(cfg.key).then(function (rec) {
-      var fresh = rec && rec.items && (rec.items.length || isPopular) && rec.v === collectionSchemaVersion(cfg.key) && Date.now() - (rec.ts || 0) < ttl;
+      var winter = window.WinterCache && WinterCache.isKey(cfg.key);
+      var fresh = rec && rec.items && (rec.items.length || isPopular) && rec.v === collectionSchemaVersion(cfg.key) && (winter ? WinterCache.isFresh(rec.ts) : Date.now() - (rec.ts || 0) < ttl);
       if (fresh) {
-        noteRowExpiry(cfg.key, rec.ts);
-        return rec.items;
+        if (!winter) noteRowExpiry(cfg.key, rec.ts);
+        return rec.items.slice(0, HOME.ITEMS_PER_ROW);
       }
       var url = cfg.url ? serverUrl() + cfg.url : cfg.source === 'kinopoisk' ? serverUrl() + '/api/kinopoisk/collection?preset=' + encodeURIComponent(cfg.key) : serverUrl() + '/api/tmdb/collection?preset=' + encodeURIComponent(cfg.key);
       var isTrending = cfg.key === TRENDING_ROW.key;
@@ -523,19 +562,20 @@
           var now = Date.now();
           var ts = now;
           if (data.stale) ts = now - ttl + HOME.STALE_RETRY_MS;else if (isPopular) ts = now - ttl + data.refreshIn;else if (typeof data.age === 'number' && data.age > 0 && data.age < ttl) ts = now - data.age;
-          if (data.stale && keepCurrent) {
+          if (data.stale && keepCurrent && !winter) {
             noteRowExpiry(cfg.key, ts);
             return [];
           }
-          dbPut(cfg.key, data.items, ts);
-          noteRowExpiry(cfg.key, ts);
-          return data.items;
+          var rowItems = data.items.slice(0, HOME.ITEMS_PER_ROW);
+          dbPut(cfg.key, rowItems, ts);
+          if (!winter) noteRowExpiry(cfg.key, ts);
+          return rowItems;
         }
         if (isTrending) trendingCheckAt = Date.now() + HOME.STALE_RETRY_MS;
         if (keepCurrent) return [];
-        if (rec && rec.items && rec.items.length) {
+        if (rec && rec.items && rec.items.length && (!winter || WinterCache.isFresh(rec.ts))) {
           console.warn('🏠 Подборка ' + cfg.key + ': сеть недоступна, берём старый кэш');
-          return rec.items;
+          return rec.items.slice(0, HOME.ITEMS_PER_ROW);
         }
         return [];
       });
@@ -1991,6 +2031,21 @@
       icon: 'pumpkin',
       c1: '#ff8a1f',
       c2: '#3d1403'
+    },
+    newyear: {
+      icon: 'snowflake',
+      c1: '#3b88d6',
+      c2: '#102744'
+    },
+    christmas: {
+      icon: 'gift',
+      c1: '#c93d4b',
+      c2: '#3c1020'
+    },
+    holiday_classics: {
+      icon: 'star',
+      c1: '#b9993e',
+      c2: '#3d2b0b'
     },
     movie: {
       icon: 'film',
@@ -3702,7 +3757,9 @@
         zoneEl.value = localStorage.getItem('homeClockZone') || '';
       } catch (e) {}
       zone = zoneEl.value;
-      if (zoneButton) zoneButton.addEventListener('focus', function () { focusEl(zoneButton); });
+      if (zoneButton) zoneButton.addEventListener('focus', function () {
+        focusEl(zoneButton);
+      });
       if (zoneButton) zoneButton.addEventListener('click', function () {
         focusEl(zoneButton);
         openNativeSearchControl(zoneEl, zoneButton);
@@ -3732,7 +3789,7 @@
       if (day !== lastDay) {
         lastDay = day;
         if (dayEl) dayEl.textContent = day;
-          if (wdEl) wdEl.textContent = CLOCK_DAYS[zone === '' ? d.getDay() : d.getUTCDay()];
+        if (wdEl) wdEl.textContent = CLOCK_DAYS[zone === '' ? d.getDay() : d.getUTCDay()];
       }
     }
     tick();

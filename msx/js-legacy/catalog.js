@@ -187,15 +187,33 @@ var CATALOG_CONFIG = {
     isFavorites: true
   }
 };
-if (isSeasonActive('halloween')) {
+if (isSeasonActive('halloween') || isSeasonActive('winter')) {
   CATALOG_CONFIG = function (base) {
-    var cfg = {
-      halloween: {
+    var cfg = {};
+    if (isSeasonActive('halloween')) {
+      cfg.halloween = {
         name: 'Хэллоуин',
         url: SERVER_URL + '/api/halloween',
         mediaType: 'movie'
-      }
-    };
+      };
+    }
+    if (isSeasonActive('winter')) {
+      cfg.newyear = {
+        name: 'Новый год',
+        url: SERVER_URL + '/api/newyear',
+        mediaType: 'movie'
+      };
+      cfg.christmas = {
+        name: 'Рождество',
+        url: SERVER_URL + '/api/christmas',
+        mediaType: 'movie'
+      };
+      cfg.holiday_classics = {
+        name: 'Новогодняя классика',
+        url: SERVER_URL + '/api/holiday_classics',
+        mediaType: 'movie'
+      };
+    }
     for (var k in base) if (base.hasOwnProperty(k)) cfg[k] = base[k];
     return cfg;
   }(CATALOG_CONFIG);
@@ -862,17 +880,40 @@ function _rutubeApiJson() {
         clearTimeout(timer);
       }
     }
-    return safeFetch('/api/rutube/proxy?url=' + encodeURIComponent(apiUrl), {
-      timeout: 10000
-    });
+    return rutubeServerJson(apiUrl);
   });
   return _rutubeApiJson.apply(this, arguments);
+}
+function rutubeServerJson(_x2) {
+  return _rutubeServerJson.apply(this, arguments);
+}
+function _rutubeServerJson() {
+  _rutubeServerJson = _asyncToGenerator(function* (apiUrl) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () {
+      controller.abort();
+    }, 10000);
+    try {
+      var resp = yield (window.bgFetch || fetch)('/api/rutube/proxy?url=' + encodeURIComponent(apiUrl), {
+        signal: controller.signal
+      });
+      if (resp.ok) return yield resp.json();
+      if (resp.status === 404 || resp.status === 410) {
+        yield resp.json();
+        return null;
+      }
+      throw new Error('HTTP ' + resp.status);
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+  return _rutubeServerJson.apply(this, arguments);
 }
 function rutubeYear(releaseDate) {
   var m = String(releaseDate || '').match(/(19|20)\d{2}/);
   return m ? m[0] : '';
 }
-function fetchRutubeTrailer(_x2, _x3, _x4) {
+function fetchRutubeTrailer(_x3, _x4, _x5) {
   return _fetchRutubeTrailer.apply(this, arguments);
 }
 function _fetchRutubeTrailer() {
@@ -890,8 +931,16 @@ function _fetchRutubeTrailer() {
       var bestUrl = null;
       var bestQuality = null;
       var bestTitle = '';
+      var failed = false;
       for (var j = 0; j < picked.length && j < 3; j++) {
-        var playData = yield rutubeApiJson('https://rutube.ru/api/play/options/' + picked[j].id);
+        var playData;
+        try {
+          playData = yield rutubeApiJson('https://rutube.ru/api/play/options/' + picked[j].id);
+        } catch (e) {
+          console.warn('❌ RuTube play/options:', e.message);
+          failed = true;
+          continue;
+        }
         var balancerUrl = extractBalancerUrl(playData);
         if (!balancerUrl) continue;
         var quality = parseMaxQualityFromM3u8Url(balancerUrl);
@@ -908,7 +957,9 @@ function _fetchRutubeTrailer() {
           break;
         }
       }
-      if (!bestUrl) return null;
+      if (!bestUrl) return failed ? {
+        failed: true
+      } : null;
       return {
         url: bestUrl,
         quality: bestQuality,
@@ -916,7 +967,9 @@ function _fetchRutubeTrailer() {
       };
     } catch (e) {
       console.warn('❌ RuTube trailer error:', e.message);
-      return null;
+      return {
+        failed: true
+      };
     }
   });
   return _fetchRutubeTrailer.apply(this, arguments);
@@ -926,7 +979,7 @@ function rutubeVideoIdFromUrl(url) {
   var m = /\/route\/([0-9a-f]{32})\b/.exec(String(url || ''));
   return m ? m[1] : null;
 }
-function rutubeTrailerById(_x5, _x6) {
+function rutubeTrailerById(_x6, _x7) {
   return _rutubeTrailerById.apply(this, arguments);
 }
 function _rutubeTrailerById() {
@@ -942,7 +995,7 @@ function _rutubeTrailerById() {
   });
   return _rutubeTrailerById.apply(this, arguments);
 }
-function fetchRutubeTrailerCached(_x7, _x8, _x9, _x0) {
+function fetchRutubeTrailerCached(_x8, _x9, _x0, _x1) {
   return _fetchRutubeTrailerCached.apply(this, arguments);
 }
 function _fetchRutubeTrailerCached() {
@@ -952,6 +1005,7 @@ function _fetchRutubeTrailerCached() {
     if (!/^\d+$/.test(id)) return search(title, originalTitle, releaseDate);
     var type = ref.type === 'tv' ? 'tv' : 'movie';
     var query = '?id=' + id + '&type=' + type;
+    var failed = false;
     var cached = yield safeFetch(TRAILER_CACHE_URL + query, {
       timeout: 4000
     });
@@ -960,17 +1014,26 @@ function _fetchRutubeTrailerCached() {
       if (rutubeTrailerScore({
         title: cached.title
       }, title, originalTitle, rutubeYear(releaseDate)) >= 0) {
-        var hit = yield rutubeTrailerById(cached.videoId, cached.title || title);
-        if (hit) return hit;
-        (window.bgFetch || fetch)(TRAILER_CACHE_URL + query, {
-          method: 'DELETE'
-        })['catch'](function () {});
+        try {
+          var hit = yield rutubeTrailerById(cached.videoId, cached.title || title);
+          if (hit) return hit;
+          (window.bgFetch || fetch)(TRAILER_CACHE_URL + query, {
+            method: 'DELETE'
+          })['catch'](function () {});
+        } catch (e) {
+          console.warn('❌ RuTube play/options:', e.message);
+          failed = true;
+        }
       }
     }
     var found = yield search(title, originalTitle, releaseDate);
+    if (found && !found.url) {
+      failed = failed || !!found.failed;
+      found = null;
+    }
     if (cached) {
-      var videoId = found && found.url ? rutubeVideoIdFromUrl(found.url) : null;
-      if (!found || videoId) {
+      var videoId = found ? rutubeVideoIdFromUrl(found.url) : null;
+      if (videoId || !found && !failed) {
         (window.bgFetch || fetch)(TRAILER_CACHE_URL, {
           method: 'POST',
           headers: {
@@ -1201,7 +1264,7 @@ function formatDuration(sec) {
     s = Math.floor(sec % 60);
   return m + ':' + (s < 10 ? '0' : '') + s;
 }
-function safeFetch(_x1, _x10, _x11) {
+function safeFetch(_x10, _x11, _x12) {
   return _safeFetch.apply(this, arguments);
 }
 function _safeFetch() {
@@ -1233,7 +1296,7 @@ function _safeFetch() {
   });
   return _safeFetch.apply(this, arguments);
 }
-function fetchJsonWithTimeout(_x12, _x13, _x14) {
+function fetchJsonWithTimeout(_x13, _x14, _x15) {
   return _fetchJsonWithTimeout.apply(this, arguments);
 }
 function _fetchJsonWithTimeout() {
@@ -1244,7 +1307,7 @@ function _fetchJsonWithTimeout() {
   });
   return _fetchJsonWithTimeout.apply(this, arguments);
 }
-function fetchCatalogActors(_x15) {
+function fetchCatalogActors(_x16) {
   return _fetchCatalogActors.apply(this, arguments);
 }
 function _fetchCatalogActors() {
@@ -1287,7 +1350,7 @@ function _fetchCatalogActors() {
   return _fetchCatalogActors.apply(this, arguments);
 }
 var tmdbDetailsInFlight = {};
-function fetchTmdbDetails(_x16) {
+function fetchTmdbDetails(_x17) {
   return _fetchTmdbDetails.apply(this, arguments);
 }
 function _fetchTmdbDetails() {
@@ -1313,7 +1376,7 @@ function _fetchTmdbDetails() {
   });
   return _fetchTmdbDetails.apply(this, arguments);
 }
-function _fetchTmdbDetailsNow(_x17, _x18, _x19) {
+function _fetchTmdbDetailsNow(_x18, _x19, _x20) {
   return _fetchTmdbDetailsNow2.apply(this, arguments);
 }
 function _fetchTmdbDetailsNow2() {
@@ -1360,7 +1423,7 @@ function mergeCatalogDetails(base) {
   }
   return m;
 }
-function fetchCatalogItemDetails(_x20) {
+function fetchCatalogItemDetails(_x21) {
   return _fetchCatalogItemDetails.apply(this, arguments);
 }
 function _fetchCatalogItemDetails() {
@@ -1557,7 +1620,7 @@ function getCatalogItemSubtitle(item, details) {
   }
   return txt;
 }
-function fetchCatalogItemMeta(_x21, _x22) {
+function fetchCatalogItemMeta(_x22, _x23) {
   return _fetchCatalogItemMeta.apply(this, arguments);
 }
 function _fetchCatalogItemMeta() {
@@ -1600,7 +1663,7 @@ function _fetchCatalogItemMeta() {
   });
   return _fetchCatalogItemMeta.apply(this, arguments);
 }
-function loadCatalog(_x23) {
+function loadCatalog(_x24) {
   return _loadCatalog.apply(this, arguments);
 }
 function _loadCatalog() {
@@ -2099,7 +2162,7 @@ function removeCatalogRowItem(key, id, mediaType, focusNext) {
 function removeHistoryRowItem(id, mediaType, focusNext) {
   return removeCatalogRowItem('history', id, mediaType, focusNext);
 }
-function removeHistoryCard(_x24) {
+function removeHistoryCard(_x25) {
   return _removeHistoryCard.apply(this, arguments);
 }
 function _removeHistoryCard() {
@@ -2287,7 +2350,7 @@ document.addEventListener('contextmenu', function (e) {
   e.preventDefault();
   toggleFavoriteCard(card);
 });
-function loadMoreCatalogItems(_x25) {
+function loadMoreCatalogItems(_x26) {
   return _loadMoreCatalogItems.apply(this, arguments);
 }
 function _loadMoreCatalogItems() {
@@ -3135,7 +3198,7 @@ function formatLastModifiedDate(iso) {
   var ago = h < 1 ? Math.floor(h * 60) + ' мин. назад' : h < 24 ? Math.floor(h) + ' ч. назад' : Math.floor(h / 24) + ' дн. назад';
   return dd + '.' + mm + '.' + yy + ' ' + hh + ':' + min + ' (' + ago + ')';
 }
-function checkAndUpdateCatalogIfNeeded(_x26, _x27) {
+function checkAndUpdateCatalogIfNeeded(_x27, _x28) {
   return _checkAndUpdateCatalogIfNeeded.apply(this, arguments);
 }
 function _checkAndUpdateCatalogIfNeeded() {
@@ -3556,7 +3619,7 @@ function loadPosterBatch(indices) {
   }
   next();
 }
-function loadPosterForIndex(_x28) {
+function loadPosterForIndex(_x29) {
   return _loadPosterForIndex.apply(this, arguments);
 }
 function _loadPosterForIndex() {
@@ -3569,7 +3632,7 @@ function _loadPosterForIndex() {
   });
   return _loadPosterForIndex.apply(this, arguments);
 }
-function loadCatalogPoster(_x29, _x30, _x31, _x32, _x33) {
+function loadCatalogPoster(_x30, _x31, _x32, _x33, _x34) {
   return _loadCatalogPoster.apply(this, arguments);
 }
 function _loadCatalogPoster() {
@@ -4514,7 +4577,7 @@ function stopTrailerBackground() {
   if (dv) dv.classList.remove('hide-before');
 }
 window.stopTrailerBackground = stopTrailerBackground;
-function openRutubeTrailerInPlayer(_x34, _x35) {
+function openRutubeTrailerInPlayer(_x35, _x36) {
   return _openRutubeTrailerInPlayer.apply(this, arguments);
 }
 function _openRutubeTrailerInPlayer() {
@@ -5203,7 +5266,7 @@ function clearDetailActorCards(grid) {
 }
 window.renderDetailActorCards = renderDetailActorCards;
 window.clearDetailActorCards = clearDetailActorCards;
-function renderDetailActors(_x36, _x37, _x38) {
+function renderDetailActors(_x37, _x38, _x39) {
   return _renderDetailActors.apply(this, arguments);
 }
 function _renderDetailActors() {
@@ -5568,7 +5631,7 @@ function isDetailStillCurrent(item) {
   if (cur === item) return true;
   return item.id != null && String(cur.id) === String(item.id);
 }
-function showCatalogDetail(_x39, _x40, _x41) {
+function showCatalogDetail(_x40, _x41, _x42) {
   return _showCatalogDetail.apply(this, arguments);
 }
 function _showCatalogDetail() {
@@ -5598,7 +5661,11 @@ function _showCatalogDetail() {
     if (typeof Animations !== 'undefined') Animations.animateDetailShow();
     if (typeof window.resetGridScrollTransform === 'function') window.resetGridScrollTransform(dv);
     if (typeof Animations !== 'undefined' && typeof Animations.tweenScroll === 'function') {
-      Animations.tweenScroll(dv, { scrollTop: 0 }, { duration: 0 });
+      Animations.tweenScroll(dv, {
+        scrollTop: 0
+      }, {
+        duration: 0
+      });
     } else {
       dv.scrollTop = 0;
     }
@@ -6041,7 +6108,7 @@ function releaseCatalogGrid() {
   }
 }
 window.releaseCatalogGrid = releaseCatalogGrid;
-function showCatalogList(_x42) {
+function showCatalogList(_x43) {
   return _showCatalogList.apply(this, arguments);
 }
 function _showCatalogList() {
@@ -6226,7 +6293,7 @@ function loadCatalogRowsProgressively(container, keys) {
     scheduleLoads();
   });
 }
-function loadRowItems(_x43) {
+function loadRowItems(_x44) {
   return _loadRowItems.apply(this, arguments);
 }
 function _loadRowItems() {
@@ -6325,7 +6392,7 @@ function createShowAllCard(key) {
   card.innerHTML = '<div class="show-all-inner">' + '<div class="show-all-icon">→</div>' + '<div class="show-all-text">Показать<br>все</div>' + '<div class="show-all-meta">' + '<div class="show-all-count">' + (total ? 'Всего: ' + total : '') + '</div>' + '<div class="show-all-date"></div>' + '</div>' + '</div>';
   return card;
 }
-function loadRowPoster(_x44, _x45) {
+function loadRowPoster(_x45, _x46) {
   return _loadRowPoster.apply(this, arguments);
 }
 function _loadRowPoster() {
@@ -7231,7 +7298,7 @@ window.addToWatchHistory = function () {
       console.error('History save error:', e);
     }
   });
-  return function (_x46, _x47, _x48, _x49) {
+  return function (_x47, _x48, _x49, _x50) {
     return _ref.apply(this, arguments);
   };
 }();

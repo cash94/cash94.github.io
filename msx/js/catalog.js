@@ -1022,7 +1022,29 @@ async function rutubeApiJson(apiUrl) {
             clearTimeout(timer);
         }
     }
-    return safeFetch('/api/rutube/proxy?url=' + encodeURIComponent(apiUrl), { timeout: 10000 });
+    return rutubeServerJson(apiUrl);
+}
+
+/**
+ * Ответ API RuTube через прокси сервера. null — RuTube ответил, что ролика нет
+ * (404, 410). Сбой — сеть, таймаут, 5xx и прочее — исключение: «не ответили» и
+ * «трейлера нет» путать нельзя, второе сервер помнит сутки для всех устройств.
+ */
+async function rutubeServerJson(apiUrl) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, 10000);
+    try {
+        var resp = await (window.bgFetch || fetch)('/api/rutube/proxy?url=' + encodeURIComponent(apiUrl), { signal: controller.signal });
+        if (resp.ok) return await resp.json();
+        if (resp.status === 404 || resp.status === 410) {
+            // Отказ RuTube прокси пересылает в JSON; HTML — на сервере нет самого прокси
+            await resp.json();
+            return null;
+        }
+        throw new Error('HTTP ' + resp.status);
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 function rutubeYear(releaseDate) {
@@ -1035,7 +1057,8 @@ function rutubeYear(releaseDate) {
  * @param {string} title - название фильма
  * @param {string} originalTitle - оригинальное название
  * @param {string} releaseDate - дата релиза (используется только год)
- * @returns {Promise<{url: string, quality: object, title: string}|null>}
+ * @returns {Promise<{url: string, quality: object, title: string}|{failed: boolean}|null>}
+ *   null — трейлера нет; {failed: true}, без url, — узнать не удалось (сбой RuTube или сети)
  */
 async function fetchRutubeTrailer(title, originalTitle, releaseDate) {
     if (!title) return null;
@@ -1057,9 +1080,17 @@ async function fetchRutubeTrailer(title, originalTitle, releaseDate) {
         var bestUrl = null;
         var bestQuality = null;
         var bestTitle = '';
+        var failed = false;
 
         for (var j = 0; j < picked.length && j < 3; j++) {
-            var playData = await rutubeApiJson('https://rutube.ru/api/play/options/' + picked[j].id);
+            var playData;
+            try {
+                playData = await rutubeApiJson('https://rutube.ru/api/play/options/' + picked[j].id);
+            } catch (e) {
+                console.warn('❌ RuTube play/options:', e.message);
+                failed = true;
+                continue;
+            }
             var balancerUrl = extractBalancerUrl(playData);
             if (!balancerUrl) continue;
 
@@ -1079,13 +1110,13 @@ async function fetchRutubeTrailer(title, originalTitle, releaseDate) {
             }
         }
 
-        if (!bestUrl) return null;
+        if (!bestUrl) return failed ? { failed: true } : null;
 
         return { url: bestUrl, quality: bestQuality, title: bestTitle };
 
     } catch (e) {
         console.warn('❌ RuTube trailer error:', e.message);
-        return null;
+        return { failed: true };
     }
 }
 
@@ -1106,7 +1137,7 @@ function rutubeVideoIdFromUrl(url) {
     return m ? m[1] : null;
 }
 
-/** Трейлер по готовому id ролика — один play/options. null — ролика нет */
+/** Трейлер по готовому id ролика — один play/options. null — ролика нет, сбой — исключение */
 async function rutubeTrailerById(videoId, title) {
     var playData = await rutubeApiJson('https://rutube.ru/api/play/options/' + videoId);
     var balancerUrl = extractBalancerUrl(playData);
@@ -1125,24 +1156,35 @@ async function fetchRutubeTrailerCached(ref, title, originalTitle, releaseDate) 
     var type = ref.type === 'tv' ? 'tv' : 'movie';
     var query = '?id=' + id + '&type=' + type;
 
+    // Сбой RuTube кэш не трогает: рабочий ролик не забываем, «не нашли» не пишем
+    var failed = false;
     var cached = await safeFetch(TRAILER_CACHE_URL + query, { timeout: 4000 });
     if (cached && cached.cached) {
         if (!cached.videoId) return null;           // недавно искали — не нашли
         // Запись могла остаться от старого отбора, бравшего обзоры и чужие фильмы.
         // Такую не показываем: ниже найдётся настоящий трейлер и заменит её
         if (rutubeTrailerScore({ title: cached.title }, title, originalTitle, rutubeYear(releaseDate)) >= 0) {
-            var hit = await rutubeTrailerById(cached.videoId, cached.title || title);
-            if (hit) return hit;
-            // Ролик удалили или скрыли — забываем и ищем заново
-            (window.bgFetch || fetch)(TRAILER_CACHE_URL + query, { method: 'DELETE' })['catch'](function () { });
+            try {
+                var hit = await rutubeTrailerById(cached.videoId, cached.title || title);
+                if (hit) return hit;
+                // Ролик удалили или скрыли — забываем и ищем заново
+                (window.bgFetch || fetch)(TRAILER_CACHE_URL + query, { method: 'DELETE' })['catch'](function () { });
+            } catch (e) {
+                console.warn('❌ RuTube play/options:', e.message);
+                failed = true;
+            }
         }
     }
 
     var found = await search(title, originalTitle, releaseDate);
+    if (found && !found.url) {
+        failed = failed || !!found.failed;
+        found = null;
+    }
     // Кэш на сервере есть (ответ пришёл) — записываем и находку, и «не нашли»
     if (cached) {
-        var videoId = found && found.url ? rutubeVideoIdFromUrl(found.url) : null;
-        if (!found || videoId) {
+        var videoId = found ? rutubeVideoIdFromUrl(found.url) : null;
+        if (videoId || (!found && !failed)) {
             (window.bgFetch || fetch)(TRAILER_CACHE_URL, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },

@@ -4760,7 +4760,6 @@ function addClockZoneDialogClose(menu) {
   });
   menu.querySelector('.custom-filter-menu-panel').appendChild(button);
 }
-
 function setupFocusRescue() {
   window.focusFirstTorrentCard = function () {
     return ScreenStrategies.torrents.ensureFocus(true);

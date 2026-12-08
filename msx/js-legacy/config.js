@@ -549,6 +549,10 @@ if (typeof window.isSeasonActive !== 'function') {
     halloween: {
       from: [10, 24],
       to: [11, 1]
+    },
+    winter: {
+      from: [12, 1],
+      to: [1, 31]
     }
   };
   window.isSeasonActive = function (name) {
@@ -566,6 +570,39 @@ if (typeof window.isSeasonActive !== 'function') {
     }
   }
 }
+window.WinterCache = {
+  isKey: function (key) {
+    return key === 'newyear' || key === 'christmas' || key === 'holiday_classics';
+  },
+  isFresh: function (timestamp, total) {
+    if (!timestamp || typeof total === 'number' && total < 100 || !window.isSeasonActive('winter')) return false;
+    var now = new Date();
+    var startYear = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+    return timestamp >= new Date(startYear, 11, 1).getTime() && timestamp < new Date(startYear + 1, 1, 1).getTime();
+  },
+  onExpiry: function (cleanup) {
+    var timer = null;
+    var done = false;
+    function check() {
+      if (timer) clearTimeout(timer);
+      if (!window.isSeasonActive('winter')) {
+        if (!done) {
+          done = true;
+          cleanup();
+        }
+        return;
+      }
+      var now = new Date();
+      var endYear = now.getMonth() === 0 ? now.getFullYear() : now.getFullYear() + 1;
+      var remaining = new Date(endYear, 1, 1).getTime() - now.getTime();
+      timer = setTimeout(check, Math.max(1000, Math.min(remaining, 24 * 60 * 60 * 1000)));
+    }
+    check();
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) check();
+    });
+  }
+};
 window.getEl = getEl;
 window.clearFocused = clearFocused;
 function tsWorkerUrl(file) {

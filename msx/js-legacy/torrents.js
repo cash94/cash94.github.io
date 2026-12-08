@@ -1864,10 +1864,11 @@ function _addProgressToDetail() {
           getEl('playback-overlay').classList.add('active');
           var detailView = getEl('detail-view');
           if (detailView) detailView.style.pointerEvents = 'none';
-          if (!btn.classList.contains('has-progress') && typeof window.prepareSeriesRewatch === 'function') {
+          var resumeSubtitles = btn.classList.contains('has-progress');
+          if (!resumeSubtitles && typeof window.prepareSeriesRewatch === 'function') {
             yield window.prepareSeriesRewatch(detailTorrentFor(hash), null, fileId);
           }
-          startHLSPlayback(playUrl, timecode, false, episodeIndex).finally(function () {
+          startHLSPlayback(playUrl, timecode, false, episodeIndex, undefined, undefined, resumeSubtitles).finally(function () {
             getEl('playback-overlay').classList.remove('active');
             if (detailView) detailView.style.pointerEvents = 'auto';
           });

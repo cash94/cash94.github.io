@@ -4,6 +4,37 @@ function _asyncToGenerator(n) { return function () { var t = this, e = arguments
 (function () {
   'use strict';
 
+  if (window.WinterCache) WinterCache.onExpiry(function () {
+    if (!window.indexedDB) return;
+    var req;
+    try {
+      req = indexedDB.open('CatalogFullCacheDB');
+    } catch (e) {
+      return;
+    }
+    req.onsuccess = function () {
+      var db = req.result;
+      if (!db.objectStoreNames.contains('catalogs')) {
+        db.close();
+        return;
+      }
+      try {
+        var tx = db.transaction('catalogs', 'readwrite');
+        var store = tx.objectStore('catalogs');
+        store.delete('newyear');
+        store.delete('christmas');
+        store.delete('holiday_classics');
+        tx.oncomplete = tx.onerror = tx.onabort = function () {
+          db.close();
+        };
+      } catch (e) {
+        db.close();
+      }
+    };
+    req.onerror = function () {
+      console.warn('⚠️ Не удалось очистить зимний кэш каталога');
+    };
+  });
   if (!window.CatalogWorker) {
     console.error('❌ catalog-idb-patch: CatalogWorker недоступен');
     return;
@@ -280,7 +311,7 @@ function _asyncToGenerator(n) { return function () { var t = this, e = arguments
           if (typeof hideCatalogLoading === 'function') {
             hideCatalogLoading();
           }
-          if (isFreshTimestamp(record.timestamp)) {
+          if (window.WinterCache && WinterCache.isKey(key) ? WinterCache.isFresh(record.timestamp, record.data.totalItems) : isFreshTimestamp(record.timestamp)) {
             return;
           }
           CatalogWorker.catalogGetFresh(key, config.url, CATALOG_FULL_LIMIT, getInitialTake()).then(function (freshResult) {
