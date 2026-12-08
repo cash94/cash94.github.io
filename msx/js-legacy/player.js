@@ -1688,6 +1688,23 @@ function refreshEpisodePlayerTitle() {
   var title = getEpisodePlayerTitle(currentTorrentHash, file.id);
   showPlayerHeading(currentTorrentHash, file.id, title || undefined, file.path);
 }
+function sameTorrentHash(a, b) {
+  return !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
+}
+function dropForeignEpisodes(hash) {
+  if (sameTorrentHash(currentTorrentHash, hash)) return;
+  currentEpisodeFiles = [];
+  currentEpisodeIndex = 0;
+  currentTorrentHash = null;
+}
+function launchedTorrent(hash) {
+  var open = AppState.currentDetailItem;
+  if (open && sameTorrentHash(open.hash, hash)) return open;
+  return findLoadedTorrent(hash) || {
+    hash: hash
+  };
+}
+var episodesLoadSeq = 0;
 function loadEpisodesInfo(_x10, _x11) {
   return _loadEpisodesInfo.apply(this, arguments);
 }
@@ -1695,8 +1712,11 @@ function _loadEpisodesInfo() {
   _loadEpisodesInfo = _asyncToGenerator(function* (hash, currentFileId) {
     if (currentFileId === undefined) currentFileId = null;
     if (!hash || !AppState.currentTorrserverUrl) return;
+    var seq = ++episodesLoadSeq;
+    dropForeignEpisodes(hash);
     try {
       var torrent = yield resolveTorrentWithFiles(hash, 4, 800);
+      if (seq !== episodesLoadSeq) return;
       if (!torrent) return;
       var files = [];
       if (torrent.file_stats && Array.isArray(torrent.file_stats)) files = torrent.file_stats;else if (torrent.data) {
@@ -2770,7 +2790,8 @@ function getCurrentItemPoster() {
   }
   return null;
 }
-function buildEpisodesPlaylist(fromIndex, startSeekTime) {
+function buildEpisodesPlaylist(fromIndex, startSeekTime, hash) {
+  if (!sameTorrentHash(currentTorrentHash, hash)) return null;
   if (!Array.isArray(currentEpisodeFiles) || currentEpisodeFiles.length < 2) return null;
   if (!currentTorrentHash || !AppState.currentTorrserverUrl) return null;
   var startIndex = typeof fromIndex === 'number' && fromIndex >= 0 ? fromIndex : currentEpisodeIndex;
@@ -2785,7 +2806,7 @@ function buildEpisodesPlaylist(fromIndex, startSeekTime) {
   for (var i = 0; i < currentEpisodeFiles.length; i++) {
     var file = currentEpisodeFiles[i];
     if (!file || file.id === undefined || file.id === null) continue;
-    var itemUrl = AppState.currentTorrserverUrl + "/stream?link=" + currentTorrentHash + "&index=" + file.id + "&play=play";
+    var itemUrl = AppState.currentTorrserverUrl + "/stream?link=" + hash + "&index=" + file.id + "&play=play";
     var saved = byFileId[String(file.id)];
     var itemTime = i === startIndex && startSeekTime > 0 ? Math.floor(startSeekTime) : saved && saved.timecode > 0 ? Math.floor(saved.timecode) : 0;
     var itemDuration = saved && saved.duration > 0 ? saved.duration : 0;
@@ -2935,7 +2956,7 @@ function playInExternalPlayer(url, title, timecode, fromSearch) {
     };
     var canStopAtEpisodeEnd = typeof window.AndroidJS.playlistAutoNext === 'function';
     if (AppState.autoSwitchEpisodes || canStopAtEpisodeEnd) {
-      var playlist = buildEpisodesPlaylist(currentEpisodeIndex, seekTime);
+      var playlist = buildEpisodesPlaylist(currentEpisodeIndex, seekTime, torrentHash);
       if (playlist) playerData.playlist = playlist;
     }
     var currentFile = null;
@@ -3695,7 +3716,7 @@ function buildAppleExternalUrl(originalUrl, seekTime) {
   var furl = appleStreamUrl(ref.hash, ref.fileId);
   var playlist = '';
   if (AppState.autoSwitchEpisodes) {
-    var episodes = buildEpisodesPlaylist(currentEpisodeIndex, seekTime || 0);
+    var episodes = buildEpisodesPlaylist(currentEpisodeIndex, seekTime || 0, ref.hash);
     if (episodes) {
       episodes.forEach(function (e) {
         var m = /[?&]index=(\d+)/.exec(e.url);
@@ -4727,13 +4748,13 @@ function _startHLSPlaybackNow() {
     var applePlayer = typeof getApplePlayer === 'function' ? getApplePlayer() : null;
     if (applePlayer && applePlayer.template) {
       var appleRef = parseStreamRef(originalUrl);
-      if (AppState.currentDetailItem && AppState.currentDetailItem.hash) {
+      if (appleRef) {
         try {
-          yield loadEpisodesInfo(AppState.currentDetailItem.hash, appleRef ? appleRef.fileId : null);
+          yield loadEpisodesInfo(appleRef.hash, appleRef.fileId);
         } catch (e) {}
         if (AppState.autoSwitchEpisodes && typeof getTorrentProgressBatch === 'function') {
           try {
-            yield getTorrentProgressBatch(AppState.currentDetailItem.hash, currentEpisodeFiles);
+            yield getTorrentProgressBatch(appleRef.hash, currentEpisodeFiles);
           } catch (e) {}
         }
       }
@@ -4750,18 +4771,18 @@ function _startHLSPlaybackNow() {
     }
     if (window.AndroidJS) {
       var androidRef = parseStreamRef(originalUrl);
-      if (AppState.currentDetailItem && AppState.currentDetailItem.hash) {
+      if (androidRef) {
         try {
-          yield loadEpisodesInfo(AppState.currentDetailItem.hash, androidRef ? androidRef.fileId : null);
+          yield loadEpisodesInfo(androidRef.hash, androidRef.fileId);
         } catch (e) {}
         if (typeof window.ensureTorrentEpisodeMeta === 'function' && currentEpisodeFiles.length > 1) {
-          yield Promise.race([window.ensureTorrentEpisodeMeta(AppState.currentDetailItem, currentEpisodeFiles), new Promise(function (resolve) {
+          yield Promise.race([window.ensureTorrentEpisodeMeta(launchedTorrent(androidRef.hash), currentEpisodeFiles), new Promise(function (resolve) {
             setTimeout(resolve, ANDROID_EPISODE_META_WAIT_MS);
           })]);
         }
         if (typeof getTorrentProgressBatch === 'function') {
           try {
-            yield getTorrentProgressBatch(AppState.currentDetailItem.hash, currentEpisodeFiles);
+            yield getTorrentProgressBatch(androidRef.hash, currentEpisodeFiles);
           } catch (e) {}
         }
       }

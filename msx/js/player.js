@@ -1903,11 +1903,38 @@ function refreshEpisodePlayerTitle() {
   showPlayerHeading(currentTorrentHash, file.id, title || undefined, file.path);
 }
 
+function sameTorrentHash(a, b) {
+  return !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
+}
+
+/** Список серий другой раздачи — забыть: чужие серии хуже, чем никаких */
+function dropForeignEpisodes(hash) {
+  if (sameTorrentHash(currentTorrentHash, hash)) return;
+  currentEpisodeFiles = []; currentEpisodeIndex = 0; currentTorrentHash = null;
+}
+
+/**
+ * Раздача, которую запускают, — по хешу из её ссылки, а не «открытая карточка»
+ * (AppState.currentDetailItem): там бывает карточка TMDB без раздачи или
+ * раздача прошлого сериала, и внешний плеер получал серии от него.
+ */
+function launchedTorrent(hash) {
+  var open = AppState.currentDetailItem;
+  if (open && sameTorrentHash(open.hash, hash)) return open;
+  return findLoadedTorrent(hash) || { hash: hash };
+}
+
+var episodesLoadSeq = 0;
+
 async function loadEpisodesInfo(hash, currentFileId) {
   if (currentFileId === undefined) currentFileId = null;
   if (!hash || !AppState.currentTorrserverUrl) return;
+  var seq = ++episodesLoadSeq;
+  dropForeignEpisodes(hash);
   try {
     var torrent = await resolveTorrentWithFiles(hash, 4, 800);
+    // Пока ждали файлы, запустили другое — не перезаписывать его серии своими
+    if (seq !== episodesLoadSeq) return;
     if (!torrent) return;
     var files = [];
     if (torrent.file_stats && Array.isArray(torrent.file_stats)) files = torrent.file_stats;
@@ -3124,7 +3151,9 @@ function getCurrentItemPoster() {
  * вычисляет сама — ищет в плейлисте совпадение по url с запускаемым файлом
  * (runPlayer, indexOfFirst), а startSeekTime применяется только к нему.
  */
-function buildEpisodesPlaylist(fromIndex, startSeekTime) {
+function buildEpisodesPlaylist(fromIndex, startSeekTime, hash) {
+  // Серии только той раздачи, которую запускают (hash)
+  if (!sameTorrentHash(currentTorrentHash, hash)) return null;
   if (!Array.isArray(currentEpisodeFiles) || currentEpisodeFiles.length < 2) return null;
   if (!currentTorrentHash || !AppState.currentTorrserverUrl) return null;
   var startIndex = (typeof fromIndex === 'number' && fromIndex >= 0) ? fromIndex : currentEpisodeIndex;
@@ -3141,7 +3170,7 @@ function buildEpisodesPlaylist(fromIndex, startSeekTime) {
   for (var i = 0; i < currentEpisodeFiles.length; i++) {
     var file = currentEpisodeFiles[i];
     if (!file || file.id === undefined || file.id === null) continue;
-    var itemUrl = AppState.currentTorrserverUrl + "/stream?link=" + currentTorrentHash + "&index=" + file.id + "&play=play";
+    var itemUrl = AppState.currentTorrserverUrl + "/stream?link=" + hash + "&index=" + file.id + "&play=play";
     // Свой timeline у КАЖДОГО элемента плейлиста обязателен: именно его
     // нативный плеер вернёт в updatePlayerTimeline при выходе. Без него hash
     // приходил пустым ('0'), и таймкод серии терялся целиком.
@@ -3384,7 +3413,7 @@ function playInExternalPlayer(url, title, timecode, fromSearch) {
     // раньше, только при включённой настройке.
     var canStopAtEpisodeEnd = typeof window.AndroidJS.playlistAutoNext === 'function';
     if (AppState.autoSwitchEpisodes || canStopAtEpisodeEnd) {
-      var playlist = buildEpisodesPlaylist(currentEpisodeIndex, seekTime);
+      var playlist = buildEpisodesPlaylist(currentEpisodeIndex, seekTime, torrentHash);
       if (playlist) playerData.playlist = playlist;
     }
     // Строка серии текущего файла — и для одиночного запуска без плейлиста
@@ -4246,7 +4275,7 @@ function buildAppleExternalUrl(originalUrl, seekTime) {
   var furl = appleStreamUrl(ref.hash, ref.fileId);
   var playlist = '';
   if (AppState.autoSwitchEpisodes) {
-    var episodes = buildEpisodesPlaylist(currentEpisodeIndex, seekTime || 0);
+    var episodes = buildEpisodesPlaylist(currentEpisodeIndex, seekTime || 0, ref.hash);
     if (episodes) {
       episodes.forEach(function (e) {
         var m = /[?&]index=(\d+)/.exec(e.url);
@@ -5281,10 +5310,10 @@ async function startHLSPlaybackNow(originalUrl, initialSeek, fromSearch, episode
     // Серии — при любой настройке автопереключения: по ним номер серии в
     // заголовке и ключ серии у таймкода (getTimecodeMediaKey). Плейлист чужому
     // плееру уходит только при включённой (buildAppleExternalUrl)
-    if (AppState.currentDetailItem && AppState.currentDetailItem.hash) {
-      try { await loadEpisodesInfo(AppState.currentDetailItem.hash, appleRef ? appleRef.fileId : null); } catch (e) { /* без серий — один файл */ }
+    if (appleRef) {
+      try { await loadEpisodesInfo(appleRef.hash, appleRef.fileId); } catch (e) { /* без серий — один файл */ }
       if (AppState.autoSwitchEpisodes && typeof getTorrentProgressBatch === 'function') {
-        try { await getTorrentProgressBatch(AppState.currentDetailItem.hash, currentEpisodeFiles); } catch (e) { /* без прогресса — нули */ }
+        try { await getTorrentProgressBatch(appleRef.hash, currentEpisodeFiles); } catch (e) { /* без прогресса — нули */ }
       }
     }
     var appleSeek = initialSeek;
@@ -5313,14 +5342,16 @@ async function startHLSPlaybackNow(originalUrl, initialSeek, fromSearch, episode
     // currentEpisodeFiles у таймкода нет ключа серии (getTimecodeMediaKey),
     // сервер не связывает файл с сериалом — и после плеера не было ни
     // «Продолжить», ни серий в карточке, ни записи в «Продолжить просмотр».
-    if (AppState.currentDetailItem && AppState.currentDetailItem.hash) {
-      try { await loadEpisodesInfo(AppState.currentDetailItem.hash, androidRef ? androidRef.fileId : null); } catch (e) { /* ignore, fall back to single episode */ }
+    // Раздача — из самой ссылки (launchedTorrent): по «открытой карточке» сюда
+    // приходили серии прошлого сериала, и плеер включал его вместо нового.
+    if (androidRef) {
+      try { await loadEpisodesInfo(androidRef.hash, androidRef.fileId); } catch (e) { /* ignore, fall back to single episode */ }
       // Названия серий для плейлиста. Карточку раздачи не открывали (запуск с
       // главной, из «Продолжить») — их ещё нет, loadEpisodesInfo только начал
       // их грузить. Ждём недолго: без названий плеер покажет «Эпизод N».
       if (typeof window.ensureTorrentEpisodeMeta === 'function' && currentEpisodeFiles.length > 1) {
         await Promise.race([
-          window.ensureTorrentEpisodeMeta(AppState.currentDetailItem, currentEpisodeFiles),
+          window.ensureTorrentEpisodeMeta(launchedTorrent(androidRef.hash), currentEpisodeFiles),
           new Promise(function (resolve) { setTimeout(resolve, ANDROID_EPISODE_META_WAIT_MS); })
         ]);
       }
@@ -5328,7 +5359,7 @@ async function startHLSPlaybackNow(originalUrl, initialSeek, fromSearch, episode
       // таймкоды серий нужны ему, чтобы у каждого элемента плейлиста был
       // осмысленный timeline (и позиция, с которой серию продолжат).
       if (typeof getTorrentProgressBatch === 'function') {
-        try { await getTorrentProgressBatch(AppState.currentDetailItem.hash, currentEpisodeFiles); } catch (e) { /* без прогресса — нули */ }
+        try { await getTorrentProgressBatch(androidRef.hash, currentEpisodeFiles); } catch (e) { /* без прогресса — нули */ }
       }
     }
     // Возобновление с сохранённой позиции. Ветка AndroidJS выходит из функции ДО
