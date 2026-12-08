@@ -2851,6 +2851,72 @@ body.detail-open {
   border: 1px solid #ff8c00;
 }
 
+.custom-filter-menu.clock-zone-dialog .custom-filter-menu-backdrop {
+  background: rgba(8, 9, 14, 0.72);
+}
+
+.clock-zone-dialog .custom-filter-menu-panel {
+  width: calc(100% - 24px);
+  max-width: 350px;
+  background: #1c1e28;
+  border: 1px solid #363847;
+  border-radius: 20px;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.56);
+}
+
+.clock-zone-dialog .custom-filter-menu-title {
+  padding: 18px 56px 10px 19px;
+  border: 0;
+  font-size: 17px;
+}
+
+.clock-zone-dialog .custom-filter-menu-options {
+  padding: 0 9px 9px;
+  max-height: calc(70vh - 59px);
+}
+
+.clock-zone-dialog .custom-filter-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  margin: 0;
+  padding: 7px 12px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-zone-dialog .custom-filter-option.active {
+  color: #ffb36b;
+  background: #392b26;
+  border-color: #ffb36b;
+}
+
+.custom-filter-menu:not(.clock-zone-dialog) .clock-zone-dialog-close {
+  display: none;
+}
+
+.clock-zone-dialog-close {
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #f4f4f7;
+  font-size: 24px;
+  cursor: pointer;
+}
+
+.clock-zone-dialog-close:hover,
+.clock-zone-dialog .custom-filter-option:not(.active):hover {
+  background: #303342;
+}
+
 .custom-filter-option:hover {
   background: rgba(255, 255, 255, 0.08);
 }

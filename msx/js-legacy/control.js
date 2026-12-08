@@ -4633,6 +4633,7 @@ function renderCustomFilterMenu() {
     var o = opts[i],
       cls = i === customFilterMenuState.index ? 'custom-filter-option active' : 'custom-filter-option',
       sel = String(o.value) === String(customFilterMenuState.value) ? ' ✓' : '';
+    if (sel && customFilterMenuState.trigger) sel = '<span aria-hidden="true">✓</span>';
     html.push('<div class="' + cls + '" data-index="' + i + '">' + o.label + sel + '</div>');
   }
   oe.innerHTML = html.join('');
@@ -4719,15 +4720,19 @@ function openNativeSearchControl(el, trigger) {
     customFilterMenuState = {
       selectEl: el,
       trigger: trigger,
-      title: t,
+      title: trigger ? 'Часовой пояс' : t,
       options: o,
       index: idx,
       value: el.value
     };
     var m = ensureCustomFilterMenu();
+    m.classList.toggle('clock-zone-dialog', !!trigger);
     m.classList.remove('hidden');
     renderCustomFilterMenu();
-    if (trigger) scrollToActiveFilterOption();
+    if (trigger) {
+      addClockZoneDialogClose(m);
+      scrollToActiveFilterOption();
+    }
     return true;
   }
   focusEl(el, {
@@ -4741,6 +4746,21 @@ function openNativeSearchControl(el, trigger) {
   } catch (e) {}
   return true;
 }
+function addClockZoneDialogClose(menu) {
+  if (menu.querySelector('.clock-zone-dialog-close')) return;
+  var button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'clock-zone-dialog-close';
+  button.setAttribute('aria-label', 'Закрыть');
+  button.textContent = '×';
+  button.addEventListener('click', function () {
+    var trigger = customFilterMenuState && customFilterMenuState.trigger;
+    closeCustomFilterMenu();
+    if (trigger) trigger.focus();
+  });
+  menu.querySelector('.custom-filter-menu-panel').appendChild(button);
+}
+
 function setupFocusRescue() {
   window.focusFirstTorrentCard = function () {
     return ScreenStrategies.torrents.ensureFocus(true);
@@ -4830,7 +4850,7 @@ function setupFocusRescue() {
       okKeyLastDown = okNow;
       if (isAppleRemote()) appleOkAwaitingKeyup = true;
       if (isCustomFilterMenuOpen()) {
-        applyCustomFilterMenuSelection();
+        if (a && a.classList.contains('clock-zone-dialog-close')) a.click();else applyCustomFilterMenuSelection();
         return;
       }
       if (s === 'config' && a && a.id === 'home-clock-zone-button') {

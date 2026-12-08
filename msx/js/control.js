@@ -5579,6 +5579,7 @@ function renderCustomFilterMenu() {
     var html = [], opts = customFilterMenuState.options;
     for (var i = 0; i < opts.length; i++) {
         var o = opts[i], cls = (i === customFilterMenuState.index) ? 'custom-filter-option active' : 'custom-filter-option', sel = (String(o.value) === String(customFilterMenuState.value)) ? ' ✓' : '';
+        if (sel && customFilterMenuState.trigger) sel = '<span aria-hidden="true">✓</span>';
         html.push('<div class="' + cls + '" data-index="' + i + '">' + o.label + sel + '</div>');
     }
     oe.innerHTML = html.join('');
@@ -5602,9 +5603,33 @@ function openNativeSearchControl(el, trigger) {
         var fg = el.closest('.filter-group'), tl = fg ? fg.querySelector('.filter-label') : null, t = (tl && tl.textContent ? tl.textContent.trim() : 'Выбор'), o = [];
         for (var i = 0; i < el.options.length; i++) o.push({ value: el.options[i].value, label: el.options[i].textContent || el.options[i].label || el.options[i].value });
         var idx = 0; for (var j = 0; j < o.length; j++) if (String(o[j].value) === String(el.value)) { idx = j; break; } if (idx < 0) idx = 0;
-        customFilterMenuState = { selectEl: el, trigger: trigger, title: t, options: o, index: idx, value: el.value }; var m = ensureCustomFilterMenu(); m.classList.remove('hidden'); renderCustomFilterMenu(); if (trigger) scrollToActiveFilterOption(); return true;
+        customFilterMenuState = { selectEl: el, trigger: trigger, title: trigger ? 'Часовой пояс' : t, options: o, index: idx, value: el.value };
+        var m = ensureCustomFilterMenu();
+        m.classList.toggle('clock-zone-dialog', !!trigger);
+        m.classList.remove('hidden');
+        renderCustomFilterMenu();
+        if (trigger) {
+            addClockZoneDialogClose(m);
+            scrollToActiveFilterOption();
+        }
+        return true;
     }
     focusEl(el, { nativeFocus: true }); try { el.focus(); } catch (e) { } try { el.click(); } catch (e) { } return true;
+}
+
+function addClockZoneDialogClose(menu) {
+    if (menu.querySelector('.clock-zone-dialog-close')) return;
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'clock-zone-dialog-close';
+    button.setAttribute('aria-label', 'Закрыть');
+    button.textContent = '×';
+    button.addEventListener('click', function () {
+        var trigger = customFilterMenuState && customFilterMenuState.trigger;
+        closeCustomFilterMenu();
+        if (trigger) trigger.focus();
+    });
+    menu.querySelector('.custom-filter-menu-panel').appendChild(button);
 }
 
 // ==================== FOCUS RESCUE ====================
@@ -5673,7 +5698,11 @@ function setupFocusRescue() {
             okKeyHeld = true;
             okKeyLastDown = okNow;
             if (isAppleRemote()) appleOkAwaitingKeyup = true;
-            if (isCustomFilterMenuOpen()) { applyCustomFilterMenuSelection(); return; }
+            if (isCustomFilterMenuOpen()) {
+                if (a && a.classList.contains('clock-zone-dialog-close')) a.click();
+                else applyCustomFilterMenuSelection();
+                return;
+            }
             if (s === 'config' && a && a.id === 'home-clock-zone-button') {
                 if (!okRepeat) a.click();
                 return;
