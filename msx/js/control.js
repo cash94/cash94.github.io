@@ -2353,7 +2353,10 @@ var ScreenStrategies = {
         },
         onOk: function (f) {
             if (!belongsToScreen(f, 'config')) return this.ensureFocus(true);
-            if (f.id === 'home-clock-zone') return openNativeSearchControl(f);
+            if (f.id === 'home-clock-zone-button') {
+                f.click();
+                return true;
+            }
             return handleConfigNavigation('enter');
         }
     }
@@ -5584,7 +5587,7 @@ function renderCustomFilterMenu() {
 function closeCustomFilterMenu() { var m = getEl('custom-filter-menu'); if (m) m.classList.add('hidden'); customFilterMenuState = null; return true; }
 function scrollToActiveFilterOption() { var ao = document.querySelector('.custom-filter-option.active'), oc = getEl('custom-filter-menu-options'); if (!ao || !oc) return; var cr = oc.getBoundingClientRect(), or = ao.getBoundingClientRect(), st = oc.scrollTop, ot = or.top - cr.top; if (ot < 0) oc.scrollTop = st + ot - 10; else if (ot + or.height > cr.height) oc.scrollTop = st + (ot + or.height - cr.height) + 10; }
 function moveCustomFilterMenu(d) { if (!customFilterMenuState || !customFilterMenuState.options.length) return true; var l = customFilterMenuState.options.length, n = customFilterMenuState.index + d; if (n < 0 || n >= l) return true; customFilterMenuState.index = n; renderCustomFilterMenu(); setTimeout(scrollToActiveFilterOption, 10); return true; }
-function applyCustomFilterMenuSelection() { if (!customFilterMenuState || !customFilterMenuState.selectEl) return false; var s = customFilterMenuState.selectEl, o = customFilterMenuState.options, i = customFilterMenuState.index, c = o[i]; if (!c) return false; s.value = String(c.value); try { var e = document.createEvent('Event'); e.initEvent('change', true, true); s.dispatchEvent(e); } catch (e) { } if (typeof window.getCurrentSearchMode === 'function') window.getCurrentSearchMode(); closeCustomFilterMenu(); try { focusEl(s); } catch (e) { } return true; }
+function applyCustomFilterMenuSelection() { if (!customFilterMenuState || !customFilterMenuState.selectEl) return false; var s = customFilterMenuState.selectEl, o = customFilterMenuState.options, i = customFilterMenuState.index, c = o[i], trigger = customFilterMenuState.trigger; if (!c) return false; s.value = String(c.value); try { var e = document.createEvent('Event'); e.initEvent('change', true, true); s.dispatchEvent(e); } catch (e) { } if (!trigger && typeof window.getCurrentSearchMode === 'function') window.getCurrentSearchMode(); closeCustomFilterMenu(); try { focusEl(trigger || s); } catch (e) { } return true; }
 function isBestTorrentsOpen() { return !!(window.BestTorrents && BestTorrents.isOpen()); }
 function isEpisodePickerOpen() { return !!(window.EpisodePicker && EpisodePicker.isOpen()); }
 // Стрелки в окне серий — через тот же пропускник шагов, что у остальных лент
@@ -5593,13 +5596,13 @@ function runEpisodePickerNavigation(direction) {
     if (isEpisodePickerOpen()) EpisodePicker.handleArrow(direction);
 }
 function isCustomFilterMenuOpen() { var m = getEl('custom-filter-menu'); return !!(m && !m.classList.contains('hidden') && customFilterMenuState); }
-function openNativeSearchControl(el) {
-    if (!VISIBLE(el)) return false;
+function openNativeSearchControl(el, trigger) {
+    if (!VISIBLE(trigger || el)) return false;
     if (el.tagName === 'SELECT') {
         var fg = el.closest('.filter-group'), tl = fg ? fg.querySelector('.filter-label') : null, t = (tl && tl.textContent ? tl.textContent.trim() : 'Выбор'), o = [];
         for (var i = 0; i < el.options.length; i++) o.push({ value: el.options[i].value, label: el.options[i].textContent || el.options[i].label || el.options[i].value });
         var idx = 0; for (var j = 0; j < o.length; j++) if (String(o[j].value) === String(el.value)) { idx = j; break; } if (idx < 0) idx = 0;
-        customFilterMenuState = { selectEl: el, title: t, options: o, index: idx, value: el.value }; var m = ensureCustomFilterMenu(); m.classList.remove('hidden'); renderCustomFilterMenu(); return true;
+        customFilterMenuState = { selectEl: el, trigger: trigger, title: t, options: o, index: idx, value: el.value }; var m = ensureCustomFilterMenu(); m.classList.remove('hidden'); renderCustomFilterMenu(); if (trigger) scrollToActiveFilterOption(); return true;
     }
     focusEl(el, { nativeFocus: true }); try { el.focus(); } catch (e) { } try { el.click(); } catch (e) { } return true;
 }
@@ -5671,6 +5674,10 @@ function setupFocusRescue() {
             okKeyLastDown = okNow;
             if (isAppleRemote()) appleOkAwaitingKeyup = true;
             if (isCustomFilterMenuOpen()) { applyCustomFilterMenuSelection(); return; }
+            if (s === 'config' && a && a.id === 'home-clock-zone-button') {
+                if (!okRepeat) a.click();
+                return;
+            }
             if (isBestTorrentsOpen()) { if (!okRepeat) BestTorrents.handleOk(); return; }
             if (isEpisodePickerOpen()) { if (!okRepeat) EpisodePicker.handleOk(); return; }
             // Долгое OK на раздаче в выдаче поиска — окно её серий
@@ -5967,6 +5974,10 @@ function setupMouseControls() {
 
         // «Назад»: в плеере — как с пульта (двойное нажатие для выхода),
         // onBack плеер не разбирает — там правая кнопка ничего не делала
+        if (isCustomFilterMenuOpen() && customFilterMenuState.trigger) {
+            closeCustomFilterMenu();
+            return;
+        }
         if (AppState.currentScreen === 'player') playerBackPress(true);
         else {
             // С главной по нему не выходим (config.js: rootBackPress)

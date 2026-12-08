@@ -127,7 +127,7 @@
       "css/flex-gap-fallback.css": "8acd2bbb",
       "css/inter.css": "4f905e88",
       "css/legacy.css": "100d5c5a",
-      "css/styles.css": "2198ce60",
+      "css/styles.css": "fcd960d2",
       "css/uicons-regular-rounded.css": "feee56fb",
       "css/uicons-thin-chubby.css": "1d6159cb",
       "css/uicons-thin-rounded.css": "365fbd61",
@@ -146,12 +146,12 @@
       "js/catalog.js": "8dcdec6c",
       "js/category-banners.js": "46ea538e",
       "js/config.js": "18f04b37",
-      "js/control.js": "13c49b36",
+      "js/control.js": "920b7b09",
       "js/donate.js": "6d6a33c5",
       "js/episode-picker.js": "06c66e2c",
       "js/extensions.js": "8d2a0a9a",
       "js/favorites-db.js": "8772a3b7",
-      "js/home.js": "ddea62d9",
+      "js/home.js": "73293c73",
       "js/magnet-store.js": "804dc285",
       "js/nav.js": "02a98d5e",
       "js/osk.js": "a9e73b09",
@@ -1035,9 +1035,11 @@
             <div class="settings-section">
               <h2>Прочее</h2>
               <p class="settings-lead">Ввод текста и другие настройки устройства.</p>
-              <div class="action-row filter-group">
-                <label class="filter-label" for="home-clock-zone">Часовой пояс главного экрана</label>
-                <select class="btn" id="home-clock-zone">
+              <div class="settings-list">
+                <div class="checkbox-container clock-zone-row filter-group">
+                  <button type="button" id="home-clock-zone-button" aria-labelledby="home-clock-zone-label home-clock-zone-value"></button>
+                  <span><span class="filter-label" id="home-clock-zone-label">Часовой пояс главного экрана</span><small class="setting-desc" id="home-clock-zone-value">По часовому поясу устройства</small></span>
+                  <select id="home-clock-zone" hidden>
                   <option value="">По часовому поясу устройства</option>
                   <option value="-720">UTC−12:00</option>
                   <option value="-660">UTC−11:00</option>
@@ -1077,9 +1079,8 @@
                   <option value="765">UTC+12:45</option>
                   <option value="780">UTC+13:00</option>
                   <option value="840">UTC+14:00</option>
-                </select>
-              </div>
-              <div class="settings-list">
+                  </select>
+                </div>
                 <div class="checkbox-container">
                   <input type="checkbox" id="builtin-keyboard">
                   <span>Использовать встроенную клавиатуру<small class="setting-desc">Своя экранная клавиатура вместо системной: русский и английский, цифры и символы, управление с пульта</small></span>

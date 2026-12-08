@@ -4884,12 +4884,21 @@
         var lastTime = '';
         var lastDay = '';
         var zoneEl = el('home-clock-zone');
+        var zoneButton = el('home-clock-zone-button');
+        var zoneValue = el('home-clock-zone-value');
         var zone = '';
         if (zoneEl) {
             try { zoneEl.value = localStorage.getItem('homeClockZone') || ''; } catch (e) { }
             zone = zoneEl.value;
+            if (zoneButton) zoneButton.addEventListener('focus', function () { focusEl(zoneButton); });
+            if (zoneButton) zoneButton.addEventListener('click', function () {
+                focusEl(zoneButton);
+                openNativeSearchControl(zoneEl, zoneButton);
+            });
+            if (zoneValue && zoneEl.selectedIndex >= 0) zoneValue.textContent = zoneEl.options[zoneEl.selectedIndex].textContent;
             zoneEl.addEventListener('change', function () {
                 zone = zoneEl.value;
+                if (zoneValue && zoneEl.selectedIndex >= 0) zoneValue.textContent = zoneEl.options[zoneEl.selectedIndex].textContent;
                 try { localStorage.setItem('homeClockZone', zone); } catch (e) { }
                 tick();
             });

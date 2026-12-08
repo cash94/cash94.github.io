@@ -2099,7 +2099,10 @@ var ScreenStrategies = {
     },
     onOk: function (f) {
       if (!belongsToScreen(f, 'config')) return this.ensureFocus(true);
-      if (f.id === 'home-clock-zone') return openNativeSearchControl(f);
+      if (f.id === 'home-clock-zone-button') {
+        f.click();
+        return true;
+      }
       return handleConfigNavigation('enter');
     }
   }
@@ -4666,7 +4669,8 @@ function applyCustomFilterMenuSelection() {
   var s = customFilterMenuState.selectEl,
     o = customFilterMenuState.options,
     i = customFilterMenuState.index,
-    c = o[i];
+    c = o[i],
+    trigger = customFilterMenuState.trigger;
   if (!c) return false;
   s.value = String(c.value);
   try {
@@ -4674,10 +4678,10 @@ function applyCustomFilterMenuSelection() {
     e.initEvent('change', true, true);
     s.dispatchEvent(e);
   } catch (e) {}
-  if (typeof window.getCurrentSearchMode === 'function') window.getCurrentSearchMode();
+  if (!trigger && typeof window.getCurrentSearchMode === 'function') window.getCurrentSearchMode();
   closeCustomFilterMenu();
   try {
-    focusEl(s);
+    focusEl(trigger || s);
   } catch (e) {}
   return true;
 }
@@ -4695,8 +4699,8 @@ function isCustomFilterMenuOpen() {
   var m = getEl('custom-filter-menu');
   return !!(m && !m.classList.contains('hidden') && customFilterMenuState);
 }
-function openNativeSearchControl(el) {
-  if (!VISIBLE(el)) return false;
+function openNativeSearchControl(el, trigger) {
+  if (!VISIBLE(trigger || el)) return false;
   if (el.tagName === 'SELECT') {
     var fg = el.closest('.filter-group'),
       tl = fg ? fg.querySelector('.filter-label') : null,
@@ -4714,6 +4718,7 @@ function openNativeSearchControl(el) {
     if (idx < 0) idx = 0;
     customFilterMenuState = {
       selectEl: el,
+      trigger: trigger,
       title: t,
       options: o,
       index: idx,
@@ -4722,6 +4727,7 @@ function openNativeSearchControl(el) {
     var m = ensureCustomFilterMenu();
     m.classList.remove('hidden');
     renderCustomFilterMenu();
+    if (trigger) scrollToActiveFilterOption();
     return true;
   }
   focusEl(el, {
@@ -4825,6 +4831,10 @@ function setupFocusRescue() {
       if (isAppleRemote()) appleOkAwaitingKeyup = true;
       if (isCustomFilterMenuOpen()) {
         applyCustomFilterMenuSelection();
+        return;
+      }
+      if (s === 'config' && a && a.id === 'home-clock-zone-button') {
+        if (!okRepeat) a.click();
         return;
       }
       if (isBestTorrentsOpen()) {
@@ -5063,6 +5073,10 @@ function setupMouseControls() {
     }
     e.preventDefault();
     e.stopPropagation();
+    if (isCustomFilterMenuOpen() && customFilterMenuState.trigger) {
+      closeCustomFilterMenu();
+      return;
+    }
     if (AppState.currentScreen === 'player') playerBackPress(true);else {
       window.backFromPointer = true;
       try {
