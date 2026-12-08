@@ -2099,6 +2099,7 @@ var ScreenStrategies = {
     },
     onOk: function (f) {
       if (!belongsToScreen(f, 'config')) return this.ensureFocus(true);
+      if (f.id === 'home-clock-zone') return openNativeSearchControl(f);
       return handleConfigNavigation('enter');
     }
   }

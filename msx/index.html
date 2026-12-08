@@ -122,8 +122,6 @@
     // учитывает и js-legacy/X.js: старые браузеры грузят его под тем же ?v=.
     // Файла нет в карте или ?local=1 — Date.now(), как раньше.
     var VERSION = Date.now();
-    // Ревизия JS для принудительного обновления кэша модулей после выкладки.
-    var JS_CACHE_REVISION = '20261207';
     var ASSET_V = {
       // ASSET_V:begin
       "css/flex-gap-fallback.css": "8acd2bbb",
@@ -148,12 +146,12 @@
       "js/catalog.js": "8dcdec6c",
       "js/category-banners.js": "46ea538e",
       "js/config.js": "18f04b37",
-      "js/control.js": "f4530bd0",
+      "js/control.js": "13c49b36",
       "js/donate.js": "6d6a33c5",
       "js/episode-picker.js": "06c66e2c",
       "js/extensions.js": "8d2a0a9a",
       "js/favorites-db.js": "8772a3b7",
-      "js/home.js": "81d96ddc",
+      "js/home.js": "ddea62d9",
       "js/magnet-store.js": "804dc285",
       "js/nav.js": "02a98d5e",
       "js/osk.js": "a9e73b09",
@@ -183,8 +181,7 @@
     };
     function assetV(p) {
       if (location.search.indexOf('local=1') !== -1) return VERSION;
-      var version = ASSET_V.hasOwnProperty(p) ? ASSET_V[p] : VERSION;
-      return /\.js$/.test(p) ? version + '-' + JS_CACHE_REVISION : version;
+      return ASSET_V.hasOwnProperty(p) ? ASSET_V[p] : VERSION;
     }
 
     // Отладка на ПК: ?local=1 грузит css/js из локального public/ (его раздаёт
@@ -1038,6 +1035,50 @@
             <div class="settings-section">
               <h2>Прочее</h2>
               <p class="settings-lead">Ввод текста и другие настройки устройства.</p>
+              <div class="action-row filter-group">
+                <label class="filter-label" for="home-clock-zone">Часовой пояс главного экрана</label>
+                <select class="btn" id="home-clock-zone">
+                  <option value="">По часовому поясу устройства</option>
+                  <option value="-720">UTC−12:00</option>
+                  <option value="-660">UTC−11:00</option>
+                  <option value="-600">UTC−10:00</option>
+                  <option value="-570">UTC−09:30</option>
+                  <option value="-540">UTC−09:00</option>
+                  <option value="-480">UTC−08:00</option>
+                  <option value="-420">UTC−07:00</option>
+                  <option value="-360">UTC−06:00</option>
+                  <option value="-300">UTC−05:00</option>
+                  <option value="-240">UTC−04:00</option>
+                  <option value="-210">UTC−03:30</option>
+                  <option value="-180">UTC−03:00</option>
+                  <option value="-120">UTC−02:00</option>
+                  <option value="-60">UTC−01:00</option>
+                  <option value="0">UTC+00:00</option>
+                  <option value="60">UTC+01:00</option>
+                  <option value="120">UTC+02:00</option>
+                  <option value="180">UTC+03:00</option>
+                  <option value="210">UTC+03:30</option>
+                  <option value="240">UTC+04:00</option>
+                  <option value="270">UTC+04:30</option>
+                  <option value="300">UTC+05:00</option>
+                  <option value="330">UTC+05:30</option>
+                  <option value="345">UTC+05:45</option>
+                  <option value="360">UTC+06:00</option>
+                  <option value="390">UTC+06:30</option>
+                  <option value="420">UTC+07:00</option>
+                  <option value="480">UTC+08:00</option>
+                  <option value="525">UTC+08:45</option>
+                  <option value="540">UTC+09:00</option>
+                  <option value="570">UTC+09:30</option>
+                  <option value="600">UTC+10:00</option>
+                  <option value="630">UTC+10:30</option>
+                  <option value="660">UTC+11:00</option>
+                  <option value="720">UTC+12:00</option>
+                  <option value="765">UTC+12:45</option>
+                  <option value="780">UTC+13:00</option>
+                  <option value="840">UTC+14:00</option>
+                </select>
+              </div>
               <div class="settings-list">
                 <div class="checkbox-container">
                   <input type="checkbox" id="builtin-keyboard">

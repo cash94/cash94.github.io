@@ -4883,22 +4883,36 @@
         var wdEl = el('home-clock-weekday');
         var lastTime = '';
         var lastDay = '';
+        var zoneEl = el('home-clock-zone');
+        var zone = '';
+        if (zoneEl) {
+            try { zoneEl.value = localStorage.getItem('homeClockZone') || ''; } catch (e) { }
+            zone = zoneEl.value;
+            zoneEl.addEventListener('change', function () {
+                zone = zoneEl.value;
+                try { localStorage.setItem('homeClockZone', zone); } catch (e) { }
+                tick();
+            });
+        }
 
         function pad(n) { return (n < 10 ? '0' : '') + n; }
 
         function tick() {
             var d = new Date();
-            var t = d.getHours() + ':' + pad(d.getMinutes());
+            if (zone !== '') d = new Date(d.getTime() + Number(zone) * 60000);
+            var t = zone === '' ? d.getHours() + ':' + pad(d.getMinutes()) :
+                d.getUTCHours() + ':' + pad(d.getUTCMinutes());
             if (t !== lastTime) {
                 lastTime = t;
                 timeEl.textContent = t;
             }
-            var day = d.getDate() + ' ' + CLOCK_MONTHS[d.getMonth()] + ' ' +
-                d.getFullYear() + 'г.';
+            var day = (zone === '' ? d.getDate() : d.getUTCDate()) + ' ' +
+                CLOCK_MONTHS[zone === '' ? d.getMonth() : d.getUTCMonth()] + ' ' +
+                (zone === '' ? d.getFullYear() : d.getUTCFullYear()) + 'г.';
             if (day !== lastDay) {
                 lastDay = day;
                 if (dayEl) dayEl.textContent = day;
-                if (wdEl) wdEl.textContent = CLOCK_DAYS[d.getDay()];
+                if (wdEl) wdEl.textContent = CLOCK_DAYS[zone === '' ? d.getDay() : d.getUTCDay()];
             }
         }
 
