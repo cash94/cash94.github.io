@@ -51,6 +51,16 @@ var CHUNK_MIN = 2 << 20;
 var CHUNK_MAX = 16 << 20;
 var chunkMax = CHUNK_MIN;
 var cacheBytes = 16 << 20;    // сколько держим прочитанного (перемотка назад рядом)
+// Мало памяти (m.lowMem — VIDAA ниже 9.5): браузер ТВ 32-битный, и на фильмах
+// 50+ ГБ (60–80 Мбит/с) через 30–40 мин падал «нехватка памяти» — новые
+// буферы по 16 МБ каждые 2 с и рост кучи WASM дробили адресное пространство.
+// Здесь куски меньше и из пула (chunkBuf), фрагменты MP4 страница возвращает
+// (fragBuf). Куча libav на 1080p 63 Мбит/с + TrueHD не росла (24 МБ весь
+// фильм, стенд tools/wasm-audio-proto/soak.html) — её не трогаем
+var lowMem = false;
+var poolOff = false;   // m.poolOff — отладка стенда: lowMem без пулов (сверка выхода)
+var CHUNK_MAX_LOW = 8 << 20;
+var heapSizes = 0, heapLast = 0;   // сколько раз куча libav росла после старта
 var AHEAD = 25;               // секунд держим собранными впереди плеера
 // Проснувшись, воркер собирает до AHEAD и засыпает, пока запас не станет
 // меньше AHEAD − WAKE_GAP: чтение идёт заметными заходами, а не по полсекунды
@@ -88,7 +98,7 @@ var opusLevel = 5;   // сложность libopus (0–10), m.opusLevel
 // Версия воркера — в «Диагностику» и «Об устройстве»: сервер TorrStream отдаёт
 // воркер из своего кэша зеркала (5 мин), а без зеркала — свою копию из
 // установки, и тогда страница новее воркера. Повышать при заметных правках
-var WORKER_REV = '1.0.68-tv-recovery';
+var WORKER_REV = '1.0.68-rust-lowmem';
 var dec = null, enc = null, mux = null;
 var gen = 0, playhead = 0, outTime = 0, eof = false;
 var pending = null;           // {kind:'seek'|'audio', time, gen, index}
@@ -120,7 +130,11 @@ function reportPerf(force) {
   var w = { wallMs: perfPrev ? now - perfAt : 0 };
   for (k in cur) w[k] = cur[k] - (perfPrev ? perfPrev[k] : 0);
   perfPrev = cur; perfAt = now;
-  if (w.wallMs > 0) postMessage({ type: 'perf', w: w, fast: !!libFast });
+  var heapNow = libav && libav.HEAPU8 ? libav.HEAPU8.length : 0;
+  if (heapLast && heapNow > heapLast) heapSizes++;
+  heapLast = heapNow;
+  if (w.wallMs > 0) postMessage({ type: 'perf', w: w, fast: !!libFast, heapMB: Math.round(heapNow / 1048576), heapGrows: heapSizes,
+    xc: xcode ? { frames: xcode.frames, decMs: xcode.decMs, encMs: xcode.encMs, workers: xcode.n } : null });
 }
 
 function log(msg) { postMessage({ type: 'log', msg: String(msg) }); }
@@ -138,6 +152,7 @@ function isMpegTs(b) {
 onmessage = function (ev) {
   var m = ev.data;
   if (m.type === 'open') open(m).catch(fail);
+  else if (typeof m.type === 'string' && m.type.indexOf('xc-') === 0) xcWorkerMessage(m);   // вложенный воркер HEVC
   else if (m.type === 'tick') { playhead = m.time; poke(); }
   else if (m.type === 'seek' || m.type === 'audio') {
     var index = m.type === 'audio' ? m.index : pending && pending.index;
@@ -149,6 +164,7 @@ onmessage = function (ev) {
     poke(); wakePace();
   }
   else if (m.type === 'mem') postMessage({ type: 'mem', mem: memReport() });
+  else if (m.type === 'recycle') { if (lowMem && m.buf && fragPool.length < POOL_MAX) fragPool.push(m.buf); }
 };
 
 function poke() { if (wake) { var w = wake; wake = null; w(); } }
@@ -162,9 +178,9 @@ function memReport() {
     return -1;
   };
   var cached = 0;
-  chunks.forEach(function (c) { cached += c.buf.length; });
+  chunks.forEach(function (c) { cached += c.buf.buffer.byteLength; });
   return {
-    libavHeap: heap(libav),
+    libavHeap: heap(libav), heapGrows: heapSizes, pool: chunkPool.length + fragPool.length,
     eac3Heap: dec && dec.kind === 'eac3' ? heap(dec.d.m) : 0,
     rangeCache: cached,
     muxOut: out.buf.length,
@@ -287,7 +303,7 @@ function newChunk(start, prefetch) {
   // не перекрывать уже прочитанное дальше
   for (var i = 0; i < chunks.length; i++) if (chunks[i].start > start && chunks[i].start <= end) end = chunks[i].start - 1;
   lastEnd = end; lastLen = end - start + 1;
-  var c = { start: start, end: end, buf: new Uint8Array(end - start + 1), got: 0, done: false, failed: null,
+  var c = { start: start, end: end, buf: chunkBuf(end - start + 1), got: 0, done: false, failed: null,
     waiters: [], ac: null, prefetch: !!prefetch, aborted: false, next: false };
   chunks.push(c);
   trimCache();
@@ -298,13 +314,47 @@ function newChunk(start, prefetch) {
 /** Держим не больше cacheBytes; идущие запросы и два свежих куска не трогаем */
 function trimCache() {
   var total = 0, i;
-  for (i = 0; i < chunks.length; i++) total += chunks[i].buf.length;
+  for (i = 0; i < chunks.length; i++) total += chunks[i].buf.buffer.byteLength;
   for (i = 0; total > cacheBytes && i < chunks.length - 2;) {
     var c = chunks[i];
     if (!c.done || (readChunk && c.start > readChunk.end)) { i++; continue; }   // идёт или ещё впереди разбора
-    total -= c.buf.length;
+    total -= c.buf.buffer.byteLength;
     chunks.splice(i, 1);
+    recycleChunk(c);
   }
+}
+
+// ---------- пулы буферов (только lowMem) ----------
+// Буфер куска берётся размером chunkMax и после вытеснения из кэша идёт
+// следующему куску; фрагмент MP4 страница после appendBuffer (он копирует
+// данные сразу) присылает обратно — сообщение 'recycle'
+var POOL_MAX = 3;
+var chunkPool = [], fragPool = [];
+// Кусок, который блочное устройство libav читает сейчас: его буфер у libav
+// (ff_block_reader_dev_send без копии) — в пул не отдавать
+var libavChunk = null;
+
+function chunkBuf(len) {
+  if (!lowMem || poolOff) return new Uint8Array(len);
+  for (var i = 0; i < chunkPool.length; i++) {
+    if (chunkPool[i].byteLength >= len) return new Uint8Array(chunkPool.splice(i, 1)[0], 0, len);
+  }
+  return new Uint8Array(new ArrayBuffer(Math.max(len, chunkMax)), 0, len);
+}
+
+function recycleChunk(c) {
+  if (!lowMem || poolOff || c === libavChunk || c.aborted) return;
+  var b = c.buf.buffer;
+  if (b.byteLength >= chunkMax && chunkPool.length < POOL_MAX) chunkPool.push(b);
+}
+
+function fragBuf(len) {
+  if (!lowMem || poolOff) return new Uint8Array(len);
+  for (var i = 0; i < fragPool.length; i++) {
+    if (fragPool[i].byteLength >= len) return new Uint8Array(fragPool.splice(i, 1)[0], 0, len);
+  }
+  // с запасом до целого МБ — чтобы буфер подошёл и следующим фрагментам
+  return new Uint8Array(new ArrayBuffer(Math.ceil(len / 1048576) * 1048576), 0, len);
 }
 
 function dropChunk(c) { var i = chunks.indexOf(c); if (i >= 0) chunks.splice(i, 1); }
@@ -428,6 +478,8 @@ function abortLoads(interrupt) {
 function onBlockRead(name, pos, len) {
   if (interruptReads && pending) { seekInterrupted = true; return Promise.reject(seekCancellation); }
   var c = findChunk(pos, true) || newChunk(pos, false);
+  // libav ждёт этот кусок — прежний буфер ему больше не нужен
+  libavChunk = c;
   if (parallel) { readChunk = c; ensureAhead(); }
   // Следующий кусок — заранее, но когда этот догружен: на холодном старте с
   // середины раздачи они делили скорость, и нужный приходил вдвое позже
@@ -646,12 +698,16 @@ async function loadWasm(m) {
   libav = await LibAV.LibAV({ noworker: true, nothreads: true, base: base,
     toImport: base + '/' + LIBAV_JS.replace(/\.js$/, '.wasm.js') + assetVersion,
     wasmurl: base + '/' + (fast ? LIBAV_WASM_FAST : LIBAV_WASM_MVP) });
-  if (!m.stock && libav.torrstreamMemory && (outCodec === 'flac' || outCodec === 'opus')) {
+  // Rust-ядра (media-dsp.rs) в памяти LibAV: сведение/раскладка PCM для всех
+  // кодеров (AAC на VIDAA, AC3 на Tizen, FLAC/Opus на ПК) и вырезка RPU
+  // Dolby Vision прямо в пакетах кучи. ?wasm=nodsp у страницы — JS, как раньше
+  if (!m.stock && !m.dspOff && libav.torrstreamMemory) {
     try {
       var dspResponse = await fetch(base + '/media-dsp.wasm' + assetVersion);
       if (!dspResponse.ok) throw new Error('HTTP ' + dspResponse.status);
       var dspModule = await WebAssembly.instantiate(await dspResponse.arrayBuffer(), { env: { memory: libav.torrstreamMemory } });
       audioDsp = dspModule.instance.exports;
+      if (!audioDsp.mix || !audioDsp.deinterleave || !audioDsp.strip_dovi_nals) { audioDsp = null; throw new Error('старый media-dsp.wasm'); }
       log('PCM: Rust, общая память LibAV');
     } catch (e) { log('PCM: использование JS (' + e.message + ')'); }
   }
@@ -686,6 +742,8 @@ async function open(m) {
   paceOn = m.pace !== false;
   nativeAudio = m.native || {};
   nativeOnly = !!m.nativeOnly;
+  lowMem = !!m.lowMem;
+  poolOff = !!m.poolOff;
   // Запрашиваем Range до importScripts: холодная сеть работает, пока грузится LibAV.
   if (m.stock) { await loadWasm(m); await readFileHeader(); }
   else await Promise.all([readFileHeader(), loadWasm(m)]);
@@ -745,18 +803,20 @@ async function open(m) {
   if (!duration) duration = await probeDuration();
   if (duration > 0) {
     var bps = size / duration;
-    READ_LIMIT = Math.max(64 * 1024, Math.min(4 << 20, Math.round(bps * 0.5)));
+    READ_LIMIT = Math.max(64 * 1024, Math.min(lowMem ? 1 << 20 : 4 << 20, Math.round(bps * 0.5)));
     // запас впереди — не больше ~80 МБ: у Chrome лимит MSE на видео около
     // 150 МБ, а 25 с ремукса на 80 Мбит/с — это 250 МБ
     // m.maxAhead — меньше на iPhone (ManagedMediaSource, памяти меньше)
     AHEAD = Math.max(6, Math.min(25, (m.maxAhead > 0 ? m.maxAhead : 80e6) / bps));
     WAKE_GAP = Math.min(6, AHEAD / 3);
     // запрос — около 6 с фильма; кэш — два таких и ещё немного
-    chunkMax = Math.max(CHUNK_MIN, Math.min(CHUNK_MAX, Math.round(bps * 6)));
+    chunkMax = Math.max(CHUNK_MIN, Math.min(lowMem ? CHUNK_MAX_LOW : CHUNK_MAX, Math.round(bps * 6)));
     cacheBytes = Math.max(16 << 20, 2 * chunkMax + CHUNK_MIN);
   }
   await inspectVideo();
-  var vCodec = await videoCodecString(streams[vIdx].codecpar, streams[vIdx].name);
+  xcode = await xcodeSetup(m);
+  if (xcode) { jsMuxOff = false; video.dv = null; video.dvKeep = false; video.hdr = 'SDR'; }
+  var vCodec = xcode ? xcode.codec : await videoCodecString(streams[vIdx].codecpar, streams[vIdx].name);
   await setupAudio();
   // Раздельный выход — только когда есть звук; фрагменты тогда всегда свои (jsWrite)
   splitOut = splitOut && !!aCodecString() && (!dtsToAc3 || outCodec === 'ac3');
@@ -764,7 +824,7 @@ async function open(m) {
   postMessage({
     type: 'info', rev: WORKER_REV, split: splitOut, parallel: parallel, duration: duration, size: size, streams: list,
     audioTracks: audioList.map(function (i) { return { index: i, codec: streams[i].name, channels: streams[i].channels }; }),
-    audio: audioList.indexOf(aIdx), vCodec: vCodec, aCodec: aCodecString(), offset: OFFSET,
+    audio: audioList.indexOf(aIdx), vCodec: vCodec, aCodec: aCodecString(), offset: OFFSET, xcode: !!xcode,
     hdr: video.hdr, dv: video.dv ? { profile: video.dv.profile, level: video.dv.level, compat: video.dv.compat, kept: video.dvKeep } : null,
     chunkMax: chunkMax,
     openMs: Math.round(performance.now() - t0)
@@ -1166,7 +1226,7 @@ function reserveSharedPcm(name, bytes) {
   var ptr = libav.malloc_sync(capacity);
   if (!ptr) throw new Error('Не удалось выделить буфер PCM');
   if (old) {
-    if (name === 'queued') libav.HEAPU8.copyWithin(ptr, old.ptr, old.ptr + sharedPcm.samples * 8);
+    if (name === 'queued') libav.HEAPU8.copyWithin(ptr, old.ptr, old.ptr + sharedPcm.samples * sharedPcm.stride);
     libav.free_sync(old.ptr);
   }
   sharedPcm[name] = { ptr: ptr, bytes: capacity };
@@ -1216,8 +1276,15 @@ function encodeSharedPcm(ptr, packets) {
   } else ret = libav.av_frame_make_writable_sync(frame);
   if (ret < 0) throw new Error('Не выделен кадр кодера: ' + ret);
   data = libav.AVFrame_data_a_sync(frame, 0);
-  if (enc.fmt === libav.AV_SAMPLE_FMT_S16) audioDsp.pcm_s16(ptr, data, count * 2);
-  else libav.HEAPU8.copyWithin(data, ptr, ptr + count * 8);
+  if (enc.fmt === libav.AV_SAMPLE_FMT_S16) audioDsp.pcm_s16(ptr, data, count * enc.channels);
+  else if (enc.fmt === libav.AV_SAMPLE_FMT_FLTP) {
+    // AAC, AC3: по плоскостям кадра кодера (таблица адресов — config + 32)
+    var table = sharedPcm.config.ptr + 32;
+    var planes = new Uint32Array(libav.HEAPU8.buffer, table, enc.channels);
+    for (var c = 0; c < enc.channels; c++) planes[c] = libav.AVFrame_data_a_sync(frame, c);
+    audioDsp.deinterleave(ptr, table, count, enc.channels);
+  }
+  else libav.HEAPU8.copyWithin(data, ptr, ptr + count * sharedPcm.stride);
   var pts = sharedPcm.pts;
   var hi = Math.floor(pts / 4294967296);
   libav.AVFrame_pts_s_sync(frame, pts - hi * 4294967296);
@@ -1240,24 +1307,28 @@ function encodeSharedPcm(ptr, packets) {
 }
 
 function pushSharedPcm(frames, firstPts) {
-  var channels = enc.inChannels, rs = enc.rs, packets = [];
+  var channels = enc.inChannels, outputs = enc.channels, rs = enc.rs, packets = [];
+  var stride = outputs * 4;   // байт на сэмпл в очереди: outputs чередующихся f32
   if (!sharedPcm) {
-    sharedPcm = { samples: 0, pts: firstPts };
-    var addr = reserveSharedPcm('config', 32 + channels * 16);
-    var weights = new Float64Array(libav.HEAPU8.buffer, addr + 32, channels * 2);
-    if (enc.mix) { weights.set(enc.mix[0]); weights.set(enc.mix[1], channels); }
-    else { weights.fill(0); weights[0] = 1; weights[channels + 1] = 1; }
+    sharedPcm = { samples: 0, pts: firstPts, stride: stride };
+    // config: 32 Б — адреса каналов входа, 32 Б — плоскостей кадра кодера,
+    // дальше матрица outputs × channels (f64)
+    var addr = reserveSharedPcm('config', 64 + channels * outputs * 8);
+    var weights = new Float64Array(libav.HEAPU8.buffer, addr + 64, channels * outputs);
+    weights.fill(0);
+    if (enc.mix) for (var o = 0; o < outputs; o++) weights.set(enc.mix[o], o * channels);
+    else for (var d = 0; d < outputs; d++) weights[d * channels + d] = 1;
   }
   var config = sharedPcm.config.ptr;
   for (var i = 0; i < frames.length; i++) {
     var samples = libav.AVFrame_nb_samples_sync(frames[i]);
     if (!samples) continue;
     var count = rs ? Math.ceil((samples + 1) / rs.step) + 2 : samples;
-    var queued = reserveSharedPcm('queued', (sharedPcm.samples + count) * 8);
-    var output = queued + sharedPcm.samples * 8;
-    var mixed = rs ? reserveSharedPcm('mixed', samples * 8) : output;
+    var queued = reserveSharedPcm('queued', (sharedPcm.samples + count) * stride);
+    var output = queued + sharedPcm.samples * stride;
+    var mixed = rs ? reserveSharedPcm('mixed', samples * stride) : output;
     var fmt = sharedPcmInput(frames[i], config, samples);
-    audioDsp.mix_stereo(config, config + 32, mixed, samples, channels, fmt >= 5 ? fmt - 5 : fmt, fmt >= 5 ? 1 : 0);
+    audioDsp.mix(config, config + 64, mixed, samples, channels, outputs, fmt >= 5 ? fmt - 5 : fmt, fmt >= 5 ? 1 : 0);
     if (rs) {
       var stereo = new Float32Array(libav.HEAPU8.buffer, mixed, samples * 2);
       if (!rs.prev) rs.prev = [stereo[0], stereo[1]];
@@ -1268,11 +1339,11 @@ function pushSharedPcm(frames, firstPts) {
     sharedPcm.samples += count;
     var offset = 0;
     while (sharedPcm.samples >= enc.frameSize) {
-      encodeSharedPcm(queued + offset * 8, packets);
+      encodeSharedPcm(queued + offset * stride, packets);
       offset += enc.frameSize;
       sharedPcm.samples -= enc.frameSize;
     }
-    if (offset && sharedPcm.samples) libav.HEAPU8.copyWithin(queued, queued + offset * 8, queued + (offset + sharedPcm.samples) * 8);
+    if (offset && sharedPcm.samples) libav.HEAPU8.copyWithin(queued, queued + offset * stride, queued + (offset + sharedPcm.samples) * stride);
   }
   return packets;
 }
@@ -1332,8 +1403,12 @@ function resetOut() { out = { base: 0, buf: new Uint8Array(1 << 20), len: 0 }; }
 
 async function openMuxer(g, strictFallback, firstAs) {
   var cfg = [];
-  var vpar = await libav.avcodec_parameters_alloc();
-  await libav.avcodec_parameters_copy(vpar, streams[vIdx].codecpar);
+  var vpar;
+  if (xcode) vpar = await xcodeVideoPar();   // H.264 из WebCodecs (avc3)
+  else {
+    vpar = await libav.avcodec_parameters_alloc();
+    await libav.avcodec_parameters_copy(vpar, streams[vIdx].codecpar);
+  }
   await libav.AVCodecParameters_codec_tag_s(vpar, video.tag);
   cfg.push([vpar, vTb[0], vTb[1]]);
   var apar = 0;
@@ -1563,7 +1638,10 @@ function packetFromRef(ref) {
     try { return libav.ff_copyout_packet_sync(ref); }
     finally { libav.av_packet_free_js_sync(ref); }
   }
-  return { ref: ref, stream_index: stream, size: libav.AVPacket_size_sync(ref), address: libav.AVPacket_data_sync(ref),
+  var size = libav.AVPacket_size_sync(ref), address = libav.AVPacket_data_sync(ref);
+  // RPU Dolby Vision (NAL 62/63) — вырезаем на месте, без копии пакета в JS
+  if (video.strip && audioDsp) size = audioDsp.strip_dovi_nals(address, size, video.strip);
+  return { ref: ref, stream_index: stream, size: size, address: address,
     pts: libav.AVPacket_pts_sync(ref), ptshi: libav.AVPacket_ptshi_sync(ref),
     dts: libav.AVPacket_dts_sync(ref), dtshi: libav.AVPacket_dtshi_sync(ref), flags: libav.AVPacket_flags_sync(ref) };
 }
@@ -1597,7 +1675,7 @@ function jsFragment(trafs) {
     moofSize += t.size;
     payload += t.bytes;
   });
-  var buf = new Uint8Array(moofSize + 8 + payload), dv = new DataView(buf.buffer), o = 0;
+  var buf = fragBuf(moofSize + 8 + payload), dv = new DataView(buf.buffer, 0, buf.length), o = 0;
   var box = function (size, type) {
     dv.setUint32(o, size);
     for (var c = 0; c < 4; c++) buf[o + 4 + c] = type.charCodeAt(c);
@@ -1668,6 +1746,7 @@ async function doPending() {
     await libav.ff_block_reader_dev_send('in', 0, new Uint8Array(0));
   }
   await closeMuxer();
+  if (xcode) xcodeReset();
   heldVideo = []; lastVDts = null;
   if (p.index !== null && p.index !== undefined) {
     aIdx = audioList[p.index];
@@ -1710,7 +1789,7 @@ async function encodeAudio(aIn) {
       if (dec.skipped) log('декодер пропустил пакетов в начале: ' + dec.skipped);
     }
     var startPcm = performance.now();
-    if (refs && enc.inChannels <= 8 && enc.channels === 2) {
+    if (refs && enc.inChannels <= 8 && enc.channels <= 8 && (!enc.rs || enc.channels === 2)) {
       var encBefore = perf.encMs;
       var packets = pushSharedPcm(frames, audioStart);
       perf.pcmMs += performance.now() - startPcm - (perf.encMs - encBefore);
@@ -1734,9 +1813,11 @@ async function run() {
     var ahead = outTime - playhead;
     if (outputPaused || eof || ahead > AHEAD || (sleeping && ahead > AHEAD - WAKE_GAP)) { sleeping = true; await sleep(); continue; }
     sleeping = false;
+    // HEVC → H.264: все воркеры заняты и группа ждёт — читать дальше незачем
+    if (xcode && xcodeBusy()) { await sleep(); continue; }
 
     var t0 = performance.now(), w0 = perf.waitMs;
-    var borrowed = borrowVideo && mux && mux.js && !video.strip;
+    var borrowed = borrowVideo && mux && mux.js && (!video.strip || !!audioDsp);
     var readOpts = { limit: READ_LIMIT, unify: true };
     if (borrowed) readOpts.copyoutPacket = 'ptr';
     var r;
@@ -1762,6 +1843,21 @@ async function run() {
     var aOut = [];
     if (aIn.length && copyAudio) aOut = aIn;
     else if (aIn.length) aOut = await encodeAudio(aIn);
+    var atEof = res === libav.AVERROR_EOF;
+    if (xcode) {
+      xcodeFeed(vOut, atEof);
+      vOut = xcodeTake();
+      if (!mux && !xcode.extradata) {
+        // moov ждёт SPS/PPS первой группы — звук пока придерживаем
+        xcode.heldA = xcode.heldA.concat(aOut);
+        if (atEof && xcodeIdle()) throw codedError('video', 'HEVC → H.264: ни одного кадра');
+        if (atEof) await sleep();
+        continue;
+      }
+      if (!mux) { aOut = xcode.heldA.concat(aOut); xcode.heldA = []; }
+      // конец файла — когда вернулись все группы
+      atEof = atEof && xcodeIdle();
+    }
     if (!mux && (vOut.length || aOut.length)) {
       // AC3 (свой кодер или как есть при раздельном выходе) — ещё и первые
       // пакеты: из них mov берёт dac3
@@ -1801,7 +1897,7 @@ async function run() {
     var batchSec = lastV > outTime && lastV - outTime < 30 ? lastV - outTime : 0;
     perf.mediaSec += batchSec;
     outTime = lastV;
-    if (mux.js) jsWrite(vOut, aOut, res === libav.AVERROR_EOF);
+    if (mux.js) jsWrite(vOut, aOut, atEof);
     else flushOut(gen, outTime);
     perf.muxMs += performance.now() - tm;
     reportPerf();
@@ -1811,7 +1907,7 @@ async function run() {
     stats.mediaSec += vOut.length ? vOut.length / 25 : 0;   // грубо, уточняет страница
     postMessage({ type: 'stats', bytes: stats.bytes, requests: stats.requests, workMs: Math.round(stats.workMs), outTime: outTime, aFrames: stats.aFrames });
 
-    if (res === libav.AVERROR_EOF) {
+    if (atEof) {
       // дописать хвост: последний фрагмент мультиплексор отдаёт на трейлере
       // (свой сборщик отдал всё в jsWrite с final)
       if (!mux.js) {
@@ -1820,6 +1916,8 @@ async function run() {
       }
       eof = true;
       postMessage({ type: 'eof', gen: gen });
+    } else if (res === libav.AVERROR_EOF) {
+      await sleep();   // HEVC → H.264: ждём последние группы
     } else if (res < 0 && res !== -libav.EAGAIN && res !== -11) {
       throw new Error('Чтение файла: ошибка ' + res);
     }
@@ -1863,4 +1961,475 @@ function frameStep() {
   var s = streams[vIdx];
   if (!s.fps) return Math.max(1, Math.round(vTb[1] / vTb[0] / 25));
   return Math.max(1, Math.round(vTb[1] / vTb[0] / s.fps));
+}
+
+// ---------- HEVC → H.264 на ПК (браузер без HEVC в MSE) ----------
+//
+// Видео HEVC до 1080p, которое MSE браузера не берёт (Chrome без аппаратного
+// HEVC, Firefox), перекодируем в H.264: декодер HEVC из libav (WASM, в одном
+// потоке ~20 кадров/с на 1080p — меньше реального времени) работает в
+// нескольких вложенных воркерах параллельно, каждый — свою группу кадров (GOP),
+// а кодирует H.264 WebCodecs (VideoEncoder — аппаратный или OpenH264). Каждая
+// группа начинается с ключевого кадра и кодируется своим кодером, поэтому
+// SPS/PPS идут в каждом ключевом кадре (Annex B) — выход 'avc3' (параметры в
+// потоке), кодеры разных воркеров не обязаны совпадать. Открытые GOP (CRA с
+// RASL): ведущие кадры следующей группы декодирует воркер предыдущей —
+// вместе с её CRA, выход каждой группы — кадры с pts в [fromPts, toPts).
+// HDR (PQ) → SDR: кривая яркости по таблице (plane_10_to_8 в media-dsp.rs),
+// HLG и SDR 10 бит — сдвигом. Отладка: ?wasm=hevc у страницы — даже если
+// браузер HEVC умеет. Звук и субтитры — как обычно.
+
+var XC_CODEC_H264 = 27, XC_CODEC_HEVC = 172, XC_PIX_420P = 0, XC_PIX_420P10 = 62;
+var TAG_AVC3 = 0x33637661;   // MKTAG('a','v','c','3')
+var XC_BITRATE = 8e6;
+var xcode = null;
+
+function xcodeWanted(m, par) {
+  var x = m.xcodeHevc;
+  if (!x || streams[vIdx].name !== 'hevc') return Promise.resolve(null);
+  return Promise.all([libav.AVCodecParameters_profile(par), libav.AVCodecParameters_width(par), libav.AVCodecParameters_height(par)]).then(function (r) {
+    var ten = r[0] === 2, w = r[1], h = r[2];
+    if (!x.force && (ten ? x.main10 : x.main)) return null;   // браузер играет сам
+    var why = '';
+    if (typeof VideoEncoder !== 'function' || typeof VideoFrame !== 'function') why = 'нет WebCodecs';
+    else if (w > 1920 || h > 1088) why = 'больше 1080p (' + w + '×' + h + ')';
+    else if (video.dv && video.dv.compat === 0) why = 'Dolby Vision P5 без HDR10';
+    if (why) { log('HEVC → H.264: нельзя — ' + why); postMessage({ type: 'xcode', ok: false, why: why }); return null; }
+    var fps = streams[vIdx].fps || 24;
+    var cands = ['avc1.640028', 'avc1.4d0028', 'avc1.42e028'];
+    var pick = function (i) {
+      if (i >= cands.length) return null;
+      var cfg = { codec: cands[i], width: w, height: h, bitrate: XC_BITRATE, framerate: fps, avc: { format: 'annexb' }, latencyMode: 'quality' };
+      return VideoEncoder.isConfigSupported(cfg).then(function (s) { return s && s.supported ? cfg : pick(i + 1); }, function () { return pick(i + 1); });
+    };
+    return pick(0).then(function (cfg) {
+      if (!cfg) { postMessage({ type: 'xcode', ok: false, why: 'кодер H.264 недоступен' }); return null; }
+      return { cfg: cfg, w: w, h: h, ten: ten, fps: fps };
+    });
+  });
+}
+
+async function xcodeSetup(m) {
+  var par = streams[vIdx].codecpar;
+  var want = await xcodeWanted(m, par);
+  if (!want) return null;
+  var n = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 2));
+  var exSize = await libav.AVCodecParameters_extradata_size(par);
+  var extradata = exSize > 0 ? await libav.copyout_u8(await libav.AVCodecParameters_extradata(par), exSize) : new Uint8Array(0);
+  var src = String(m.base || '').replace(/\/+$/, '').replace(/\/wasm-audio$/, '') + '/wasm-audio-worker.js?v=' + WORKER_REV;
+  var x = { n: n, workers: [], queue: [], results: {}, seq: 0, nextOut: 0, gen: 0, cur: null, closing: null, ended: false,
+    heldA: [], extradata: null, codec: want.cfg.codec.replace(/^avc1/, 'avc3'), w: want.w, h: want.h, frames: 0, decMs: 0, encMs: 0, error: null };
+  for (var i = 0; i < n; i++) {
+    var wk = new Worker(URL.createObjectURL(new Blob(['importScripts(' + JSON.stringify(src) + ');'], { type: 'text/javascript' })));
+    wk.onmessage = xcodeOnResult.bind(null, wk);
+    wk.onerror = function (e) { x.error = 'воркер HEVC: ' + (e && e.message || 'ошибка'); poke(); };
+    wk.busy = null;
+    wk.postMessage({ type: 'xc-init', base: m.base, mvp: m.mvp, debug: m.debug, extradata: extradata, w: want.w, h: want.h,
+      fps: want.fps, hdr: video.hdr, cfg: want.cfg, tb: vTb });
+    x.workers.push(wk);
+  }
+  video.tag = TAG_AVC3;
+  video.strip = 0;   // RPU Dolby Vision декодер HEVC сам пропускает
+  log('HEVC → H.264: ' + want.w + '×' + want.h + (want.ten ? ' 10 бит' : '') + (video.hdr !== 'SDR' ? ' ' + video.hdr + ' → SDR' : '') +
+    ', ' + want.cfg.codec + ', воркеров ' + n);
+  postMessage({ type: 'xcode', ok: true, workers: n, w: want.w, h: want.h, hdr: video.hdr, ten: want.ten, codec: x.codec });
+  return x;
+}
+
+/**
+ * Пакеты HEVC (в порядке декодирования) → задания по группам от ключевого до
+ * ключевого. Задание уходит воркеру с первого же пакета и дальше частями —
+ * не дожидаясь конца группы (у x265 она бывает 10 с): старт и перемотка без
+ * ожидания целой группы. Ведущие кадры следующей группы (pts раньше её CRA)
+ * вместе с самим CRA идут и предыдущему заданию (ext) — в его конце
+ */
+function xcodeFeed(list, atEof) {
+  var x = xcode;
+  for (var i = 0; i < list.length; i++) {
+    var p = list[i], pts = ts(p, 'pts'), dts = ts(p, 'dts'), data;
+    if (p.ref) { data = libav.HEAPU8.slice(p.address, p.address + p.size); releasePacket(p); }
+    else data = p.data;
+    if (pts === null) pts = dts;
+    var q = { data: data, pts: pts, dts: dts === null ? pts : dts, key: !!(p.flags & 1) };
+    if (x.closing && (q.key || q.pts >= x.closing.toPts)) xcodeEnd(x.closing);
+    if (q.key) {
+      if (x.cur) { x.cur.toPts = q.pts; x.closing = x.cur; x.closing.ext.push(q); }
+      x.cur = xcodeStart(q.pts);
+      x.cur.buf.push(q);
+    } else if (x.cur) {
+      x.cur.buf.push(q);
+      if (x.closing && q.pts < x.closing.toPts) x.closing.ext.push(q);
+    }
+  }
+  if (x.cur) xcodeFlush(x.cur);
+  if (atEof && !x.ended) {
+    x.ended = true;
+    if (x.closing) xcodeEnd(x.closing);
+    if (x.cur) { var last = x.cur; x.cur = null; xcodeEnd(last); }
+  }
+}
+
+function xcodeStart(fromPts) {
+  var x = xcode;
+  var job = { seq: x.seq++, gen: x.gen, fromPts: fromPts, toPts: Infinity, buf: [], ext: [], wk: null, ended: false };
+  x.queue.push(job);
+  xcodeAssign();
+  return job;
+}
+
+/** Свободным воркерам — задания из очереди (с накопленными пакетами) */
+function xcodeAssign() {
+  var x = xcode;
+  for (var i = 0; i < x.workers.length && x.queue.length; i++) {
+    var wk = x.workers[i];
+    if (wk.busy) continue;
+    var job = x.queue.shift();
+    job.wk = wk; wk.busy = job;
+    wk.postMessage({ type: 'xc-start', seq: job.seq, gen: job.gen, fromPts: job.fromPts });
+    xcodeFlush(job);
+    if (job.ended) xcodeSendEnd(job);
+  }
+}
+
+function xcodePack(list) {
+  var total = 0, k;
+  for (k = 0; k < list.length; k++) total += list[k].data.length;
+  var buf = new Uint8Array(total), meta = new Float64Array(list.length * 4), o = 0;
+  for (k = 0; k < list.length; k++) {
+    buf.set(list[k].data, o);
+    meta[k * 4] = list[k].data.length; meta[k * 4 + 1] = list[k].pts; meta[k * 4 + 2] = list[k].dts; meta[k * 4 + 3] = list[k].key ? 1 : 0;
+    o += list[k].data.length;
+  }
+  return { buf: buf.buffer, meta: meta.buffer };
+}
+
+function xcodeFlush(job) {
+  if (!job.wk || !job.buf.length) return;
+  var pk = xcodePack(job.buf);
+  job.buf = [];
+  job.wk.postMessage({ type: 'xc-packets', seq: job.seq, gen: job.gen, buf: pk.buf, meta: pk.meta }, [pk.buf, pk.meta]);
+}
+
+function xcodeEnd(job) {
+  if (xcode.closing === job) xcode.closing = null;
+  job.ended = true;
+  if (job.wk) { xcodeFlush(job); xcodeSendEnd(job); }
+}
+
+function xcodeSendEnd(job) {
+  var pk = xcodePack(job.ext);
+  job.ext = [];
+  job.wk.postMessage({ type: 'xc-end', seq: job.seq, gen: job.gen, toPts: job.toPts, buf: pk.buf, meta: pk.meta }, [pk.buf, pk.meta]);
+}
+
+function xcodeOnResult(wk, ev) {
+  var m = ev.data, x = xcode;
+  if (!x || x.workers.indexOf(wk) < 0) return;
+  if (m.type === 'log') { log('HEVC: ' + m.msg); return; }
+  if (m.type === 'error') { x.error = m.msg; poke(); return; }
+  if (m.type !== 'xc-part') return;
+  if (m.gen === x.gen) {
+    if (m.error) x.error = m.error;
+    var r = x.results[m.seq] || (x.results[m.seq] = { parts: [], done: false });
+    if (m.items.length) r.parts.push(m);
+    if (!x.extradata && m.config) x.extradata = new Uint8Array(m.config);
+    x.frames += m.frames || 0; x.decMs += m.decMs || 0; x.encMs += m.encMs || 0;
+    if (m.done) r.done = true;
+  }
+  if (m.done && wk.busy && wk.busy.seq === m.seq) { wk.busy = null; xcodeAssign(); }
+  poke();
+}
+
+/** Готовое H.264 по порядку групп — пакеты для jsWrite (метки в time_base видео) */
+function xcodeTake() {
+  var x = xcode, out = [];
+  if (x.error) { var e = x.error; x.error = null; throw codedError('video', 'HEVC → H.264: ' + e); }
+  for (;;) {
+    var r = x.results[x.nextOut];
+    if (!r) break;
+    while (r.parts.length) {
+      var part = r.parts.shift(), bytes = new Uint8Array(part.buf);
+      for (var i = 0; i < part.items.length; i++) {
+        var it = part.items[i];
+        var pts = Math.round(it.ts * vTb[1] / (vTb[0] * 1e6));
+        var p = { data: bytes.subarray(it.off, it.off + it.len), flags: it.key ? 1 : 0, pts: 0, ptshi: 0, dts: 0, dtshi: 0 };
+        setTs(p, 'pts', pts); setTs(p, 'dts', pts);
+        out.push(p);
+      }
+    }
+    if (!r.done) break;
+    delete x.results[x.nextOut++];
+  }
+  return out;
+}
+
+/** Все задания вернулись (и новых не будет) */
+function xcodeIdle() {
+  var x = xcode;
+  if (!x.ended || x.queue.length || x.cur || x.closing) return false;
+  for (var i = 0; i < x.workers.length; i++) if (x.workers[i].busy) return false;
+  for (var k in x.results) return false;
+  return true;
+}
+
+/**
+ * Все воркеры заняты, задание ждёт в очереди — читать файл дальше незачем.
+ * Пока у закрывающейся группы не дочитаны ведущие кадры следующей — читаем:
+ * без них она не закончится и воркер не освободится
+ */
+function xcodeBusy() { return xcode.queue.length > 0 && !xcode.closing; }
+
+function xcodeReset() {
+  var x = xcode;
+  x.gen++;
+  x.queue = []; x.results = {}; x.nextOut = x.seq; x.cur = null; x.closing = null; x.ended = false; x.heldA = [];
+  // воркеры пропустят хвост старых заданий сами (xc-cancel) — считаем их свободными
+  x.workers.forEach(function (wk) { wk.busy = null; wk.postMessage({ type: 'xc-cancel', gen: x.gen }); });
+}
+
+/** Параметры H.264 для moov: SPS и PPS из первого ключевого кадра (Annex B) */
+async function xcodeVideoPar() {
+  var x = xcode;
+  var par = await libav.avcodec_parameters_alloc();
+  await libav.AVCodecParameters_codec_type_s(par, libav.AVMEDIA_TYPE_VIDEO);
+  await libav.AVCodecParameters_codec_id_s(par, XC_CODEC_H264);
+  await libav.AVCodecParameters_width_s(par, x.w);
+  await libav.AVCodecParameters_height_s(par, x.h);
+  var ptr = await libav.malloc(x.extradata.length + 64);
+  await libav.copyin_u8(ptr, x.extradata);
+  libav.HEAPU8.fill(0, ptr + x.extradata.length, ptr + x.extradata.length + 64);
+  await libav.AVCodecParameters_extradata_s(par, ptr);
+  await libav.AVCodecParameters_extradata_size_s(par, x.extradata.length);
+  return par;
+}
+
+// ---------- роль декодера (вложенный воркер) ----------
+
+var xw = null;   // { c, pkt, frame, enc, chunks, cancelGen, lut, scratch, chain, job }
+
+function xcWorkerMessage(m) {
+  if (m.type === 'xc-init') { xcInit(m).catch(function (e) { postMessage({ type: 'error', msg: 'запуск: ' + (e && e.message || e) }); }); return; }
+  if (!xw) return;
+  if (m.type === 'xc-cancel') { xw.cancelGen = m.gen; return; }
+  // сообщения задания — строго по очереди
+  xw.ready = xw.ready.then(function () {
+    if (m.type === 'xc-start') return xcStart(m);
+    if (m.type === 'xc-packets') return xcPackets(m);
+    if (m.type === 'xc-end') return xcEnd(m);
+  }).catch(function (e) {
+    var empty = new ArrayBuffer(0);
+    postMessage({ type: 'xc-part', seq: m.seq, gen: m.gen, error: String(e && e.message || e), items: [], buf: empty, done: true }, [empty]);
+  });
+}
+
+/** Таблица яркости 10 → 8 бит для PQ: → SDR 100 кд/м² с мягким коленом, гамма 2.4 */
+function xcLuma(hdr) {
+  if (hdr !== 'PQ') return null;
+  var t = new Uint8Array(1024);
+  for (var v = 0; v < 1024; v++) {
+    var e = Math.min(1, Math.max(0, (v - 64) / 876));
+    var p = Math.pow(e, 1 / 78.84375);
+    var nits = 10000 * Math.pow(Math.max(0, p - 0.8359375) / (18.8515625 - 18.6875 * p), 1 / 0.1593017578125);
+    var x = nits / 100;
+    var y = x <= 0.7 ? x : 0.7 + 0.3 * (1 - Math.exp(-(x - 0.7) / 0.3));
+    t[v] = Math.round(16 + 219 * Math.pow(y, 1 / 2.4));
+  }
+  return t;
+}
+
+async function xcInit(m) {
+  xw = { cancelGen: 0, chunks: [], hdr: m.hdr, tb: m.tb };
+  xw.ready = (async function () {
+    outCodec = 'aac';
+    await loadWasm({ base: m.base, mvp: m.mvp, debug: m.debug });
+    var par = await libav.avcodec_parameters_alloc();
+    await libav.AVCodecParameters_codec_type_s(par, libav.AVMEDIA_TYPE_VIDEO);
+    await libav.AVCodecParameters_codec_id_s(par, XC_CODEC_HEVC);
+    await libav.AVCodecParameters_width_s(par, m.w);
+    await libav.AVCodecParameters_height_s(par, m.h);
+    if (m.extradata && m.extradata.length) {
+      var ptr = await libav.malloc(m.extradata.length + 64);
+      await libav.copyin_u8(ptr, m.extradata);
+      libav.HEAPU8.fill(0, ptr + m.extradata.length, ptr + m.extradata.length + 64);
+      await libav.AVCodecParameters_extradata_s(par, ptr);
+      await libav.AVCodecParameters_extradata_size_s(par, m.extradata.length);
+    }
+    var r = await libav.ff_init_decoder('hevc', { codecpar: par });
+    xw.c = r[1]; xw.pkt = r[2]; xw.frame = r[3];
+    var lut = xcLuma(m.hdr);
+    if (lut) { xw.lut = await libav.malloc(1024); libav.HEAPU8.set(lut, xw.lut); xw.lutJs = lut; }
+    xw.enc = new VideoEncoder({
+      output: function (chunk) {
+        var b = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(b);
+        xw.chunks.push({ data: b, ts: chunk.timestamp, key: chunk.type === 'key' });
+      },
+      error: function (e) { xw.encError = e && e.message || String(e); }
+    });
+    xw.enc.configure(m.cfg);
+  })();
+  return xw.ready;
+}
+
+/** Кадр libav → VideoFrame I420 (8 бит — прямо из кучи, 10 бит — через plane_10_to_8) */
+function xcVideoFrame(f, tsUs) {
+  var fmt = libav.AVFrame_format_sync(f), w = libav.AVFrame_width_sync(f), h = libav.AVFrame_height_sync(f);
+  var cw = (w + 1) >> 1, ch = (h + 1) >> 1;
+  var src = [0, 1, 2].map(function (i) { return { ptr: libav.AVFrame_data_a_sync(f, i), stride: libav.AVFrame_linesize_a_sync(f, i) }; });
+  var cs = { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false };
+  if (fmt === XC_PIX_420P || fmt === 12 /* yuvj420p */) {
+    return new VideoFrame(libav.HEAPU8, { format: 'I420', codedWidth: w, codedHeight: h, timestamp: tsUs, colorSpace: cs,
+      layout: src.map(function (s) { return { offset: s.ptr, stride: s.stride }; }) });
+  }
+  if (fmt !== XC_PIX_420P10) throw new Error('формат кадра ' + fmt + ' не поддерживается');
+  var size = w * h + 2 * cw * ch;
+  if (!xw.scratch || xw.scratchSize < size) {
+    if (xw.scratch) libav.free_sync(xw.scratch);
+    xw.scratch = libav.malloc_sync(size); xw.scratchSize = size;
+  }
+  var dst = [{ ptr: xw.scratch, stride: w, w: w, h: h, lut: xw.lut || 0 },
+    { ptr: xw.scratch + w * h, stride: cw, w: cw, h: ch, lut: 0 },
+    { ptr: xw.scratch + w * h + cw * ch, stride: cw, w: cw, h: ch, lut: 0 }];
+  for (var i = 0; i < 3; i++) {
+    if (audioDsp && audioDsp.plane_10_to_8) audioDsp.plane_10_to_8(src[i].ptr, src[i].stride >> 1, dst[i].ptr, dst[i].stride, dst[i].w, dst[i].h, dst[i].lut);
+    else xcPlaneJs(src[i], dst[i], i === 0 ? xw.lutJs : null);
+  }
+  return new VideoFrame(libav.HEAPU8, { format: 'I420', codedWidth: w, codedHeight: h, timestamp: tsUs, colorSpace: cs,
+    layout: dst.map(function (d) { return { offset: d.ptr, stride: d.stride }; }) });
+}
+
+/** Запасной путь без media-dsp.wasm */
+function xcPlaneJs(s, d, lut) {
+  var heap = libav.HEAPU8, h16 = new Uint16Array(heap.buffer);
+  for (var y = 0; y < d.h; y++) {
+    var si = (s.ptr + y * s.stride) >> 1, di = d.ptr + y * d.stride;
+    for (var x = 0; x < d.w; x++) {
+      var v = h16[si + x] & 1023;
+      heap[di + x] = lut ? lut[v] : Math.min(255, (v + 2) >> 2);
+    }
+  }
+}
+
+/** Очередь кодера не больше 3 кадров — иначе копии кадров копятся в памяти */
+function xcWaitEncoder() {
+  if (xw.enc.encodeQueueSize <= 3) return Promise.resolve();
+  return new Promise(function (r) { setTimeout(r, 4); }).then(xcWaitEncoder);
+}
+
+function xcUnpack(m) {
+  var meta = new Float64Array(m.meta), data = new Uint8Array(m.buf), n = meta.length / 4, o = 0, packets = [];
+  for (var i = 0; i < n; i++) {
+    var len = meta[i * 4], p = { data: data.subarray(o, o + len), flags: meta[i * 4 + 3] ? 1 : 0, pts: 0, ptshi: 0, dts: 0, dtshi: 0 };
+    setTs(p, 'pts', meta[i * 4 + 1]); setTs(p, 'dts', meta[i * 4 + 2]);
+    packets.push(p); o += len;
+  }
+  return packets;
+}
+
+function xcStale(job) { return !job || xw.cancelGen > job.gen; }
+
+async function xcStart(m) {
+  // хвост прежнего (отменённого) задания из кодера — выбросить
+  if (xw.job && !xw.job.done && xw.job.frames) { try { await xw.enc.flush(); } catch (e) { } }
+  xw.chunks = [];
+  await libav.avcodec_flush_buffers(xw.c);
+  xw.job = { seq: m.seq, gen: m.gen, fromPts: m.fromPts, toPts: Infinity, first: true, frames: 0, sent: 0, decMs: 0, encMs: 0, done: false };
+}
+
+/** Пакеты → кадры → VideoEncoder; по несколько пакетов (все кадры разом — сотни МБ кучи) */
+async function xcDecode(packets, fin) {
+  var job = xw.job, us = xw.tb[0] * 1e6 / xw.tb[1], BATCH = 6;
+  for (var b = 0; b < packets.length || (fin && b === 0); b += BATCH) {
+    if (xcStale(job)) return;
+    var part = packets.slice(b, b + BATCH), last = fin && b + BATCH >= packets.length;
+    var td = performance.now();
+    var got = await libav.ff_decode_multi(xw.c, xw.pkt, xw.frame, part, { fin: last, copyoutFrame: 'ptr', ignoreErrors: true });
+    job.decMs += performance.now() - td;
+    for (var k = 0; k < got.length; k++) {
+      var f = got[k];
+      try {
+        if (xcStale(job)) continue;
+        var pts = libav.AVFrame_pts_sync(f) + libav.AVFrame_ptshi_sync(f) * 4294967296;
+        if (!(pts >= job.fromPts && pts < job.toPts)) continue;
+        var tc = performance.now();
+        var vf = xcVideoFrame(f, Math.round(pts * us));
+        job.decMs += performance.now() - tc;
+        await xcWaitEncoder();
+        xw.enc.encode(vf, { keyFrame: job.first });
+        vf.close();
+        job.first = false; job.frames++;
+      } finally { libav.av_frame_free_js_sync(f); }
+    }
+  }
+}
+
+async function xcPackets(m) {
+  var job = xw.job;
+  if (!job || job.seq !== m.seq || xcStale(job)) return;
+  await xcDecode(xcUnpack(m), false);
+  xcPost(false);
+}
+
+async function xcEnd(m) {
+  var job = xw.job;
+  if (!job || job.seq !== m.seq || xcStale(job)) return;
+  job.toPts = m.toPts === null ? Infinity : m.toPts;
+  await xcDecode(xcUnpack(m), true);   // ведущие кадры следующей группы + слив декодера
+  var te = performance.now();
+  if (job.frames) await xw.enc.flush();
+  job.encMs += performance.now() - te;
+  if (xw.encError) throw new Error('VideoEncoder: ' + xw.encError);
+  job.done = true;
+  xcPost(true);
+}
+
+/** Готовое кодером — главному воркеру (Annex B → длина NAL; SPS/PPS остаются в ключевых кадрах, avc3) */
+function xcPost(done) {
+  var job = xw.job, list = xw.chunks;
+  xw.chunks = [];
+  var conv = list.map(function (c) { return annexbToAvcc(c.data); }), total = 0, c;
+  for (c = 0; c < conv.length; c++) total += conv[c].data.length;
+  var out = new Uint8Array(total), off = 0, config = null, items = [];
+  for (c = 0; c < conv.length; c++) {
+    out.set(conv[c].data, off);
+    items.push({ off: off, len: conv[c].data.length, ts: list[c].ts, key: list[c].key });
+    off += conv[c].data.length;
+    if (!config && conv[c].config) config = conv[c].config;
+  }
+  if (!items.length && !done) return;
+  var msg = { type: 'xc-part', seq: job.seq, gen: job.gen, buf: out.buffer, items: items, done: done,
+    frames: items.length, decMs: Math.round(job.decMs), encMs: Math.round(job.encMs) };
+  job.decMs = 0; job.encMs = 0;
+  var transfer = [out.buffer];
+  if (config) { msg.config = config.buffer; transfer.push(config.buffer); }
+  postMessage(msg, transfer);
+}
+
+/** Annex B → NAL с длиной (4 байта); config — SPS+PPS в Annex B (для moov) */
+function annexbToAvcc(b) {
+  var nals = [], i = 0, n = b.length, start = -1;
+  while (i + 2 < n) {
+    if (b[i] === 0 && b[i + 1] === 0 && (b[i + 2] === 1 || (b[i + 2] === 0 && i + 3 < n && b[i + 3] === 1))) {
+      var sc = b[i + 2] === 1 ? 3 : 4;
+      if (start >= 0) nals.push([start, i]);
+      i += sc; start = i;
+    } else i++;
+  }
+  if (start >= 0) nals.push([start, n]);
+  var total = 0, k;
+  for (k = 0; k < nals.length; k++) total += 4 + nals[k][1] - nals[k][0];
+  var out = new Uint8Array(total), o = 0, sps = null, pps = null;
+  for (k = 0; k < nals.length; k++) {
+    var s = nals[k][0], e = nals[k][1], len = e - s, type = b[s] & 31;
+    out[o] = len >>> 24; out[o + 1] = (len >>> 16) & 255; out[o + 2] = (len >>> 8) & 255; out[o + 3] = len & 255;
+    out.set(b.subarray(s, e), o + 4); o += 4 + len;
+    if (type === 7 && !sps) sps = b.subarray(s, e);
+    if (type === 8 && !pps) pps = b.subarray(s, e);
+  }
+  var config = null;
+  if (sps && pps) {
+    config = new Uint8Array(8 + sps.length + pps.length);
+    config.set([0, 0, 0, 1]); config.set(sps, 4); config.set([0, 0, 0, 1], 4 + sps.length); config.set(pps, 8 + sps.length);
+  }
+  return { data: out, config: config };
 }

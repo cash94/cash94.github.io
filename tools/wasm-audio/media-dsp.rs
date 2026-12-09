@@ -33,8 +33,26 @@ pub unsafe extern "C" fn mix_stereo(
     format: u32,
     planar: u32,
 ) {
+    unsafe { mix(input, matrix, output, count, channels, 2, format, planar) }
+}
+
+/// # Safety
+/// Как `mix_stereo`, но выходов `outputs` (AC3 до 5.1): матрица — `outputs`
+/// строк по `channels` весов, выход — `count` групп по `outputs` чередующихся
+/// сэмплов.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mix(
+    input: *const u32,
+    matrix: *const f64,
+    output: *mut f32,
+    count: usize,
+    channels: usize,
+    outputs: usize,
+    format: u32,
+    planar: u32,
+) {
     for i in 0..count {
-        for side in 0..2 {
+        for side in 0..outputs {
             let mut value = 0.0_f32;
             for channel in 0..channels {
                 unsafe {
@@ -48,7 +66,22 @@ pub unsafe extern "C" fn mix_stereo(
                     value = (f64::from(value) + f64::from(source) * gain) as f32;
                 }
             }
-            unsafe { ptr::write(output.add(i * 2 + side), value) };
+            unsafe { ptr::write(output.add(i * outputs + side), value) };
+        }
+    }
+}
+
+/// # Safety
+/// Вход — `count` групп по `channels` чередующихся f32, `planes` — таблица
+/// адресов плоскостей кадра кодера (FLTP: AAC, AC3), каждая на `count` f32.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn deinterleave(input: *const f32, planes: *const u32, count: usize, channels: usize) {
+    for channel in 0..channels {
+        unsafe {
+            let plane = ptr::read(planes.add(channel)) as usize as *mut f32;
+            for i in 0..count {
+                ptr::write(plane.add(i), ptr::read(input.add(i * channels + channel)));
+            }
         }
     }
 }
@@ -102,5 +135,90 @@ pub unsafe extern "C" fn pcm_s16(input: *const f32, output: *mut i16, count: usi
         // Половины округляем вверх, как Math.round в исходном тракте.
         let rounded = integer + i32::from(fraction >= 0.5) - i32::from(fraction < -0.5);
         unsafe { ptr::write(output.add(index), rounded as i16) };
+    }
+}
+
+unsafe fn nal_size(data: *const u8, at: usize, nal_length: usize) -> usize {
+    let mut size = 0usize;
+    for i in 0..nal_length {
+        size = (size << 8) | usize::from(unsafe { ptr::read(data.add(at + i)) });
+    }
+    size
+}
+
+/// # Safety
+/// `data` — пакет HEVC длиной `size` (NAL с префиксом длины `nal_length`
+/// байт, из hvcC). Вырезает NAL 62/63 (RPU Dolby Vision) на месте и
+/// возвращает новую длину. Битый пакет (NAL выходит за конец) не трогает.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn strip_dovi_nals(data: *mut u8, size: usize, nal_length: usize) -> usize {
+    if nal_length == 0 || nal_length > 4 {
+        return size;
+    }
+    let mut at = 0usize;
+    let mut drop = false;
+    while at + nal_length <= size {
+        let length = unsafe { nal_size(data, at, nal_length) };
+        if at + nal_length + length > size {
+            return size;
+        }
+        if length > 0 {
+            let kind = (unsafe { ptr::read(data.add(at + nal_length)) } >> 1) & 0x3f;
+            drop |= kind == 62 || kind == 63;
+        }
+        at += nal_length + length;
+    }
+    if !drop {
+        return size;
+    }
+    let (mut read, mut write) = (0usize, 0usize);
+    while read + nal_length <= size {
+        let total = nal_length + unsafe { nal_size(data, read, nal_length) };
+        let kind = if total > nal_length { (unsafe { ptr::read(data.add(read + nal_length)) } >> 1) & 0x3f } else { 0 };
+        if kind != 62 && kind != 63 {
+            // write < read: побайтно вперёд безопасно и без memmove (ему
+            // нужен стек, а своего стека у модуля в чужой памяти нет)
+            if write != read {
+                for k in 0..total {
+                    unsafe { ptr::write(data.add(write + k), ptr::read(data.add(read + k))) };
+                }
+            }
+            write += total;
+        }
+        read += total;
+    }
+    write
+}
+
+/// # Safety
+/// Плоскость 10 бит (`u16`, шаг строки `src_stride` в сэмплах) → 8 бит
+/// (шаг `dst_stride` байт) через таблицу `lut` на 1024 значения: яркость —
+/// кривая PQ/HLG → SDR, цветность — приглушение вокруг 512. Без `lut` — сдвиг.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn plane_10_to_8(
+    src: *const u16,
+    src_stride: usize,
+    dst: *mut u8,
+    dst_stride: usize,
+    width: usize,
+    height: usize,
+    lut: *const u8,
+) {
+    for y in 0..height {
+        unsafe {
+            let row = src.add(y * src_stride);
+            let out = dst.add(y * dst_stride);
+            if lut.is_null() {
+                for x in 0..width {
+                    let v = ptr::read(row.add(x)) & 1023;
+                    ptr::write(out.add(x), ((v + 2) >> 2).min(255) as u8);
+                }
+            } else {
+                for x in 0..width {
+                    let v = (ptr::read(row.add(x)) & 1023) as usize;
+                    ptr::write(out.add(x), ptr::read(lut.add(v)));
+                }
+            }
+        }
     }
 }

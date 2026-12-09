@@ -48,6 +48,9 @@ var WasmPlayback = function () {
   function managed() {
     return mediaSourceCtor() !== window.MediaSource;
   }
+  function lowMem() {
+    return AppState.platform === 'vidaa';
+  }
   function isLocal() {
     return location.search.indexOf('local=1') !== -1;
   }
@@ -230,12 +233,14 @@ var WasmPlayback = function () {
     if (r.worker) parts.push('воркер ' + r.worker);
     if (r.audio) parts.push('звук ' + r.audio.replace(/ — воркер старый, [^)]+(?=\))/, ''));
     if (r.build) parts.push('сборка ' + r.build);
+    if (r.xcode) parts.push(r.xcode);
     parts.push('дошёл до: ' + (r.stage || 'запуск воркера'));
     if (r.error) parts.push('ошибка: ' + r.error);
     if (r.videoError) parts.push('ошибка <video>: ' + r.videoError);
     if (r.net) parts.push('сеть: ' + r.net);
     if (r.end) parts.push(r.end);
     if (r.perf) parts.push(r.perf);
+    if (r.mem) parts.push(r.mem);
     return parts.join(' · ');
   }
   function snapshot(st) {
@@ -377,14 +382,25 @@ var WasmPlayback = function () {
       split: st.split,
       parallel: parallelWanted(),
       pace: location.search.indexOf('wasm=nopace') === -1,
+      dspOff: location.search.indexOf('wasm=nodsp') !== -1,
+      xcodeHevc: xcodeHevc(),
       debug: typeof TS_DEBUG !== 'undefined' && TS_DEBUG,
       auth: torrServerAuth(),
       dv: !!AppState.dvPreferred,
       size: st.opts.size > 0 ? st.opts.size : 0,
-      maxAhead: managed() ? 40e6 : 0,
+      maxAhead: managed() || lowMem() ? 40e6 : 0,
+      lowMem: lowMem(),
       libavMux: location.search.indexOf('wasm=libavmux') !== -1,
       stock: st.stock
     });
+  }
+  function xcodeHevc() {
+    if (!pcMode() || typeof window.VideoEncoder !== 'function') return null;
+    return {
+      main: typeOk('video/mp4; codecs="hvc1.1.6.L120.B0"'),
+      main10: typeOk('video/mp4; codecs="hvc1.2.4.L120.B0"'),
+      force: location.search.indexOf('wasm=hevc') !== -1
+    };
   }
   function pcMode() {
     return !(AppState.platform === 'vidaa' || AppState.platform === 'tizen' || AppState.tizenApp);
@@ -548,7 +564,15 @@ var WasmPlayback = function () {
       if (last && !last.build) note({
         build: m.fast ? 'быстрая' : 'совместимая'
       }, false);
+      noteMem(m);
+      s.xcPerf = m.xc;
       onPerf(m.w, m.fast);
+    } else if (m.type === 'xcode') {
+      var xl = m.ok ? 'HEVC → H.264 (WebCodecs, ' + m.workers + ' потока' + (m.hdr && m.hdr !== 'SDR' ? ', ' + m.hdr + ' → SDR' : '') + ')' : 'HEVC → H.264 нельзя: ' + m.why;
+      tsLog('🧩 WASM: ' + xl);
+      note({
+        xcode: xl
+      });
     } else if (m.type === 'error') {
       if (m.code === 'encoder' && s.info && audioFallback(s.info, m.msg, 'нет кодера в сборке libav.js (старая в кэше?)')) return;
       fail(m.code || '', m.msg, !/^(?:net|cors|ts)$/.test(m.code || ''));
@@ -892,7 +916,7 @@ var WasmPlayback = function () {
     }
     var t = s.video.currentTime;
     var bps = s.info.duration ? s.info.size / s.info.duration : 1e6;
-    var keep = Math.max(3, Math.min(20, (managed() ? BEHIND_BYTES / 2 : BEHIND_BYTES) / bps));
+    var keep = Math.max(3, Math.min(20, (managed() || lowMem() ? BEHIND_BYTES / 2 : BEHIND_BYTES) / bps));
     var idle = true;
     for (var i = 0; i < s.bufs.length; i++) {
       var bf = s.bufs[i],
@@ -925,6 +949,10 @@ var WasmPlayback = function () {
       try {
         bf.t0 = performance.now();
         sb.appendBuffer(chunk);
+        if (lowMem()) s.worker.postMessage({
+          type: 'recycle',
+          buf: chunk.buffer
+        }, [chunk.buffer]);
         if (bf.quota) {
           bf.quota = null;
           setBackpressure(s.bufs.some(function (buf) {
@@ -1167,6 +1195,14 @@ var WasmPlayback = function () {
       }[s.aCodecCur || s.info && s.info.aCodec] || 'AAC') + ' ' + pct(w.encMs / cpu) + ', MP4 ' + pct(w.muxMs / cpu) + ')');
     }
     if (active > 200 && w.mediaSec > 0) parts.push('итого ×' + (w.mediaSec / (active / 1000)).toFixed(1));
+    var xc = s.xcPerf;
+    if (xc) {
+      var xcPrev = s.xcPrev || {
+        frames: 0
+      };
+      s.xcPrev = xc;
+      if (w.wallMs > 0) parts.push('HEVC → H.264 ' + Math.round((xc.frames - xcPrev.frames) / (w.wallMs / 1000)) + ' кадров/с (' + xc.workers + ' потока)');
+    }
     if (mseN) parts.push('MSE ' + Math.round(mseMs / mseN) + ' мс/фрагмент');
     parts.push('впереди ' + Math.round(aheadSeconds()) + ' с');
     if (w.sleepMs > 0) parts.push('воркер спал ' + pct(w.sleepMs / w.wallMs));
@@ -1175,13 +1211,24 @@ var WasmPlayback = function () {
     if (!fast) parts.push('совместимая сборка');
     s.perfLine = parts.join(' · ');
     var v;
-    if (w.sleepMs / w.wallMs > 0.5) v = 'запас набран — воркер ждёт, пока плеер его проиграет';else if ((w.sleepMs + (w.paceMs || 0)) / w.wallMs > 0.4) v = 'запас набран — воркер собирает ровно, с паузами';else if (active > 0 && w.waitMs / active > 0.4) v = 'узкое место — сеть / TorrServer: данные приходят медленнее, чем разбираются';else if (cpu > 50 && w.mediaSec > 0 && w.mediaSec / (cpu / 1000) < 1.5) v = 'узкое место — процессор: WASM едва успевает за видео';else if (mseN && mseMs / mseN > 300) v = 'узкое место — плеер: MSE долго принимает фрагменты';else v = 'поток собирается быстрее, чем играет';
+    if (xc && aheadSeconds() < 3) v = 'узкое место — перекодирование HEVC → H.264: процессор не успевает за видео';else if (w.sleepMs / w.wallMs > 0.5) v = 'запас набран — воркер ждёт, пока плеер его проиграет';else if ((w.sleepMs + (w.paceMs || 0)) / w.wallMs > 0.4) v = 'запас набран — воркер собирает ровно, с паузами';else if (active > 0 && w.waitMs / active > 0.4) v = 'узкое место — сеть / TorrServer: данные приходят медленнее, чем разбираются';else if (cpu > 50 && w.mediaSec > 0 && w.mediaSec / (cpu / 1000) < 1.5) v = 'узкое место — процессор: WASM едва успевает за видео';else if (mseN && mseMs / mseN > 300) v = 'узкое место — плеер: MSE долго принимает фрагменты';else v = 'поток собирается быстрее, чем играет';
     s.perfVerdict = v;
     var now = Date.now();
     if (now - s.perfLogAt >= PERF_LOG_MS) {
       s.perfLogAt = now;
       tsLog('🧩 WASM: ' + s.perfLine + ' → ' + v);
     }
+  }
+  function noteMem(m) {
+    if (!m.heapMB) return;
+    var now = Date.now();
+    if (!s.memSince) s.memSince = now;
+    var text = 'куча WASM ' + m.heapMB + ' МБ' + (m.heapGrows ? ' (росла ' + m.heapGrows + ' раз)' : '') + ', ' + Math.round((now - s.memSince) / 60000) + ' мин' + (lowMem() ? ', экономия памяти' : '');
+    var save = !s.memSavedAt || now - s.memSavedAt >= 60000;
+    if (save) s.memSavedAt = now;
+    note({
+      mem: text
+    }, save);
   }
   function createSubTracks(list) {
     for (var i = 0; i < list.length; i++) {

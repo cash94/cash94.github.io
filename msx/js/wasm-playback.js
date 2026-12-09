@@ -91,6 +91,14 @@ var WasmPlayback = (function () {
 
   function managed() { return mediaSourceCtor() !== window.MediaSource; }
 
+  /**
+   * Мало памяти: VIDAA ниже 9.5 (32-битный браузер ТВ). На фильмах 50+ ГБ через
+   * 30–40 мин падал «нехватка памяти» — запас в MSE как на iPhone, куски
+   * Range и фрагменты MP4 из пулов воркера (фрагмент после appendBuffer
+   * возвращаем — сообщение 'recycle')
+   */
+  function lowMem() { return AppState.platform === 'vidaa'; }
+
   function isLocal() { return location.search.indexOf('local=1') !== -1; }
 
   /**
@@ -288,12 +296,14 @@ var WasmPlayback = (function () {
     if (r.worker) parts.push('воркер ' + r.worker);
     if (r.audio) parts.push('звук ' + r.audio.replace(/ — воркер старый, [^)]+(?=\))/, ''));
     if (r.build) parts.push('сборка ' + r.build);
+    if (r.xcode) parts.push(r.xcode);
     parts.push('дошёл до: ' + (r.stage || 'запуск воркера'));
     if (r.error) parts.push('ошибка: ' + r.error);
     if (r.videoError) parts.push('ошибка <video>: ' + r.videoError);
     if (r.net) parts.push('сеть: ' + r.net);
     if (r.end) parts.push(r.end);
     if (r.perf) parts.push(r.perf);
+    if (r.mem) parts.push(r.mem);
     return parts.join(' · ');
   }
 
@@ -398,13 +408,19 @@ var WasmPlayback = (function () {
       parallel: parallelWanted(),
       // ровный темп сборки при запасе 10+ с (?wasm=nopace — отладка: заходами, как раньше)
       pace: location.search.indexOf('wasm=nopace') === -1,
+      // ?wasm=nodsp — отладка: звук и вырезка Dolby Vision на JS, без Rust (media-dsp.wasm)
+      dspOff: location.search.indexOf('wasm=nodsp') !== -1,
+      // ПК: HEVC, который MSE не берёт, — в H.264 (воркер + WebCodecs)
+      xcodeHevc: xcodeHevc(),
       // журнал ffmpeg внутри воркера — только при отладке (config.js: TS_DEBUG)
       debug: typeof TS_DEBUG !== 'undefined' && TS_DEBUG,
       auth: torrServerAuth(), dv: !!AppState.dvPreferred,
       // размер файла из списка раздачи: старый Chrome не читает Content-Range
       size: st.opts.size > 0 ? st.opts.size : 0,
       // iPhone: памяти под MediaSource меньше — запас впереди скромнее
-      maxAhead: managed() ? 40e6 : 0,
+      // и на VIDAA ниже 9.5 (lowMem): падала «нехватка памяти» на тяжёлых фильмах
+      maxAhead: managed() || lowMem() ? 40e6 : 0,
+      lowMem: lowMem(),
       // ?wasm=libavmux — отладка: фрагменты fMP4 собирает libav, как до 1.0.68
       libavMux: location.search.indexOf('wasm=libavmux') !== -1,
       stock: st.stock });
@@ -424,6 +440,17 @@ var WasmPlayback = (function () {
    * кодера, по умолчанию 5) — только этот кодек, без проверки MSE
    */
   /** Браузер на ПК / Safari — не Tizen и не VIDAA (у них свои правила звука) */
+  /**
+   * HEVC → H.264 на ПК: воркер перекодирует HEVC до 1080p, если MSE браузера
+   * его не берёт (Chrome без аппаратного HEVC, Firefox). Здесь — что из HEVC
+   * браузер играет сам; ?wasm=hevc — отладка: перекодировать и тогда
+   */
+  function xcodeHevc() {
+    if (!pcMode() || typeof window.VideoEncoder !== 'function') return null;
+    return { main: typeOk('video/mp4; codecs="hvc1.1.6.L120.B0"'), main10: typeOk('video/mp4; codecs="hvc1.2.4.L120.B0"'),
+      force: location.search.indexOf('wasm=hevc') !== -1 };
+  }
+
   function pcMode() {
     return !(AppState.platform === 'vidaa' || AppState.platform === 'tizen' || AppState.tizenApp);
   }
@@ -559,7 +586,12 @@ var WasmPlayback = (function () {
       tsLog('🧩 WASM: звук ' + al);
       note({ audio: al });
     }
-    else if (m.type === 'perf') { if (last && !last.build) note({ build: m.fast ? 'быстрая' : 'совместимая' }, false); onPerf(m.w, m.fast); }
+    else if (m.type === 'perf') { if (last && !last.build) note({ build: m.fast ? 'быстрая' : 'совместимая' }, false); noteMem(m); s.xcPerf = m.xc; onPerf(m.w, m.fast); }
+    else if (m.type === 'xcode') {
+      var xl = m.ok ? 'HEVC → H.264 (WebCodecs, ' + m.workers + ' потока' + (m.hdr && m.hdr !== 'SDR' ? ', ' + m.hdr + ' → SDR' : '') + ')' : 'HEVC → H.264 нельзя: ' + m.why;
+      tsLog('🧩 WASM: ' + xl);
+      note({ xcode: xl });
+    }
     else if (m.type === 'error') {
       if (m.code === 'encoder' && s.info && audioFallback(s.info, m.msg, 'нет кодера в сборке libav.js (старая в кэше?)')) return;
       fail(m.code || '', m.msg, !/^(?:net|cors|ts)$/.test(m.code || ''));
@@ -850,7 +882,7 @@ var WasmPlayback = (function () {
     }
     var t = s.video.currentTime;
     var bps = s.info.duration ? s.info.size / s.info.duration : 1e6;
-    var keep = Math.max(3, Math.min(20, (managed() ? BEHIND_BYTES / 2 : BEHIND_BYTES) / bps));
+    var keep = Math.max(3, Math.min(20, (managed() || lowMem() ? BEHIND_BYTES / 2 : BEHIND_BYTES) / bps));
     var idle = true;
     for (var i = 0; i < s.bufs.length; i++) {
       var bf = s.bufs[i], sb = bf.sb;
@@ -868,6 +900,8 @@ var WasmPlayback = (function () {
       var chunk = bf.q.shift();
       try {
         bf.t0 = performance.now(); sb.appendBuffer(chunk);
+        // appendBuffer уже скопировал данные — буфер обратно в пул воркера
+        if (lowMem()) s.worker.postMessage({ type: 'recycle', buf: chunk.buffer }, [chunk.buffer]);
         if (bf.quota) {
           bf.quota = null;
           setBackpressure(s.bufs.some(function (buf) { return !!buf.quota; }));
@@ -1087,6 +1121,12 @@ var WasmPlayback = (function () {
         ', кодер ' + ({ 'ac-3': 'AC3', flac: 'FLAC', opus: 'Opus' }[s.aCodecCur || (s.info && s.info.aCodec)] || 'AAC') + ' ' + pct(w.encMs / cpu) + ', MP4 ' + pct(w.muxMs / cpu) + ')');
     }
     if (active > 200 && w.mediaSec > 0) parts.push('итого ×' + (w.mediaSec / (active / 1000)).toFixed(1));
+    var xc = s.xcPerf;
+    if (xc) {
+      var xcPrev = s.xcPrev || { frames: 0 };
+      s.xcPrev = xc;
+      if (w.wallMs > 0) parts.push('HEVC → H.264 ' + Math.round((xc.frames - xcPrev.frames) / (w.wallMs / 1000)) + ' кадров/с (' + xc.workers + ' потока)');
+    }
     if (mseN) parts.push('MSE ' + Math.round(mseMs / mseN) + ' мс/фрагмент');
     parts.push('впереди ' + Math.round(aheadSeconds()) + ' с');
     if (w.sleepMs > 0) parts.push('воркер спал ' + pct(w.sleepMs / w.wallMs));
@@ -1097,7 +1137,9 @@ var WasmPlayback = (function () {
 
     // Вывод: кто тормозит
     var v;
-    if (w.sleepMs / w.wallMs > 0.5) v = 'запас набран — воркер ждёт, пока плеер его проиграет';
+    // HEVC → H.264: главный воркер спит, пока декодеры заняты, — это не «запас набран»
+    if (xc && aheadSeconds() < 3) v = 'узкое место — перекодирование HEVC → H.264: процессор не успевает за видео';
+    else if (w.sleepMs / w.wallMs > 0.5) v = 'запас набран — воркер ждёт, пока плеер его проиграет';
     else if ((w.sleepMs + (w.paceMs || 0)) / w.wallMs > 0.4) v = 'запас набран — воркер собирает ровно, с паузами';
     else if (active > 0 && w.waitMs / active > 0.4) v = 'узкое место — сеть / TorrServer: данные приходят медленнее, чем разбираются';
     else if (cpu > 50 && w.mediaSec > 0 && w.mediaSec / (cpu / 1000) < 1.5) v = 'узкое место — процессор: WASM едва успевает за видео';
@@ -1110,6 +1152,22 @@ var WasmPlayback = (function () {
       s.perfLogAt = now;
       tsLog('🧩 WASM: ' + s.perfLine + ' → ' + v);
     }
+  }
+
+  /**
+   * Память воркера в «WASM, последний запуск»: после вылета на ТВ «нехватка
+   * памяти» по ней видно, росла ли куча libav и сколько минут шёл фильм.
+   * В localStorage — раз в минуту (вылет страницу не спрашивает)
+   */
+  function noteMem(m) {
+    if (!m.heapMB) return;
+    var now = Date.now();
+    if (!s.memSince) s.memSince = now;
+    var text = 'куча WASM ' + m.heapMB + ' МБ' + (m.heapGrows ? ' (росла ' + m.heapGrows + ' раз)' : '') +
+      ', ' + Math.round((now - s.memSince) / 60000) + ' мин' + (lowMem() ? ', экономия памяти' : '');
+    var save = !s.memSavedAt || now - s.memSavedAt >= 60000;
+    if (save) s.memSavedAt = now;
+    note({ mem: text }, save);
   }
 
   // ---------- субтитры ----------
