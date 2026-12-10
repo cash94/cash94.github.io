@@ -6953,7 +6953,7 @@ function playFromCard(item, resume, from, rewatch) {
         focusDetailMain();
     };
     window.resumeWatching(item, resume, { card: from, rewatch: !!rewatch }).then(function (res) {
-        if (res === 'started' || res === 'offline') return;
+        if (res === 'started' || res === 'offline' || res === 'cancelled') return;
         // Кнопка «Торренты» рядом: ей раздачу и находят заново
         fail(res === 'last' ? 'Это последняя серия раздачи' : 'Раздачи больше нет в TorrServer — выберите её заново');
     }, function () {

@@ -3858,7 +3858,8 @@
     function resumeHeroItem(item, r) {
         suspendHero();
         window.resumeWatching(item, r).then(function (res) {
-            if (res === 'started' || res === 'offline') return;
+            // 'cancelled' — «Назад», пока раздача поднималась: остаёмся на главной
+            if (res === 'started' || res === 'offline' || res === 'cancelled') return;
             // Раздачу удалили из TorrServer (или в ней нет этого файла) —
             // открываем карточку: там «Смотреть» найдёт раздачу заново.
             // 'last' — досмотрена последняя серия: тоже в карточку, но без

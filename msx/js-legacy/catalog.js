@@ -5480,7 +5480,7 @@ function playFromCard(item, resume, from, rewatch) {
     card: from,
     rewatch: !!rewatch
   }).then(function (res) {
-    if (res === 'started' || res === 'offline') return;
+    if (res === 'started' || res === 'offline' || res === 'cancelled') return;
     fail(res === 'last' ? 'Это последняя серия раздачи' : 'Раздачи больше нет в TorrServer — выберите её заново');
   }, function () {
     fail('Не удалось начать воспроизведение');

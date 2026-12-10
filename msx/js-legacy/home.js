@@ -2992,7 +2992,7 @@
   function resumeHeroItem(item, r) {
     suspendHero();
     window.resumeWatching(item, r).then(function (res) {
-      if (res === 'started' || res === 'offline') return;
+      if (res === 'started' || res === 'offline' || res === 'cancelled') return;
       if (res !== 'last' && typeof window.showToast === 'function') window.showToast('Раздачи больше нет в TorrServer — выберите её заново');
       openHomeItem(item, homeState.rowKeys[homeState.activeRow], homeState.lastColIndex);
     }, function () {

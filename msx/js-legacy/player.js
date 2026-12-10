@@ -1574,7 +1574,7 @@ function _seekStream() {
                 throw error;
               }
             });
-            return function retrySeek(_x105, _x106) {
+            return function retrySeek(_x108, _x109) {
               return _ref2.apply(this, arguments);
             };
           }();
@@ -3456,12 +3456,12 @@ function pauseMs(ms) {
     setTimeout(resolve, ms);
   });
 }
-function waitSeasonFiles(_x39, _x40) {
+function waitSeasonFiles(_x39, _x40, _x41) {
   return _waitSeasonFiles.apply(this, arguments);
 }
 function _waitSeasonFiles() {
-  _waitSeasonFiles = _asyncToGenerator(function* (torrent, isCancelled) {
-    var deadline = Date.now() + SEASON_FILES_WAIT_MS;
+  _waitSeasonFiles = _asyncToGenerator(function* (torrent, isCancelled, waitMs) {
+    var deadline = Date.now() + (waitMs || SEASON_FILES_WAIT_MS);
     while (!isCancelled() && Date.now() < deadline) {
       var left = deadline - Date.now();
       var list = yield Promise.race([getTorrentFilesWithCache(torrent, true), pauseMs(left).then(function () {
@@ -3495,7 +3495,7 @@ function bestPickTitle(item) {
   }
   return t || '';
 }
-function playBestPick(_x41, _x42, _x43, _x44) {
+function playBestPick(_x42, _x43, _x44, _x45) {
   return _playBestPick.apply(this, arguments);
 }
 function _playBestPick() {
@@ -3578,7 +3578,7 @@ function _playBestPick() {
   return _playBestPick.apply(this, arguments);
 }
 window.playBestPick = playBestPick;
-function playOpenedTorrent(_x45, _x46, _x47, _x48, _x49, _x50, _x51) {
+function playOpenedTorrent(_x46, _x47, _x48, _x49, _x50, _x51, _x52) {
   return _playOpenedTorrent.apply(this, arguments);
 }
 function _playOpenedTorrent() {
@@ -3624,7 +3624,63 @@ function _playOpenedTorrent() {
   });
   return _playOpenedTorrent.apply(this, arguments);
 }
-function resumeWatching(_x52, _x53, _x54) {
+var RESUME_RESTORE_WAIT_MS = 30000;
+function restoreResumeSource(_x53, _x54) {
+  return _restoreResumeSource.apply(this, arguments);
+}
+function _restoreResumeSource() {
+  _restoreResumeSource = _asyncToGenerator(function* (item, resume) {
+    var hash = String(resume.hash).toLowerCase();
+    var overlayText = document.querySelector('.playback-text');
+    var cancelled = false;
+    var onCancel = new Promise(function (resolve) {
+      seriesStartCancel = function () {
+        cancelled = true;
+        resolve('cancelled');
+      };
+    });
+    if (overlayText) overlayText.textContent = 'Загрузка раздачи...';
+    try {
+      if (!findLoadedTorrent(hash) && typeof addTorrentToServer === 'function') {
+        var poster = typeof window.getCatalogKnownPosterUrl === 'function' ? window.getCatalogKnownPosterUrl(item, null) : null;
+        var added = Promise.resolve(addTorrentToServer('magnet:?xt=urn:btih:' + hash, hash, null, {
+          title: bestPickTitle(item),
+          tmdbId: item.id ? String(item.id) : null,
+          mediaType: item.media_type || 'movie',
+          poster: poster,
+          refreshList: false
+        }))['catch'](function () {
+          return null;
+        });
+        if ((yield Promise.race([added, onCancel])) === 'cancelled') return 'cancelled';
+      }
+      var torrent = findLoadedTorrent(hash) || {
+        hash: hash
+      };
+      var files = yield Promise.race([waitSeasonFiles(torrent, function () {
+        return cancelled;
+      }, RESUME_RESTORE_WAIT_MS), onCancel]);
+      if (files === 'cancelled') return files;
+      for (var i = 0; i < files.length; i++) {
+        if (String(files[i].id) !== String(resume.fileId)) continue;
+        yield refreshTorrentsList();
+        var listed = findLoadedTorrent(hash);
+        if (listed && !torrentFileList(listed).length) listed.file_stats = torrent.file_stats;
+        return {
+          torrent: listed || torrent,
+          files: files,
+          fileId: resume.fileId
+        };
+      }
+      return null;
+    } finally {
+      seriesStartCancel = null;
+      if (overlayText) overlayText.textContent = 'Воспроизведение...';
+    }
+  });
+  return _restoreResumeSource.apply(this, arguments);
+}
+function resumeWatching(_x55, _x56, _x57) {
   return _resumeWatching.apply(this, arguments);
 }
 function _resumeWatching() {
@@ -3635,6 +3691,8 @@ function _resumeWatching() {
     if (overlay) overlay.classList.add('active');
     try {
       var source = yield findResumeSource(item, resume);
+      if (!source) source = yield restoreResumeSource(item, resume);
+      if (source === 'cancelled') return source;
       if (!source) return 'missing';
       var torrent = source.torrent,
         videoFiles = source.files;
@@ -3896,7 +3954,7 @@ function showPlayerHint(message, durationMs) {
     playerHint.textContent = DEFAULT_PLAYER_HINT;
   }, durationMs || 4000);
 }
-function preparePlaybackMetadata(_x55, _x56, _x57, _x58) {
+function preparePlaybackMetadata(_x58, _x59, _x60, _x61) {
   return _preparePlaybackMetadata.apply(this, arguments);
 }
 function _preparePlaybackMetadata() {
@@ -3956,7 +4014,7 @@ function _preparePlaybackMetadata() {
   });
   return _preparePlaybackMetadata.apply(this, arguments);
 }
-function initGstPlayback(_x59, _x60, _x61) {
+function initGstPlayback(_x62, _x63, _x64) {
   return _initGstPlayback.apply(this, arguments);
 }
 function _initGstPlayback() {
@@ -4180,7 +4238,7 @@ function tizenTrackNeedsWasm(index) {
     audioUnsupported: true
   });
 }
-function restartDirectInWasm(_x62, _x63) {
+function restartDirectInWasm(_x65, _x66) {
   return _restartDirectInWasm.apply(this, arguments);
 }
 function _restartDirectInWasm() {
@@ -4237,7 +4295,7 @@ function showWasmUnsupported(code, msg) {
   }
   if (typeof window.showErrorBanner === 'function') window.showErrorBanner(title, text);else alert(title);
 }
-function initTranscodingOffPlayback(_x64, _x65, _x66, _x67) {
+function initTranscodingOffPlayback(_x67, _x68, _x69, _x70) {
   return _initTranscodingOffPlayback.apply(this, arguments);
 }
 function _initTranscodingOffPlayback() {
@@ -4415,7 +4473,7 @@ function _initTranscodingOffPlayback() {
   });
   return _initTranscodingOffPlayback.apply(this, arguments);
 }
-function initServerProxyPlayback(_x68, _x69, _x70) {
+function initServerProxyPlayback(_x71, _x72, _x73) {
   return _initServerProxyPlayback.apply(this, arguments);
 }
 function _initServerProxyPlayback() {
@@ -4694,7 +4752,7 @@ function cancelPlaybackLaunch() {
   cancelCurrentPlayback();
 }
 window.cancelPlaybackLaunch = cancelPlaybackLaunch;
-function startHLSPlayback(_x71, _x72, _x73, _x74, _x75, _x76, _x77) {
+function startHLSPlayback(_x74, _x75, _x76, _x77, _x78, _x79, _x80) {
   return _startHLSPlayback.apply(this, arguments);
 }
 function _startHLSPlayback() {
@@ -4709,7 +4767,7 @@ function _startHLSPlayback() {
   });
   return _startHLSPlayback.apply(this, arguments);
 }
-function startHLSPlaybackNow(_x78, _x79, _x80, _x81, _x82, _x83, _x84) {
+function startHLSPlaybackNow(_x81, _x82, _x83, _x84, _x85, _x86, _x87) {
   return _startHLSPlaybackNow.apply(this, arguments);
 }
 function _startHLSPlaybackNow() {
@@ -5106,7 +5164,7 @@ function showDetailView(field = null) {
     }, 250);
   }
 }
-function updateDetailProgress(_x85) {
+function updateDetailProgress(_x88) {
   return _updateDetailProgress.apply(this, arguments);
 }
 function _updateDetailProgress() {
@@ -5211,7 +5269,7 @@ function updateCurrentFileProgress(hash, fileId, timecode, duration) {
     if (progressPercent > 5) targetItem.classList.add('has-progress');
   }
 }
-function loadFileInfo(_x86, _x87) {
+function loadFileInfo(_x89, _x90) {
   return _loadFileInfo.apply(this, arguments);
 }
 function _loadFileInfo() {
@@ -5276,7 +5334,7 @@ function applyNativeAudioPref(videoPlayer) {
   for (var i = 0; i < list.length; i++) list[i].enabled = i === index;
   return index;
 }
-function switchAudioTrack(_x88) {
+function switchAudioTrack(_x91) {
   return _switchAudioTrack.apply(this, arguments);
 }
 function _switchAudioTrack() {
@@ -6367,7 +6425,7 @@ function setupAudioButton() {
   });
   setupPlayerPanelsOutsideClick();
 }
-function saveAudioPreference(_x89, _x90, _x91) {
+function saveAudioPreference(_x92, _x93, _x94) {
   return _saveAudioPreference.apply(this, arguments);
 }
 function _saveAudioPreference() {
@@ -6390,7 +6448,7 @@ function _saveAudioPreference() {
   });
   return _saveAudioPreference.apply(this, arguments);
 }
-function loadMediaPreferences(_x92, _x93) {
+function loadMediaPreferences(_x95, _x96) {
   return _loadMediaPreferences.apply(this, arguments);
 }
 function _loadMediaPreferences() {
@@ -6417,7 +6475,7 @@ function _loadMediaPreferences() {
   });
   return _loadMediaPreferences.apply(this, arguments);
 }
-function loadPlaybackPrepare(_x94, _x95, _x96) {
+function loadPlaybackPrepare(_x97, _x98, _x99) {
   return _loadPlaybackPrepare.apply(this, arguments);
 }
 function _loadPlaybackPrepare() {
@@ -6467,7 +6525,7 @@ function _loadPlaybackPrepare() {
   });
   return _loadPlaybackPrepare.apply(this, arguments);
 }
-function loadAudioPreference(_x97, _x98) {
+function loadAudioPreference(_x100, _x101) {
   return _loadAudioPreference.apply(this, arguments);
 }
 function _loadAudioPreference() {
@@ -6508,7 +6566,7 @@ function renderSubtitleTracks() {
   subtitlesList.innerHTML = html;
   setupSubtitlesListDelegation();
 }
-function switchSubtitleTrack(_x99) {
+function switchSubtitleTrack(_x102) {
   return _switchSubtitleTrack.apply(this, arguments);
 }
 function _switchSubtitleTrack() {
@@ -7208,7 +7266,7 @@ function setupSubtitlesButton() {
   });
   setupPlayerPanelsOutsideClick();
 }
-function saveSubtitlePreference(_x100, _x101, _x102) {
+function saveSubtitlePreference(_x103, _x104, _x105) {
   return _saveSubtitlePreference.apply(this, arguments);
 }
 function _saveSubtitlePreference() {
@@ -7231,7 +7289,7 @@ function _saveSubtitlePreference() {
   });
   return _saveSubtitlePreference.apply(this, arguments);
 }
-function loadSubtitlePreference(_x103, _x104) {
+function loadSubtitlePreference(_x106, _x107) {
   return _loadSubtitlePreference.apply(this, arguments);
 }
 function _loadSubtitlePreference() {

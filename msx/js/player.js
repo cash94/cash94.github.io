@@ -3950,8 +3950,8 @@ function pauseMs(ms) {
 }
 
 /** Ответ TorrServer без файлов — ещё не приговор: метаданные могли не дойти */
-async function waitSeasonFiles(torrent, isCancelled) {
-  var deadline = Date.now() + SEASON_FILES_WAIT_MS;
+async function waitSeasonFiles(torrent, isCancelled, waitMs) {
+  var deadline = Date.now() + (waitMs || SEASON_FILES_WAIT_MS);
   while (!isCancelled() && Date.now() < deadline) {
     var left = deadline - Date.now();
     var list = await Promise.race([
@@ -4134,6 +4134,55 @@ async function playOpenedTorrent(item, torrent, videoFiles, idx, seek, from, res
   return started;
 }
 
+// Сколько «Продолжить» ждёт файлы раздачи, которую TorrServer забыл
+var RESUME_RESTORE_WAIT_MS = 30000;
+
+/**
+ * Раздачи записи истории в TorrServer нет, или её файлы не пришли за короткие
+ * попытки findResumeSource. Раньше на этом сдавались, и главная открывала
+ * карточку, где «Продолжить» уже срабатывало: раздача за это время успевала
+ * подняться. Теперь добавляем её по хешу из истории (если magnet-store не вернул
+ * её сам) и ждём файлы, как у «Лучших». «Назад» — отмена.
+ * @returns {Promise<?Object|string>} {torrent, files, fileId}; null — файлов
+ *          нет или нужного среди них нет; 'cancelled' — отменили
+ */
+async function restoreResumeSource(item, resume) {
+  var hash = String(resume.hash).toLowerCase();
+  var overlayText = document.querySelector('.playback-text');
+  var cancelled = false;
+  var onCancel = new Promise(function (resolve) {
+    seriesStartCancel = function () { cancelled = true; resolve('cancelled'); };
+  });
+  if (overlayText) overlayText.textContent = 'Загрузка раздачи...';
+  try {
+    if (!findLoadedTorrent(hash) && typeof addTorrentToServer === 'function') {
+      var poster = typeof window.getCatalogKnownPosterUrl === 'function' ? window.getCatalogKnownPosterUrl(item, null) : null;
+      var added = Promise.resolve(addTorrentToServer('magnet:?xt=urn:btih:' + hash, hash, null, {
+        title: bestPickTitle(item), tmdbId: item.id ? String(item.id) : null,
+        mediaType: item.media_type || 'movie', poster: poster, refreshList: false
+      }))['catch'](function () { return null; });
+      if ((await Promise.race([added, onCancel])) === 'cancelled') return 'cancelled';
+    }
+    var torrent = findLoadedTorrent(hash) || { hash: hash };
+    var files = await Promise.race([
+      waitSeasonFiles(torrent, function () { return cancelled; }, RESUME_RESTORE_WAIT_MS), onCancel
+    ]);
+    if (files === 'cancelled') return files;
+    for (var i = 0; i < files.length; i++) {
+      if (String(files[i].id) !== String(resume.fileId)) continue;
+      // Для плеера — запись из списка TorrServer (название, постер), с файлами
+      await refreshTorrentsList();
+      var listed = findLoadedTorrent(hash);
+      if (listed && !torrentFileList(listed).length) listed.file_stats = torrent.file_stats;
+      return { torrent: listed || torrent, files: files, fileId: resume.fileId };
+    }
+    return null;
+  } finally {
+    seriesStartCancel = null;
+    if (overlayText) overlayText.textContent = 'Воспроизведение...';
+  }
+}
+
 /**
  * Продолжить просмотр записи истории.
  * @param {Object} item   элемент ряда главной (id, media_type, title, poster_path)
@@ -4145,7 +4194,8 @@ async function playOpenedTorrent(item, torrent, videoFiles, idx, seek, from, res
  * @returns {Promise<string>} 'started' — ушли в плеер; 'missing' — раздачи
  *          (или файла) нет в TorrServer, пусть вызывающий откроет карточку;
  *          'last' — досмотрена последняя серия раздачи, следующей нет;
- *          'offline' — TorrServer недоступен (баннер уже показан)
+ *          'offline' — TorrServer недоступен (баннер уже показан);
+ *          'cancelled' — пока ждали раздачу, нажали «Назад»
  */
 async function resumeWatching(item, resume, opts) {
   if (!resume || !resume.hash) return 'missing';
@@ -4154,6 +4204,8 @@ async function resumeWatching(item, resume, opts) {
   if (overlay) overlay.classList.add('active');
   try {
     var source = await findResumeSource(item, resume);
+    if (!source) source = await restoreResumeSource(item, resume);
+    if (source === 'cancelled') return source;
     if (!source) return 'missing';
     var torrent = source.torrent, videoFiles = source.files;
     var hash = String(torrent.hash).toLowerCase();
