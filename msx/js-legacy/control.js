@@ -64,7 +64,7 @@ var lastSelectedTorrentHash = null;
 var lastSelectedTorrentIndex = 0;
 var lastPlayerBackPressAt = 0;
 var PLAYER_BACK_EXIT_MS = 2000;
-function playerBackPress(fromMouse) {
+function playerBackPress(fromMouse, hint) {
   if (typeof window.playerPanelBack === 'function' && window.playerPanelBack()) {
     lastPlayerBackPressAt = 0;
     return;
@@ -84,7 +84,7 @@ function playerBackPress(fromMouse) {
       if (typeof window.mutePlayerMouse === 'function') window.mutePlayerMouse(PLAYER_BACK_EXIT_MS);
     }
     lastPlayerBackPressAt = now;
-    if (typeof window.showPlayerHint === 'function') window.showPlayerHint('Нажмите «Назад» ещё раз, чтобы выйти из плеера', PLAYER_BACK_EXIT_MS);
+    if (typeof window.showPlayerHint === 'function') window.showPlayerHint(hint || 'Нажмите «Назад» ещё раз, чтобы выйти из плеера', PLAYER_BACK_EXIT_MS);
   }
 }
 var seekHoldInterval = null;
@@ -4982,6 +4982,10 @@ window.addEventListener('popstate', function (e) {
     rearmBackSentinel();
     return;
   }
+  if (Date.now() - playerEdgeSwipeAt < PLAYER_EDGE_SWIPE_DEDUP_MS) {
+    rearmBackSentinel();
+    return;
+  }
   var now = Date.now();
   if (now - lastPopStateTime < 500) {
     rearmBackSentinel();
@@ -5010,6 +5014,55 @@ window.addEventListener('popstate', function (e) {
   }, 150);
 });
 rearmBackSentinel();
+var PLAYER_EDGE_SWIPE_ZONE_PX = 44;
+var PLAYER_EDGE_SWIPE_MIN_PX = 60;
+var PLAYER_EDGE_SWIPE_DEDUP_MS = 1000;
+var playerEdgeSwipe = null;
+var playerEdgeSwipeAt = 0;
+document.addEventListener('touchstart', function (e) {
+  playerEdgeSwipe = null;
+  if (!window.AppState || AppState.applePlatform !== 'apple' || currentScreen() !== 'player') return;
+  if (!e.touches || e.touches.length !== 1) return;
+  var t = e.touches[0];
+  if (t.clientX > PLAYER_EDGE_SWIPE_ZONE_PX) return;
+  if (e.target && e.target.tagName === 'INPUT') return;
+  playerEdgeSwipe = {
+    x: t.clientX,
+    y: t.clientY
+  };
+}, {
+  passive: true
+});
+document.addEventListener('touchmove', function (e) {
+  var sw = playerEdgeSwipe;
+  if (!sw) return;
+  if (!e.touches || e.touches.length !== 1) {
+    playerEdgeSwipe = null;
+    return;
+  }
+  var dx = e.touches[0].clientX - sw.x,
+    dy = Math.abs(e.touches[0].clientY - sw.y);
+  if (dy > PLAYER_EDGE_SWIPE_MIN_PX / 2 && dy > dx) {
+    playerEdgeSwipe = null;
+    return;
+  }
+  if (dx < PLAYER_EDGE_SWIPE_MIN_PX || dy > dx * 0.6) return;
+  playerEdgeSwipe = null;
+  playerEdgeSwipeAt = Date.now();
+  playerBackPress(false, 'Смахните от левого края ещё раз, чтобы выйти из плеера');
+}, {
+  passive: true
+});
+document.addEventListener('touchend', function () {
+  playerEdgeSwipe = null;
+}, {
+  passive: true
+});
+document.addEventListener('touchcancel', function () {
+  playerEdgeSwipe = null;
+}, {
+  passive: true
+});
 window.blockSwipe = function (ms) {
   window.swipeBlocked = true;
   setTimeout(function () {

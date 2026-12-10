@@ -573,6 +573,7 @@ var WasmPlayback = function () {
       note({
         xcode: xl
       });
+      s.xcodeWhy = m.ok ? '' : m.why;
     } else if (m.type === 'error') {
       if (m.code === 'encoder' && s.info && audioFallback(s.info, m.msg, 'нет кодера в сборке libav.js (старая в кэше?)')) return;
       fail(m.code || '', m.msg, !/^(?:net|cors|ts)$/.test(m.code || ''));
@@ -750,7 +751,8 @@ var WasmPlayback = function () {
         });
         return;
       }
-      fail('video', vOnly ? 'Браузер не поддерживает связку видео и звука ' + m.vCodec + ' + ' + m.aCodec : 'Браузер не поддерживает видео ' + m.vCodec + (m.dv ? ' (Dolby Vision P' + m.dv.profile + ')' : m.hdr && m.hdr !== 'SDR' ? ' (HDR ' + m.hdr + ')' : ''));
+      var xcWhy = s.xcodeWhy || (pcMode() && /^(hvc1|hev1|dvh1)\./.test(m.vCodec || '') && typeof window.VideoEncoder !== 'function' ? 'браузер без WebCodecs' : '');
+      fail('video', vOnly ? 'Браузер не поддерживает связку видео и звука ' + m.vCodec + ' + ' + m.aCodec : 'Браузер не поддерживает видео ' + m.vCodec + (m.dv ? ' (Dolby Vision P' + m.dv.profile + ')' : m.hdr && m.hdr !== 'SDR' ? ' (HDR ' + m.hdr + ')' : '') + (xcWhy ? '; перекодировать HEVC в H.264 в браузере нельзя: ' + xcWhy : ''));
       return;
     }
     s.aCodecCur = m.aCodec || '';

@@ -591,6 +591,7 @@ var WasmPlayback = (function () {
       var xl = m.ok ? 'HEVC → H.264 (WebCodecs, ' + m.workers + ' потока' + (m.hdr && m.hdr !== 'SDR' ? ', ' + m.hdr + ' → SDR' : '') + ')' : 'HEVC → H.264 нельзя: ' + m.why;
       tsLog('🧩 WASM: ' + xl);
       note({ xcode: xl });
+      s.xcodeWhy = m.ok ? '' : m.why;   // для текста ошибки в onInfo (4K HEVC без аппаратного декодера)
     }
     else if (m.type === 'error') {
       if (m.code === 'encoder' && s.info && audioFallback(s.info, m.msg, 'нет кодера в сборке libav.js (старая в кэше?)')) return;
@@ -747,8 +748,11 @@ var WasmPlayback = (function () {
         restartWorker({ nativeOff: true, forceSplit: false, nativeCodec: m.aCodec, vCodecSeen: m.vCodec });
         return;
       }
+      // ПК без HEVC: почему не перекодировали в H.264 (больше 1080p, нет WebCodecs)
+      var xcWhy = s.xcodeWhy || (pcMode() && /^(hvc1|hev1|dvh1)\./.test(m.vCodec || '') && typeof window.VideoEncoder !== 'function' ? 'браузер без WebCodecs' : '');
       fail('video', vOnly ? 'Браузер не поддерживает связку видео и звука ' + m.vCodec + ' + ' + m.aCodec
-        : 'Браузер не поддерживает видео ' + m.vCodec + (m.dv ? ' (Dolby Vision P' + m.dv.profile + ')' : m.hdr && m.hdr !== 'SDR' ? ' (HDR ' + m.hdr + ')' : ''));
+        : 'Браузер не поддерживает видео ' + m.vCodec + (m.dv ? ' (Dolby Vision P' + m.dv.profile + ')' : m.hdr && m.hdr !== 'SDR' ? ' (HDR ' + m.hdr + ')' : '') +
+          (xcWhy ? '; перекодировать HEVC в H.264 в браузере нельзя: ' + xcWhy : ''));
       return;
     }
     s.aCodecCur = m.aCodec || '';

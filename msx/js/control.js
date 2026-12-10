@@ -102,8 +102,9 @@ var PLAYER_BACK_EXIT_MS = 2000;
  * @param {boolean} [fromMouse] правая кнопка: HUD к этому моменту всегда
  *        виден — его показало само движение и нажатие мыши, — поэтому его
  *        не прячем, только закрываем панель
+ * @param {string} [hint] своя подсказка «ещё раз» (свайп от края на iPhone)
  */
-function playerBackPress(fromMouse) {
+function playerBackPress(fromMouse, hint) {
     // Аудио или субтитры, открытые из меню «Аудио и субтитры», — назад в меню
     if (typeof window.playerPanelBack === 'function' && window.playerPanelBack()) {
         lastPlayerBackPressAt = 0;
@@ -124,7 +125,7 @@ function playerBackPress(fromMouse) {
             if (typeof window.mutePlayerMouse === 'function') window.mutePlayerMouse(PLAYER_BACK_EXIT_MS);
         }
         lastPlayerBackPressAt = now;
-        if (typeof window.showPlayerHint === 'function') window.showPlayerHint('Нажмите «Назад» ещё раз, чтобы выйти из плеера', PLAYER_BACK_EXIT_MS);
+        if (typeof window.showPlayerHint === 'function') window.showPlayerHint(hint || 'Нажмите «Назад» ещё раз, чтобы выйти из плеера', PLAYER_BACK_EXIT_MS);
     }
 }
 var seekHoldInterval = null;
@@ -5850,6 +5851,8 @@ function rearmBackSentinel() {
 
 window.addEventListener('popstate', function (e) {
     if (window.swipeBlocked) { rearmBackSentinel(); return; }
+    // Этот же жест уже засчитан как свайп от края (ниже) — второй раз не считаем
+    if (Date.now() - playerEdgeSwipeAt < PLAYER_EDGE_SWIPE_DEDUP_MS) { rearmBackSentinel(); return; }
     var now = Date.now();
     if (now - lastPopStateTime < 500) { rearmBackSentinel(); return; }
     lastPopStateTime = now;
@@ -5873,6 +5876,56 @@ window.addEventListener('popstate', function (e) {
 });
 
 rearmBackSentinel();
+
+/*
+ * Выход из плеера на iPhone и iPad — свайп от левого края, дважды.
+ *
+ * Пульта и аппаратного «Назад» там нет, и из встроенного плеера было не выйти —
+ * только закрыть приложение. Каждый свайп — это «Назад» плеера
+ * (playerBackPress): открытая панель закрывается, иначе первый свайп прячет HUD
+ * с подсказкой, второй за PLAYER_BACK_EXIT_MS выходит — тем же showDetailView,
+ * что и с пульта, с сохранением таймкода. Работает в любой ориентации:
+ * координаты касания — по видимому окну.
+ *
+ * Слушатели пассивные, касания не отменяем: тап по видео, кнопки и перемотка
+ * идут как раньше (сдвиг пальца больше 20 px они тапом не считают). Если
+ * жест забрал Safari (системный «назад» по краю), страница получает
+ * touchcancel, а «назад» приходит через popstate — это тоже playerBackPress.
+ * Если успели оба, popstate в пределах PLAYER_EDGE_SWIPE_DEDUP_MS пропускаем.
+ */
+var PLAYER_EDGE_SWIPE_ZONE_PX = 44;     // жест начинается не дальше от края
+var PLAYER_EDGE_SWIPE_MIN_PX = 60;      // столько пройти вправо
+var PLAYER_EDGE_SWIPE_DEDUP_MS = 1000;
+var playerEdgeSwipe = null;
+var playerEdgeSwipeAt = 0;              // когда засчитан последний свайп
+
+document.addEventListener('touchstart', function (e) {
+    playerEdgeSwipe = null;
+    if (!window.AppState || AppState.applePlatform !== 'apple' || currentScreen() !== 'player') return;
+    if (!e.touches || e.touches.length !== 1) return;
+    var t = e.touches[0];
+    if (t.clientX > PLAYER_EDGE_SWIPE_ZONE_PX) return;
+    // Ползунки (перемотка, громкость) тянут пальцем — их не перехватываем
+    if (e.target && e.target.tagName === 'INPUT') return;
+    playerEdgeSwipe = { x: t.clientX, y: t.clientY };
+}, { passive: true });
+
+document.addEventListener('touchmove', function (e) {
+    var sw = playerEdgeSwipe;
+    if (!sw) return;
+    if (!e.touches || e.touches.length !== 1) { playerEdgeSwipe = null; return; }
+    var dx = e.touches[0].clientX - sw.x, dy = Math.abs(e.touches[0].clientY - sw.y);
+    // Палец ушёл вверх-вниз или назад к краю — это не свайп
+    if (dy > PLAYER_EDGE_SWIPE_MIN_PX / 2 && dy > dx) { playerEdgeSwipe = null; return; }
+    if (dx < PLAYER_EDGE_SWIPE_MIN_PX || dy > dx * 0.6) return;
+    playerEdgeSwipe = null;
+    playerEdgeSwipeAt = Date.now();
+    playerBackPress(false, 'Смахните от левого края ещё раз, чтобы выйти из плеера');
+}, { passive: true });
+
+document.addEventListener('touchend', function () { playerEdgeSwipe = null; }, { passive: true });
+document.addEventListener('touchcancel', function () { playerEdgeSwipe = null; }, { passive: true });
+
 window.blockSwipe = function (ms) {
     window.swipeBlocked = true;
     setTimeout(function () {
