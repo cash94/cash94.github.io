@@ -1254,7 +1254,7 @@ var LibAVFactory = (_globalThis$document => {
       }
       return FS_stdin_getChar_buffer.shift();
     };
-    var UTF8Decoder = new TextDecoder();
+    var UTF8Decoder = globalThis.TextDecoder && new TextDecoder();
     var findStringEnd = (heapOrArray, idx, maxBytesToRead, ignoreNul) => {
       var maxIdx = idx + maxBytesToRead;
       if (ignoreNul) return maxIdx;
@@ -1263,7 +1263,27 @@ var LibAVFactory = (_globalThis$document => {
     };
     var UTF8ArrayToString = (heapOrArray, idx = 0, maxBytesToRead, ignoreNul) => {
       var endPtr = findStringEnd(heapOrArray, idx, maxBytesToRead, ignoreNul);
-      return UTF8Decoder.decode(heapOrArray.buffer ? heapOrArray.subarray(idx, endPtr) : new Uint8Array(heapOrArray.slice(idx, endPtr)));
+      if (endPtr - idx > 16 && heapOrArray.buffer && UTF8Decoder) return UTF8Decoder.decode(heapOrArray.subarray(idx, endPtr));
+      var str = "";
+      while (idx < endPtr) {
+        var u0 = heapOrArray[idx++];
+        if (!(u0 & 128)) {
+          str += String.fromCharCode(u0);
+          continue;
+        }
+        var u1 = heapOrArray[idx++] & 63;
+        if ((u0 & 224) == 192) {
+          str += String.fromCharCode((u0 & 31) << 6 | u1);
+          continue;
+        }
+        var u2 = heapOrArray[idx++] & 63;
+        if ((u0 & 240) == 224) u0 = (u0 & 15) << 12 | u1 << 6 | u2;else u0 = (u0 & 7) << 18 | u1 << 12 | u2 << 6 | heapOrArray[idx++] & 63;
+        if (u0 < 65536) str += String.fromCharCode(u0);else {
+          var ch = u0 - 65536;
+          str += String.fromCharCode(55296 | ch >> 10, 56320 | ch & 1023);
+        }
+      }
+      return str;
     };
     var TTY = {
       ttys: [],
@@ -2581,10 +2601,15 @@ var LibAVFactory = (_globalThis$document => {
     var HEAP32;
     var HEAPU32;
     var HEAPU8;
+    var UTF8ToString_cache = {};
     var UTF8ToString = (ptr, maxBytesToRead, ignoreNul) => {
-      if (!ptr) return "";
-      var end = findStringEnd(HEAPU8, ptr, maxBytesToRead, ignoreNul);
-      var rtn = UTF8Decoder.decode(HEAPU8.subarray(ptr, end));
+      var useCache = maxBytesToRead == null && ptr >= 1024 && ptr < 719020;
+      if (useCache) {
+        var rtn = UTF8ToString_cache[ptr];
+        if (rtn != null) return rtn;
+      }
+      rtn = ptr ? UTF8ArrayToString(HEAPU8, ptr, maxBytesToRead, ignoreNul) : "";
+      if (useCache) UTF8ToString_cache[ptr] = rtn;
       return rtn;
     };
     var SYSCALLS = {
@@ -3084,7 +3109,7 @@ var LibAVFactory = (_globalThis$document => {
       return (...args) => ccall(ident, returnType, argTypes, args, opts);
     };
     var ASM_CONSTS = {
-      712579: () => {
+      720627: () => {
         Fibers.trampolineRunning = false;
       }
     };
@@ -3443,58 +3468,58 @@ var LibAVFactory = (_globalThis$document => {
       Module["_av_log_get_level"] = wasmExports["jg"];
       Module["_av_log_set_level"] = wasmExports["kg"];
       _free = Module["_free"] = wasmExports["lg"];
-      Module["_av_opt_set"] = wasmExports["mg"];
-      Module["_av_get_sample_fmt_name"] = wasmExports["ng"];
-      Module["_av_pix_fmt_desc_get"] = wasmExports["og"];
-      Module["_open"] = wasmExports["pg"];
-      Module["_av_get_bytes_per_sample"] = wasmExports["qg"];
-      Module["_avformat_free_context"] = wasmExports["rg"];
-      Module["_av_find_best_stream"] = wasmExports["sg"];
-      Module["_avio_close"] = wasmExports["tg"];
-      Module["_avio_flush"] = wasmExports["ug"];
-      Module["_avformat_alloc_context"] = wasmExports["vg"];
-      Module["_av_packet_unref"] = wasmExports["wg"];
-      Module["_avcodec_free_context"] = wasmExports["xg"];
-      Module["_av_packet_free"] = wasmExports["yg"];
-      Module["_avcodec_parameters_free"] = wasmExports["zg"];
-      Module["_avformat_new_stream"] = wasmExports["Ag"];
-      Module["_avcodec_parameters_copy"] = wasmExports["Bg"];
-      Module["_av_packet_ref"] = wasmExports["Cg"];
-      Module["_avcodec_find_decoder"] = wasmExports["Dg"];
-      Module["_avcodec_descriptor_get"] = wasmExports["Eg"];
-      Module["_avcodec_parameters_to_context"] = wasmExports["Fg"];
-      Module["_avformat_close_input"] = wasmExports["Gg"];
-      Module["_av_read_frame"] = wasmExports["Hg"];
-      Module["_av_packet_new_side_data"] = wasmExports["Ig"];
+      _malloc = Module["_malloc"] = wasmExports["mg"];
+      Module["_av_opt_set"] = wasmExports["ng"];
+      Module["_av_get_sample_fmt_name"] = wasmExports["og"];
+      Module["_av_pix_fmt_desc_get"] = wasmExports["pg"];
+      Module["_open"] = wasmExports["qg"];
+      Module["_av_get_bytes_per_sample"] = wasmExports["rg"];
+      Module["_avformat_free_context"] = wasmExports["sg"];
+      Module["_av_find_best_stream"] = wasmExports["tg"];
+      Module["_avio_close"] = wasmExports["ug"];
+      Module["_avio_flush"] = wasmExports["vg"];
+      Module["_avformat_alloc_context"] = wasmExports["wg"];
+      Module["_av_packet_unref"] = wasmExports["xg"];
+      Module["_avcodec_free_context"] = wasmExports["yg"];
+      Module["_av_packet_free"] = wasmExports["zg"];
+      Module["_avcodec_parameters_free"] = wasmExports["Ag"];
+      Module["_avformat_new_stream"] = wasmExports["Bg"];
+      Module["_avcodec_parameters_copy"] = wasmExports["Cg"];
+      Module["_av_packet_ref"] = wasmExports["Dg"];
+      Module["_avcodec_find_decoder"] = wasmExports["Eg"];
+      Module["_avcodec_descriptor_get"] = wasmExports["Fg"];
+      Module["_avcodec_parameters_to_context"] = wasmExports["Gg"];
+      Module["_avformat_close_input"] = wasmExports["Hg"];
+      Module["_av_read_frame"] = wasmExports["Ig"];
       Module["_avcodec_get_name"] = wasmExports["Jg"];
-      Module["_avformat_find_stream_info"] = wasmExports["Kg"];
-      Module["_avcodec_parameters_alloc"] = wasmExports["Lg"];
-      Module["_avcodec_parameters_from_context"] = wasmExports["Mg"];
-      Module["_avcodec_find_decoder_by_name"] = wasmExports["Ng"];
-      Module["_avcodec_send_packet"] = wasmExports["Og"];
-      Module["_avcodec_receive_frame"] = wasmExports["Pg"];
-      Module["_avcodec_alloc_context3"] = wasmExports["Qg"];
-      Module["_av_find_input_format"] = wasmExports["Rg"];
-      Module["_av_packet_alloc"] = wasmExports["Sg"];
-      Module["_av_shrink_packet"] = wasmExports["Tg"];
-      Module["_av_grow_packet"] = wasmExports["Ug"];
-      Module["_av_packet_make_writable"] = wasmExports["Vg"];
-      Module["_avformat_write_header"] = wasmExports["Wg"];
-      Module["_av_write_trailer"] = wasmExports["Xg"];
+      Module["_av_packet_new_side_data"] = wasmExports["Kg"];
+      Module["_avformat_find_stream_info"] = wasmExports["Lg"];
+      Module["_avcodec_parameters_alloc"] = wasmExports["Mg"];
+      Module["_avcodec_parameters_from_context"] = wasmExports["Ng"];
+      Module["_avcodec_find_decoder_by_name"] = wasmExports["Og"];
+      Module["_avcodec_send_packet"] = wasmExports["Pg"];
+      Module["_avcodec_receive_frame"] = wasmExports["Qg"];
+      Module["_avcodec_alloc_context3"] = wasmExports["Rg"];
+      Module["_av_find_input_format"] = wasmExports["Sg"];
+      Module["_av_packet_alloc"] = wasmExports["Tg"];
+      Module["_av_shrink_packet"] = wasmExports["Ug"];
+      Module["_av_grow_packet"] = wasmExports["Vg"];
+      Module["_av_packet_make_writable"] = wasmExports["Wg"];
+      Module["_avformat_write_header"] = wasmExports["Xg"];
       Module["_av_write_frame"] = wasmExports["Yg"];
-      Module["_av_interleaved_write_frame"] = wasmExports["Zg"];
-      Module["_close"] = wasmExports["_g"];
-      Module["_av_seek_frame"] = wasmExports["$g"];
-      Module["_avformat_flush"] = wasmExports["ah"];
-      Module["_avcodec_find_encoder"] = wasmExports["bh"];
-      Module["_avcodec_find_encoder_by_name"] = wasmExports["ch"];
-      Module["_avcodec_flush_buffers"] = wasmExports["dh"];
-      Module["_avcodec_descriptor_next"] = wasmExports["fh"];
-      Module["_avcodec_descriptor_get_by_name"] = wasmExports["gh"];
-      Module["_avcodec_send_frame"] = wasmExports["hh"];
-      Module["_avcodec_receive_packet"] = wasmExports["ih"];
-      Module["_av_packet_clone"] = wasmExports["jh"];
-      _malloc = Module["_malloc"] = wasmExports["kh"];
+      Module["_av_write_trailer"] = wasmExports["Zg"];
+      Module["_av_interleaved_write_frame"] = wasmExports["_g"];
+      Module["_close"] = wasmExports["$g"];
+      Module["_av_seek_frame"] = wasmExports["ah"];
+      Module["_avformat_flush"] = wasmExports["bh"];
+      Module["_avcodec_find_encoder"] = wasmExports["ch"];
+      Module["_avcodec_find_encoder_by_name"] = wasmExports["dh"];
+      Module["_avcodec_flush_buffers"] = wasmExports["eh"];
+      Module["_avcodec_descriptor_next"] = wasmExports["gh"];
+      Module["_avcodec_descriptor_get_by_name"] = wasmExports["hh"];
+      Module["_avcodec_send_frame"] = wasmExports["ih"];
+      Module["_avcodec_receive_packet"] = wasmExports["jh"];
+      Module["_av_packet_clone"] = wasmExports["kh"];
       Module["_calloc"] = wasmExports["lh"];
       Module["_emfiberthreads_timeout_expiry"] = wasmExports["mh"];
       Module["_dup2"] = wasmExports["nh"];
@@ -3526,13 +3551,13 @@ var LibAVFactory = (_globalThis$document => {
       dynCalls["viiif"] = wasmExports["Nh"];
       dynCalls["viiiif"] = wasmExports["Oh"];
       dynCalls["viiiiiiifi"] = wasmExports["Ph"];
-      dynCalls["viifi"] = wasmExports["Qh"];
-      dynCalls["diii"] = wasmExports["Rh"];
-      dynCalls["fiii"] = wasmExports["Sh"];
-      dynCalls["viiiii"] = wasmExports["Th"];
-      dynCalls["viidi"] = wasmExports["Uh"];
-      dynCalls["iiijiiii"] = wasmExports["Vh"];
-      dynCalls["viiiiiiff"] = wasmExports["Wh"];
+      dynCalls["viiiiiiff"] = wasmExports["Qh"];
+      dynCalls["iiijiiii"] = wasmExports["Rh"];
+      dynCalls["viifi"] = wasmExports["Sh"];
+      dynCalls["diii"] = wasmExports["Th"];
+      dynCalls["fiii"] = wasmExports["Uh"];
+      dynCalls["viiiii"] = wasmExports["Vh"];
+      dynCalls["viidi"] = wasmExports["Wh"];
       dynCalls["viiiiiiii"] = wasmExports["Xh"];
       dynCalls["viiiiiifi"] = wasmExports["Yh"];
       dynCalls["iiiiiiii"] = wasmExports["Zh"];
@@ -3542,9 +3567,9 @@ var LibAVFactory = (_globalThis$document => {
       dynCalls["viiiiiiiiiiif"] = wasmExports["bi"];
       dynCalls["viiiiiii"] = wasmExports["ci"];
       dynCalls["viiiiiiiii"] = wasmExports["di"];
-      dynCalls["viiiiiiiiiiii"] = wasmExports["ei"];
-      dynCalls["viiiiiiiiiiiiii"] = wasmExports["fi"];
-      dynCalls["viiiiiiiiiii"] = wasmExports["gi"];
+      dynCalls["viiiiiiiiiiiiii"] = wasmExports["ei"];
+      dynCalls["viiiiiiiiiii"] = wasmExports["fi"];
+      dynCalls["viiiiiiiiiiii"] = wasmExports["gi"];
       dynCalls["iiiiiiiii"] = wasmExports["hi"];
       dynCalls["viiiifii"] = wasmExports["ii"];
       dynCalls["fii"] = wasmExports["ji"];
@@ -3556,10 +3581,10 @@ var LibAVFactory = (_globalThis$document => {
       wasmMemory = wasmExports["I"];
       Module["torrstreamMemory"] = wasmMemory;
       wasmExports["__indirect_function_table"];
-      Module["_ff_h264_cabac_tables"] = wasmExports["eh"].value;
+      Module["_ff_h264_cabac_tables"] = wasmExports["fh"].value;
     }
     var wasmImports = {
-      o: function (fd, newfd, flags) {
+      p: function (fd, newfd, flags) {
         try {
           if (fd === newfd) return -28;
           if (flags & -524289) return -28;
@@ -3575,7 +3600,7 @@ var LibAVFactory = (_globalThis$document => {
           return -e.errno;
         }
       },
-      F: function (dirfd, path, amode) {
+      G: function (dirfd, path, amode) {
         try {
           path = SYSCALLS.getStr(path);
           path = SYSCALLS.calculateAt(dirfd, path);
@@ -3631,7 +3656,7 @@ var LibAVFactory = (_globalThis$document => {
           return -e.errno;
         }
       },
-      D: function (fd, buf) {
+      E: function (fd, buf) {
         try {
           return SYSCALLS.writeStat(buf, FS.fstat(fd));
         } catch (e) {
@@ -3639,7 +3664,7 @@ var LibAVFactory = (_globalThis$document => {
           return -e.errno;
         }
       },
-      u: function (fd, dirp, count) {
+      v: function (fd, dirp, count) {
         try {
           var stream = SYSCALLS.getStreamFromFD(fd);
           stream.getdents || (stream.getdents = FS.readdir(stream.path));
@@ -3685,7 +3710,7 @@ var LibAVFactory = (_globalThis$document => {
           return -e.errno;
         }
       },
-      h: function (fd, op, varargs) {
+      i: function (fd, op, varargs) {
         SYSCALLS.varargs = varargs;
         try {
           var stream = SYSCALLS.getStreamFromFD(fd);
@@ -3767,7 +3792,7 @@ var LibAVFactory = (_globalThis$document => {
           return -e.errno;
         }
       },
-      A: function (path, buf) {
+      B: function (path, buf) {
         try {
           path = SYSCALLS.getStr(path);
           return SYSCALLS.writeStat(buf, FS.lstat(path));
@@ -3776,7 +3801,7 @@ var LibAVFactory = (_globalThis$document => {
           return -e.errno;
         }
       },
-      B: function (dirfd, path, buf, flags) {
+      C: function (dirfd, path, buf, flags) {
         try {
           path = SYSCALLS.getStr(path);
           var nofollow = flags & 256;
@@ -3789,7 +3814,7 @@ var LibAVFactory = (_globalThis$document => {
           return -e.errno;
         }
       },
-      v: function (dirfd, path, flags, varargs) {
+      w: function (dirfd, path, flags, varargs) {
         SYSCALLS.varargs = varargs;
         try {
           path = SYSCALLS.getStr(path);
@@ -3802,7 +3827,7 @@ var LibAVFactory = (_globalThis$document => {
           return -e.errno;
         }
       },
-      t: function (olddirfd, oldpath, newdirfd, newpath) {
+      u: function (olddirfd, oldpath, newdirfd, newpath) {
         try {
           oldpath = SYSCALLS.getStr(oldpath);
           newpath = SYSCALLS.getStr(newpath);
@@ -3815,7 +3840,7 @@ var LibAVFactory = (_globalThis$document => {
           return -e.errno;
         }
       },
-      s: function (path) {
+      t: function (path) {
         try {
           path = SYSCALLS.getStr(path);
           FS.rmdir(path);
@@ -3825,7 +3850,7 @@ var LibAVFactory = (_globalThis$document => {
           return -e.errno;
         }
       },
-      C: function (path, buf) {
+      D: function (path, buf) {
         try {
           path = SYSCALLS.getStr(path);
           return SYSCALLS.writeStat(buf, FS.stat(path));
@@ -3834,7 +3859,7 @@ var LibAVFactory = (_globalThis$document => {
           return -e.errno;
         }
       },
-      q: function (dirfd, path, flags) {
+      r: function (dirfd, path, flags) {
         try {
           path = SYSCALLS.getStr(path);
           path = SYSCALLS.calculateAt(dirfd, path);
@@ -3845,8 +3870,8 @@ var LibAVFactory = (_globalThis$document => {
           return -e.errno;
         }
       },
-      g: () => abort(""),
-      i: function (time_low, time_high, tmPtr) {
+      h: () => abort(""),
+      j: function (time_low, time_high, tmPtr) {
         var time = convertI32PairToI53Checked(time_low, time_high);
         var date = new Date(time * 1e3);
         if (isNaN(date.getTime())) return 1;
@@ -3862,7 +3887,7 @@ var LibAVFactory = (_globalThis$document => {
         HEAP32[tmPtr + 28 >> 2] = yday;
         return 0;
       },
-      j: function (time_low, time_high, tmPtr) {
+      k: function (time_low, time_high, tmPtr) {
         var time = convertI32PairToI53Checked(time_low, time_high);
         var date = new Date(time * 1e3);
         if (isNaN(date.getTime())) return 1;
@@ -3883,7 +3908,7 @@ var LibAVFactory = (_globalThis$document => {
         HEAP32[tmPtr + 32 >> 2] = dst;
         return 0;
       },
-      k: function (tmPtr) {
+      l: function (tmPtr) {
         var ret = (() => {
           var date = new Date(HEAP32[tmPtr + 20 >> 2] + 1900, HEAP32[tmPtr + 16 >> 2], HEAP32[tmPtr + 12 >> 2], HEAP32[tmPtr + 8 >> 2], HEAP32[tmPtr + 4 >> 2], HEAP32[tmPtr >> 2], 0);
           if (isNaN(date.getTime())) return -1;
@@ -3913,7 +3938,7 @@ var LibAVFactory = (_globalThis$document => {
         })();
         return setTempRet0((tempDouble = ret, +Math.abs(tempDouble) >= 1 ? tempDouble > 0 ? +Math.floor(tempDouble / 4294967296) >>> 0 : ~~+Math.ceil((tempDouble - +(~~tempDouble >>> 0)) / 4294967296) >>> 0 : 0)), ret >>> 0;
       },
-      w: (timezone, daylight, std_name, dst_name) => {
+      x: (timezone, daylight, std_name, dst_name) => {
         var currentYear = new Date().getFullYear();
         var winter = new Date(currentYear, 0, 1);
         var summer = new Date(currentYear, 6, 1);
@@ -3939,7 +3964,7 @@ var LibAVFactory = (_globalThis$document => {
           stringToUTF8(summerName, std_name, 17);
         }
       },
-      n: function (clk_id, ignored_precision_low, ignored_precision_high, ptime) {
+      o: function (clk_id, ignored_precision_low, ignored_precision_high, ptime) {
         convertI32PairToI53Checked(ignored_precision_low, ignored_precision_high);
         if (!checkWasiClock(clk_id)) return 28;
         var now;
@@ -3948,12 +3973,12 @@ var LibAVFactory = (_globalThis$document => {
         tempI64 = [nsec >>> 0, (tempDouble = nsec, +Math.abs(tempDouble) >= 1 ? tempDouble > 0 ? +Math.floor(tempDouble / 4294967296) >>> 0 : ~~+Math.ceil((tempDouble - +(~~tempDouble >>> 0)) / 4294967296) >>> 0 : 0)], HEAP32[ptime >> 2] = tempI64[0], HEAP32[ptime + 4 >> 2] = tempI64[1];
         return 0;
       },
-      m: (code, sigPtr, argbuf) => runEmAsmFunction(code, sigPtr, argbuf),
-      E: _emscripten_date_now,
-      x: _emscripten_fiber_swap,
-      r: () => getHeapMax(),
+      n: (code, sigPtr, argbuf) => runEmAsmFunction(code, sigPtr, argbuf),
+      F: _emscripten_date_now,
+      y: _emscripten_fiber_swap,
+      s: () => getHeapMax(),
       e: _emscripten_get_now,
-      p: requestedSize => {
+      q: requestedSize => {
         var oldSize = HEAPU8.length;
         requestedSize >>>= 0;
         var maxHeapSize = getHeapMax();
@@ -3967,7 +3992,7 @@ var LibAVFactory = (_globalThis$document => {
         }
         return false;
       },
-      y: (__environ, environ_buf) => {
+      z: (__environ, environ_buf) => {
         var bufSize = 0;
         var envp = 0;
         for (var string of getEnvStrings()) {
@@ -3978,7 +4003,7 @@ var LibAVFactory = (_globalThis$document => {
         }
         return 0;
       },
-      z: (penviron_count, penviron_buf_size) => {
+      A: (penviron_count, penviron_buf_size) => {
         var strings = getEnvStrings();
         HEAPU32[penviron_count >> 2] = strings.length;
         var bufSize = 0;
@@ -4021,7 +4046,7 @@ var LibAVFactory = (_globalThis$document => {
           return e.errno;
         }
       },
-      l: function (fd, offset_low, offset_high, whence, newOffset) {
+      m: function (fd, offset_low, offset_high, whence, newOffset) {
         var offset = convertI32PairToI53Checked(offset_low, offset_high);
         try {
           if (isNaN(offset)) return 22;
@@ -4046,7 +4071,7 @@ var LibAVFactory = (_globalThis$document => {
           return e.errno;
         }
       },
-      G: function (fd) {
+      H: function (fd) {
         return Asyncify.handleAsync(function () {
           return new Promise(function (res) {
             var name = Module.fdName(fd);
@@ -4056,7 +4081,7 @@ var LibAVFactory = (_globalThis$document => {
           });
         });
       },
-      H: function () {
+      g: function () {
         throw new Error("Out of memory");
       }
     };

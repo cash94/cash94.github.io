@@ -126,7 +126,7 @@ var opusLevel = 5; // сложность libopus (0–10), m.opusLevel
 // Версия воркера — в «Диагностику» и «Об устройстве»: сервер TorrStream отдаёт
 // воркер из своего кэша зеркала (5 мин), а без зеркала — свою копию из
 // установки, и тогда страница новее воркера. Повышать при заметных правках
-var WORKER_REV = '1.0.68-rust-lowmem';
+var WORKER_REV = '1.0.68-twoloop-o3';
 var dec = null,
   enc = null,
   mux = null;
@@ -1527,12 +1527,13 @@ function _setupEncoder() {
     } else if (name === 'aac') {
       sfmt = libav.AV_SAMPLE_FMT_FLTP;
       opts.ctx.bit_rate = channels > 2 ? 384000 : 192000;
-      // Кодер AAC — 85–90 % всей работы воркера (замер wasm-playback.js:
-      // «кодер AAC 89 %»). По умолчанию у ffmpeg медленный twoloop; fast в разы
-      // быстрее, для стерео 192 кбит/с на слух то же. На ТВ (VIDAA, Chrome 59–68)
-      // именно он не успевал за 4K: буфер рос вдвое медленнее, чем шло видео
+      // Кодер AAC — 80–95 % всей работы воркера. twoloop, не fast: fast
+      // быстрее только на громком звуке, а на нормированном даунмиксе (RMS 0,13)
+      // тратит ~150 мс на секунду фильма против ~85 у twoloop и недобирает
+      // битрейт (144 и 94 кбит/с вместо 192). twoloop ровный при любой
+      // громкости (замер 2026-12-10, tools/wasm-audio-proto/prof/aac-coder.cjs)
       opts.options = {
-        aac_coder: 'fast'
+        aac_coder: 'twoloop'
       };
     } else if (name === 'ac3') {
       sfmt = libav.AV_SAMPLE_FMT_FLTP;

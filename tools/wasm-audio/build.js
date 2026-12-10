@@ -35,7 +35,11 @@
  *   decoder-libopus + ffmpeg-config.txt «--enable-libopus --enable-encoder=libopus».
  *   Родной декодер opus ffmpeg без swresample отключает (WARNING в configure) —
  *   так было и раньше.
- *   cd .. && make -j2 dist/libav-6.11.9.0.2-torrstream.js dist/libav-6.11.9.0.2-torrstream.wasm.js
+ *   cd .. && make -j2 OPTFLAGS=-O3 dist/libav-6.11.9.0.2-torrstream.js dist/libav-6.11.9.0.2-torrstream.wasm.js
+ * OPTFLAGS=-O3 обязательно (по умолчанию в libav.js -Oz): кодер AAC быстрее
+ * на 20–30 %, .wasm 3,8 → 5,3 МБ. При смене флагов удалить
+ * build/ffmpeg-<ver>/build-base-torrstream — иначе ffmpeg не пересоберётся.
+ * Сборка -O3 — VPS ~/wasm-build/libav.js-o3 (с 2026-12-10).
  * (только эти цели: build-<вариант> собирает ещё thr/asm/dbg). h264/hevc —
  * демуксеру для DTS при B-кадрах, видео не перекодируется.
  *
