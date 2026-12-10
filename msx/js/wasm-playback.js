@@ -105,32 +105,55 @@ var WasmPlayback = (function () {
    * Звук, который браузер принимает в MSE сам: { кодек ffmpeg: строка MSE }.
    * Только VIDAA — телевизор декодирует Dolby сам, кодировать в AAC незачем
    * (кодер AAC — почти вся работа воркера, на ТВ он не успевал за 4K), и
-   * многоканальный звук остаётся многоканальным. DTS пробуем в AC3, остальной
-   * неподдерживаемый звук — в AAC 2.0. В браузерах на ПК — FLAC → Opus → AAC
-   * (pcAudio). Отладка на ПК: ?wasm=native — как на VIDAA, без проверки поддержки
+   * многоканальный звук остаётся многоканальным. DTS (без HD) — как есть, если
+   * телевизор его берёт (mov пишет DTS как mp4a с типом 0xA9 → «mp4a.a9»);
+   * остальное (TrueHD, DTS-HD, неподдержанные DTS/E-AC3…) — в AC3 с каналами,
+   * а без AC3 в MSE — в AAC 2.0. В браузерах на ПК — FLAC → Opus → AAC
+   * (pcAudio). drop — строки, которые телевизор как есть уже не взял (dropNative).
+   * Отладка на ПК: ?wasm=native — как на VIDAA, без проверки поддержки (DTS —
+   * только с ?wasm=dtsnative, вместе с ?wasm=dump)
    */
   var nativeLogged = false;
-  function nativeAudio() {
+  function nativeAudio(drop) {
     var force = location.search.indexOf('wasm=native') !== -1;
     if (AppState.platform !== 'vidaa' && !force) return {};
     // Проверяем связку с H.264, а не один звук: VIDAA U06 (Opera 46) на
     // «audio/mp4; ac-3» отвечает «да», а на «video/mp4; avc1…,ac-3» — «нет», и
     // плеер падал «Браузер не поддерживает видео avc1.640028». С другим видео
     // (HEVC…) связку ещё раз проверит onInfo и при отказе откатит на AAC
-    var cand = { ac3: 'ac-3', eac3: 'ec-3', aac: 'mp4a.40.2' }, out = {}, seen = [];
+    var cand = { ac3: 'ac-3', eac3: 'ec-3', aac: 'mp4a.40.2', dts: 'mp4a.a9' }, out = {}, seen = [];
     for (var k in cand) {
-      var ok = force;
+      var ok = k === 'dts' ? location.search.indexOf('wasm=dtsnative') !== -1 : force;
       ok = ok || typeOk('video/mp4; codecs="avc1.640028,' + cand[k] + '"');
-      if (ok) out[k] = cand[k];
-      seen.push(cand[k] + (ok ? ' да' : ' нет'));
+      if (ok && !(drop && drop[cand[k]])) out[k] = cand[k];
+      seen.push(cand[k] + (ok ? ' да' : ' нет') + (ok && drop && drop[cand[k]] ? ' (не взял — в AC3)' : ''));
     }
-    if (!nativeLogged) { nativeLogged = true; tsLog('🧩 WASM: звук как есть (MSE, связка с H.264): ' + seen.join(', ')); }
+    if (out.dts) out.dca = out.dts;
+    var line = seen.join(', ');
+    if (nativeLogged !== line) { nativeLogged = line; tsLog('🧩 WASM: звук как есть (MSE, связка с H.264): ' + line); }
     return out;
   }
 
   /**
+   * VIDAA: звук как есть (E-AC3, DTS, AAC) телевизор объявил, а не взял —
+   * тот же файл с того же места, этот звук в AC3 с каналами (а не в AAC 2.0).
+   * AC3 как есть не взял — AC3 из кодера тоже не возьмёт: false, дальше AAC
+   */
+  function dropNative(codec, restartFn) {
+    if (!s.dtsToAc3 || s.nativeOff || !copiedAudio() || !codec || codec === 'ac-3') return false;
+    var drop = {}, k;
+    for (k in s.nativeDrop || {}) drop[k] = 1;
+    if (drop[codec]) return false;
+    drop[codec] = 1;
+    console.warn('🧩 WASM: звук ' + codec + ' как есть телевизор не взял — перекодирую в AC3');
+    restartFn({ nativeDrop: drop, forceSplit: false });
+    return true;
+  }
+
+  /**
    * Перекодировать звук в AC3 (Dolby Digital), сохраняя каналы (до 5.1), а
-   * не в AAC 2.0. На Tizen — для DTS/TrueHD, на VIDAA в режиме WASM — для DTS.
+   * не в AAC 2.0. На Tizen — для DTS/TrueHD, на VIDAA в режиме WASM — для
+   * всего, что телевизор сам не играет (TrueHD, DTS-HD, DTS, E-AC3…).
    * AC3 телевизор декодирует сам или отдаёт саундбару битстримом. Настройка
    * «Преобразовать DTS в Dolby Digital…» (app.js: setupDtsAc3Setting),
    * включена по умолчанию — хранится как «выключена». Связку видео + ac-3
@@ -397,10 +420,10 @@ var WasmPlayback = (function () {
     // ?wasm=mvp — отладка: совместимая сборка libav.js, как у браузеров до Chrome 75
     // Файл воркер читает только напрямую с TorrServer/MonoServer — не через сервер TorrStream
     st.worker.postMessage({ type: 'open', url: st.url, base: assetBase(), audio: st.opts.audio >= 0 ? st.opts.audio : 0, time: st.startTime,
-      mvp: location.search.indexOf('wasm=mvp') !== -1, native: st.nativeOff ? {} : (pcMode() ? pcNative(st) : nativeAudio()),
+      mvp: location.search.indexOf('wasm=mvp') !== -1, native: st.nativeOff ? {} : (pcMode() ? pcNative(st) : nativeAudio(st.nativeDrop)),
       // ПК: как есть — только то, что проверил pcNative (без «стерео — как есть»)
       nativeOnly: pcMode(),
-      // На VIDAA AC3 пробуем только для дорожки DTS.
+      // VIDAA (dtsToAc3): что ТВ играет сам — как есть, остальное — в AC3 с каналами
       encode: st.encode, opusLevel: st.opusLevel, dtsToAc3: st.dtsToAc3,
       // видео и звук отдельными потоками — в два SourceBuffer (см. splitWanted)
       split: st.split,
@@ -638,6 +661,8 @@ var WasmPlayback = (function () {
 
   function retryTvPlayback(reason) {
     if (!ac3Available()) return false;
+    // VIDAA: звук шёл как есть (DTS, E-AC3…) — сначала он же в AC3
+    if (s.info && dropNative(s.info.aCodec, restartAtPosition)) return true;
     if (!s.stock) {
       console.warn('🧩 WASM: ' + reason + ' — старый тракт с той же позиции');
       restartAtPosition({ stock: true });
@@ -743,6 +768,7 @@ var WasmPlayback = (function () {
       if (vOnly && audioFallback(m, 'связку ' + mime + ' MSE не берёт', 'MSE не берёт с ' + m.vCodec.split('.')[0])) return;
       // Звук шёл как есть (VIDAA, ПК) или в AC3 (Tizen), а связку не берёт —
       // тот же файл с перекодированием звука, без ошибки и с того же места
+      if (vOnly && dropNative(m.aCodec, function (f) { f.vCodecSeen = m.vCodec; restartWorker(f); })) return;
       if (vOnly && (/^(ac-3|ec-3)$/.test(m.aCodec || '') || copiedAudio()) && !s.nativeOff) {
         console.warn('🧩 WASM: звук ' + m.aCodec + ' не в связке с видео — перекодирую');
         restartWorker({ nativeOff: true, forceSplit: false, nativeCodec: m.aCodec, vCodecSeen: m.vCodec });
@@ -781,6 +807,7 @@ var WasmPlayback = (function () {
         // Раздельно с AC3 не взял — последний шанс: AAC 2.0 в одном буфере.
         // VIDAA: Dolby как есть — isTypeSupported сказал «да», а буфер не
         // открылся (как U06 со связкой) — тоже в AAC 2.0
+        if (!m.split && st === s && dropNative(m.aCodec, function (f) { f.vCodecSeen = m.vCodec; restartWorker(f); })) return;
         if ((m.split || /^(ac-3|ec-3)$/.test(m.aCodec || '') || copiedAudio()) && !st.nativeOff) {
           console.warn('🧩 WASM: ' + (m.split ? 'раздельные буферы' : 'буфер ' + m.aCodec) + ' — ' + e.message + ', перекодирую звук');
           restartWorker({ nativeOff: true, forceSplit: false, splitFailed: e.message, nativeCodec: m.aCodec, vCodecSeen: m.vCodec });

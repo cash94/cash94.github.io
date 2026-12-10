@@ -126,7 +126,7 @@ var opusLevel = 5; // сложность libopus (0–10), m.opusLevel
 // Версия воркера — в «Диагностику» и «Об устройстве»: сервер TorrStream отдаёт
 // воркер из своего кэша зеркала (5 мин), а без зеркала — свою копию из
 // установки, и тогда страница новее воркера. Повышать при заметных правках
-var WORKER_REV = '1.0.68-twoloop-o3';
+var WORKER_REV = '1.0.68-vidaa-ac3';
 var dec = null,
   enc = null,
   mux = null;
@@ -1363,15 +1363,23 @@ function _setupAudio() {
     }
     if (aIdx === undefined || aIdx < 0) return;
     var s = streams[aIdx];
-    outCodec = dtsToAc3 && !/^(dts|dca)$/.test(s.name) ? 'aac' : requestedCodec;
+    outCodec = requestedCodec;
     // Как есть — только то, что уже стерео и с настройкой кодека (extradata):
     // цель — AAC 2.0, а у AAC из TS (ADTS) настройки нет — mov пишет moov с
     // пустым esds, и Chrome не может разобрать поток. Остальное перекодируем.
     copyAudio = false;
+    // VIDAA (dtsToAc3): как есть — что телевизор играет сам (nativeAudio:
+    // AC3, E-AC3, AAC с настройкой, DTS без HD), остальное (TrueHD, DTS-HD,
+    // неподдержанные DTS/E-AC3, Opus…) — в AC3 с каналами. Смена дорожки на
+    // VIDAA — перезапуск плеера (switchAudio), так что строка кодека может быть любой
+    if (dtsToAc3) {
+      var hd = /^(dts|dca)$/.test(s.name) && (yield libav.AVCodecParameters_profile(s.codecpar)) >= 50; // FF_PROFILE_DTS_HD_HRA и выше
+      copyAudio = !!nativeAudio[s.name] && !hd && (s.name !== 'aac' || (yield libav.AVCodecParameters_extradata_size(s.codecpar)) >= 2);
+    }
     // Цель AC3: строка кодека в MSE (ac-3) не должна меняться при смене
     // дорожки — SourceBuffer заведён под неё. Поэтому как есть только сам AC3,
     // остальное (AAC, E-AC3, DTS…) — в AC3
-    if (outCodec === 'ac3') copyAudio = s.name === 'ac3';else if (nativeOnly) {
+    else if (outCodec === 'ac3') copyAudio = s.name === 'ac3';else if (nativeOnly) {
       // AAC без настройки кодека (ADTS) — только перекодировать
       copyAudio = !!nativeAudio[s.name] && (s.name !== 'aac' || (yield libav.AVCodecParameters_extradata_size(s.codecpar)) >= 2);
     } else if (nativeAudio[s.name] && s.name !== 'aac') copyAudio = true;else if (COPY_OK[s.name] || nativeAudio[s.name]) {
