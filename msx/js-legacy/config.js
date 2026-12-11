@@ -553,6 +553,10 @@ if (typeof window.isSeasonActive !== 'function') {
     winter: {
       from: [12, 1],
       to: [1, 31]
+    },
+    newyear: {
+      from: [12, 11],
+      to: [1, 17]
     }
   };
   window.isSeasonActive = function (name) {

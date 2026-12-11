@@ -329,6 +329,7 @@ function getPreloadPanel() {
     '<button type="button" class="preload-btn" data-action="play"><span class="preload-key">ОК</span>Смотреть сейчас</button>' +
     '</div>';
   var webs = buildPreloadSpiders(root);
+  var snow = buildPreloadSnow(root);
   document.body.appendChild(root);
   root.addEventListener('click', function (e) {
     var btn = e.target.closest ? e.target.closest('.preload-btn') : null;
@@ -346,7 +347,8 @@ function getPreloadPanel() {
     speed: root.querySelector('.preload-speed'),
     sepSpeed: root.querySelector('.preload-sep-speed'),
     percent: root.querySelector('.preload-percent'),
-    webs: webs
+    webs: webs,
+    snow: snow
   };
   return preloadPanelEls;
 }
@@ -569,6 +571,123 @@ function playbackPreloadTick(state) {
   });
 }
 
+// Новогодний сезон (SEASONS: newyear в index.html): весь прогрев идёт снег, а
+// когда буфер набран — в экран летит снежок, разбивается о него: пятно,
+// облачко снежной пыли, брызги разлетаются по дуге к краям экрана, а комья
+// налипают на экран и остаются до запуска фильма. Только после этого фильм
+// запускается. Всё — transform/opacity на потоке композитора; пока экран
+// скрыт (display: none), снег стоит.
+var PRELOAD_SNOW_FLAKES = 40;
+var PRELOAD_SNOWBALL_FLY_MS = 550;   // как transition у .preload-snowball
+var PRELOAD_SNOWBALL_MS = 1450;      // от броска до запуска фильма
+var PRELOAD_SNOW_DEBRIS = 36;        // брызги, улетают и тают
+var PRELOAD_SNOW_CLUMPS = 16;        // комья, налипают на экран
+
+/** Псевдослучайное 0…1, одинаковое от запуска к запуску */
+function preloadSnowRand(i, k) {
+  var x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+/** Слой снега и снежка; вне сезона — null */
+function buildPreloadSnow(root) {
+  if (typeof isSeasonActive !== 'function' || !isSeasonActive('newyear')) return null;
+  var layer = document.createElement('div');
+  layer.className = 'preload-snow';
+  for (var i = 0; i < PRELOAD_SNOW_FLAKES; i++) {
+    var size = 0.5 + preloadSnowRand(i, 1) * 1.1;          // vh
+    var dur = 13 - size * 5 + preloadSnowRand(i, 2) * 3;   // крупные (ближние) быстрее
+    var flake = document.createElement('div');
+    flake.className = 'preload-flake' + (i % 2 ? ' preload-flake-left' : '');
+    flake.style.left = (preloadSnowRand(i, 3) * 100).toFixed(2) + '%';
+    flake.style.width = flake.style.height = size.toFixed(2) + 'vh';
+    flake.style.opacity = (0.45 + size * 0.35).toFixed(2);
+    flake.style.webkitAnimationDuration = flake.style.animationDuration = dur.toFixed(2) + 's';
+    flake.style.webkitAnimationDelay = flake.style.animationDelay = (-preloadSnowRand(i, 4) * dur).toFixed(2) + 's';
+    layer.appendChild(flake);
+  }
+  // Как и пауки — под логотипом и плашкой
+  root.insertBefore(layer, root.querySelector('.preload-mark'));
+
+  // Снежок — поверх всего экрана
+  var hit = document.createElement('div');
+  hit.className = 'preload-snowhit';
+  hit.innerHTML = '<div class="preload-mist"></div><div class="preload-splat"></div><div class="preload-snowball"></div>';
+  var moves = [];
+  var j, ang, dist, size2, el;
+  // Брызги: внешний слой летит от центра (замедляясь), внутренний — вниз с
+  // ускорением; вместе выходит дуга, как у брошенного комка
+  for (j = 0; j < PRELOAD_SNOW_DEBRIS; j++) {
+    ang = (j / PRELOAD_SNOW_DEBRIS + preloadSnowRand(j, 5) * 0.04) * Math.PI * 2;
+    dist = 35 + preloadSnowRand(j, 6) * 75;                 // vh
+    size2 = 0.8 + preloadSnowRand(j, 7) * 2.8;              // vh
+    el = document.createElement('div');
+    el.className = 'preload-debris';
+    el.innerHTML = '<div class="preload-debris-fall"><div class="preload-debris-bit"></div></div>';
+    var bit = el.firstChild.firstChild;
+    bit.style.width = bit.style.height = size2.toFixed(2) + 'vh';
+    bit.style.marginLeft = bit.style.marginTop = (-size2 / 2).toFixed(2) + 'vh';
+    hit.appendChild(el);
+    moves.push({ el: el, to: 'translate(' + (Math.cos(ang) * dist * 1.5).toFixed(1) + 'vh,' + (Math.sin(ang) * dist).toFixed(1) + 'vh)' });
+    moves.push({ el: el.firstChild, to: 'translateY(' + (12 + preloadSnowRand(j, 8) * 30).toFixed(1) + 'vh)' });
+  }
+  // Комья: разлетаются по экрану и прилипают
+  for (j = 0; j < PRELOAD_SNOW_CLUMPS; j++) {
+    ang = (j / PRELOAD_SNOW_CLUMPS + preloadSnowRand(j, 9) * 0.05) * Math.PI * 2;
+    dist = 30 + preloadSnowRand(j, 10) * 50;                // vh
+    size2 = 3 + preloadSnowRand(j, 11) * 9;                 // vh
+    el = document.createElement('div');
+    el.className = 'preload-clump';
+    el.style.width = size2.toFixed(2) + 'vh';
+    el.style.height = (size2 * 0.8).toFixed(2) + 'vh';
+    el.style.marginLeft = (-size2 / 2).toFixed(2) + 'vh';
+    el.style.marginTop = (-size2 * 0.4).toFixed(2) + 'vh';
+    hit.appendChild(el);
+    moves.push({
+      el: el,
+      to: 'translate(' + (Math.cos(ang) * dist * 1.6).toFixed(1) + 'vh,' + (Math.sin(ang) * dist).toFixed(1) + 'vh) rotate(' +
+        Math.round(preloadSnowRand(j, 12) * 360) + 'deg)'
+    });
+  }
+  root.appendChild(hit);
+  return { layer: layer, hit: hit, moves: moves, timers: [] };
+}
+
+/** Снежок обратно в исходное положение, без анимации (новый запуск) */
+function resetPreloadSnowball() {
+  var snow = preloadPanelEls && preloadPanelEls.snow;
+  if (!snow) return;
+  for (var t = 0; t < snow.timers.length; t++) clearTimeout(snow.timers[t]);
+  snow.timers = [];
+  snow.hit.className = 'preload-snowhit preload-snowhit-instant';
+  for (var i = 0; i < snow.moves.length; i++) {
+    snow.moves[i].el.style.webkitTransform = '';
+    snow.moves[i].el.style.transform = '';
+  }
+  void snow.hit.offsetWidth;
+  snow.hit.className = 'preload-snowhit';
+}
+
+/**
+ * Бросок снежка в конце предзагрузки. Возвращает false вне сезона — тогда
+ * done не зовётся и фильм запускают сразу; иначе done — после брызг.
+ */
+function playPreloadSnowball(done) {
+  var snow = preloadPanelEls && preloadPanelEls.snow;
+  if (!snow) return false;
+  resetPreloadSnowball();
+  snow.hit.classList.add('preload-snowhit-fly');
+  snow.timers.push(setTimeout(function () {
+    snow.hit.classList.add('preload-snowhit-splat');
+    for (var i = 0; i < snow.moves.length; i++) {
+      snow.moves[i].el.style.webkitTransform = snow.moves[i].to;
+      snow.moves[i].el.style.transform = snow.moves[i].to;
+    }
+  }, PRELOAD_SNOWBALL_FLY_MS));
+  snow.timers.push(setTimeout(done, PRELOAD_SNOWBALL_MS));
+  return true;
+}
+
 /**
  * Закрыть окно. play = true — запускаем воспроизведение, false — отмена:
  * обрываем прогрев и останавливаем раздачу на TorrServer, чтобы негодная
@@ -595,6 +714,8 @@ function finishPlaybackPreload(state, play) {
   } else {
     tsLog('▶️ Предзагрузка завершена: ' + formatPreloadMb(state.loaded) + ' МБ');
   }
+  // Новый год: сначала снежок в экран, потом фильм
+  if (play && playPreloadSnowball(function () { state.resolve(true); })) return;
   state.resolve(play);
 }
 
@@ -835,6 +956,7 @@ function runPlaybackPreload(hash, fileId, title) {
     // Заливка логотипа и пауки — с нуля без анимации отката от прошлого запуска
     els.fill.style.transition = 'none';
     setPreloadSpiders(0, true);
+    resetPreloadSnowball();
     renderPlaybackPreload(state);
     void els.fill.offsetWidth;
     els.fill.style.transition = '';

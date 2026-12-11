@@ -214,6 +214,7 @@ function getPreloadPanel() {
   root.setAttribute('aria-live', 'polite');
   root.innerHTML = '<img class="preload-backdrop hidden" alt="">' + '<div class="preload-shade"></div>' + '<div class="preload-mark"><div class="preload-mark-bg"></div><div class="preload-mark-fill"></div></div>' + '<div class="preload-status">' + '<span class="preload-peers hidden"><svg class="preload-peers-icon" viewBox="0 0 24 24" aria-hidden="true">' + '<path d="M12 3v12m0 0 5-5m-5 5-5-5M5 19h14"></path></svg><span class="preload-peers-value"></span></span>' + '<span class="preload-sep preload-sep-peers hidden"></span>' + '<span class="preload-speed hidden"></span>' + '<span class="preload-sep preload-sep-speed hidden"></span>' + '<span class="preload-percent">0%</span>' + '</div>' + '<div class="preload-hint">' + '<button type="button" class="preload-btn" data-action="cancel"><span class="preload-key">←</span>Отменить</button>' + '<button type="button" class="preload-btn" data-action="play"><span class="preload-key">ОК</span>Смотреть сейчас</button>' + '</div>';
   var webs = buildPreloadSpiders(root);
+  var snow = buildPreloadSnow(root);
   document.body.appendChild(root);
   root.addEventListener('click', function (e) {
     var btn = e.target.closest ? e.target.closest('.preload-btn') : null;
@@ -231,7 +232,8 @@ function getPreloadPanel() {
     speed: root.querySelector('.preload-speed'),
     sepSpeed: root.querySelector('.preload-sep-speed'),
     percent: root.querySelector('.preload-percent'),
-    webs: webs
+    webs: webs,
+    snow: snow
   };
   return preloadPanelEls;
 }
@@ -427,6 +429,109 @@ function playbackPreloadTick(state) {
     schedulePlaybackPreloadTick(state, PRELOAD_POLL_MS);
   });
 }
+var PRELOAD_SNOW_FLAKES = 40;
+var PRELOAD_SNOWBALL_FLY_MS = 550;
+var PRELOAD_SNOWBALL_MS = 1450;
+var PRELOAD_SNOW_DEBRIS = 36;
+var PRELOAD_SNOW_CLUMPS = 16;
+function preloadSnowRand(i, k) {
+  var x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+function buildPreloadSnow(root) {
+  if (typeof isSeasonActive !== 'function' || !isSeasonActive('newyear')) return null;
+  var layer = document.createElement('div');
+  layer.className = 'preload-snow';
+  for (var i = 0; i < PRELOAD_SNOW_FLAKES; i++) {
+    var size = 0.5 + preloadSnowRand(i, 1) * 1.1;
+    var dur = 13 - size * 5 + preloadSnowRand(i, 2) * 3;
+    var flake = document.createElement('div');
+    flake.className = 'preload-flake' + (i % 2 ? ' preload-flake-left' : '');
+    flake.style.left = (preloadSnowRand(i, 3) * 100).toFixed(2) + '%';
+    flake.style.width = flake.style.height = size.toFixed(2) + 'vh';
+    flake.style.opacity = (0.45 + size * 0.35).toFixed(2);
+    flake.style.webkitAnimationDuration = flake.style.animationDuration = dur.toFixed(2) + 's';
+    flake.style.webkitAnimationDelay = flake.style.animationDelay = (-preloadSnowRand(i, 4) * dur).toFixed(2) + 's';
+    layer.appendChild(flake);
+  }
+  root.insertBefore(layer, root.querySelector('.preload-mark'));
+  var hit = document.createElement('div');
+  hit.className = 'preload-snowhit';
+  hit.innerHTML = '<div class="preload-mist"></div><div class="preload-splat"></div><div class="preload-snowball"></div>';
+  var moves = [];
+  var j, ang, dist, size2, el;
+  for (j = 0; j < PRELOAD_SNOW_DEBRIS; j++) {
+    ang = (j / PRELOAD_SNOW_DEBRIS + preloadSnowRand(j, 5) * 0.04) * Math.PI * 2;
+    dist = 35 + preloadSnowRand(j, 6) * 75;
+    size2 = 0.8 + preloadSnowRand(j, 7) * 2.8;
+    el = document.createElement('div');
+    el.className = 'preload-debris';
+    el.innerHTML = '<div class="preload-debris-fall"><div class="preload-debris-bit"></div></div>';
+    var bit = el.firstChild.firstChild;
+    bit.style.width = bit.style.height = size2.toFixed(2) + 'vh';
+    bit.style.marginLeft = bit.style.marginTop = (-size2 / 2).toFixed(2) + 'vh';
+    hit.appendChild(el);
+    moves.push({
+      el: el,
+      to: 'translate(' + (Math.cos(ang) * dist * 1.5).toFixed(1) + 'vh,' + (Math.sin(ang) * dist).toFixed(1) + 'vh)'
+    });
+    moves.push({
+      el: el.firstChild,
+      to: 'translateY(' + (12 + preloadSnowRand(j, 8) * 30).toFixed(1) + 'vh)'
+    });
+  }
+  for (j = 0; j < PRELOAD_SNOW_CLUMPS; j++) {
+    ang = (j / PRELOAD_SNOW_CLUMPS + preloadSnowRand(j, 9) * 0.05) * Math.PI * 2;
+    dist = 30 + preloadSnowRand(j, 10) * 50;
+    size2 = 3 + preloadSnowRand(j, 11) * 9;
+    el = document.createElement('div');
+    el.className = 'preload-clump';
+    el.style.width = size2.toFixed(2) + 'vh';
+    el.style.height = (size2 * 0.8).toFixed(2) + 'vh';
+    el.style.marginLeft = (-size2 / 2).toFixed(2) + 'vh';
+    el.style.marginTop = (-size2 * 0.4).toFixed(2) + 'vh';
+    hit.appendChild(el);
+    moves.push({
+      el: el,
+      to: 'translate(' + (Math.cos(ang) * dist * 1.6).toFixed(1) + 'vh,' + (Math.sin(ang) * dist).toFixed(1) + 'vh) rotate(' + Math.round(preloadSnowRand(j, 12) * 360) + 'deg)'
+    });
+  }
+  root.appendChild(hit);
+  return {
+    layer: layer,
+    hit: hit,
+    moves: moves,
+    timers: []
+  };
+}
+function resetPreloadSnowball() {
+  var snow = preloadPanelEls && preloadPanelEls.snow;
+  if (!snow) return;
+  for (var t = 0; t < snow.timers.length; t++) clearTimeout(snow.timers[t]);
+  snow.timers = [];
+  snow.hit.className = 'preload-snowhit preload-snowhit-instant';
+  for (var i = 0; i < snow.moves.length; i++) {
+    snow.moves[i].el.style.webkitTransform = '';
+    snow.moves[i].el.style.transform = '';
+  }
+  void snow.hit.offsetWidth;
+  snow.hit.className = 'preload-snowhit';
+}
+function playPreloadSnowball(done) {
+  var snow = preloadPanelEls && preloadPanelEls.snow;
+  if (!snow) return false;
+  resetPreloadSnowball();
+  snow.hit.classList.add('preload-snowhit-fly');
+  snow.timers.push(setTimeout(function () {
+    snow.hit.classList.add('preload-snowhit-splat');
+    for (var i = 0; i < snow.moves.length; i++) {
+      snow.moves[i].el.style.webkitTransform = snow.moves[i].to;
+      snow.moves[i].el.style.transform = snow.moves[i].to;
+    }
+  }, PRELOAD_SNOWBALL_FLY_MS));
+  snow.timers.push(setTimeout(done, PRELOAD_SNOWBALL_MS));
+  return true;
+}
 function finishPlaybackPreload(state, play) {
   if (activePlaybackPreload !== state) return;
   if (play && state.waiting) return;
@@ -450,6 +555,9 @@ function finishPlaybackPreload(state, play) {
   } else {
     tsLog('▶️ Предзагрузка завершена: ' + formatPreloadMb(state.loaded) + ' МБ');
   }
+  if (play && playPreloadSnowball(function () {
+    state.resolve(true);
+  })) return;
   state.resolve(play);
 }
 var PRELOAD_HOLD_MAX_MS = 45000;
@@ -624,6 +732,7 @@ function runPlaybackPreload(hash, fileId, title) {
     setPreloadMedia(state, title);
     els.fill.style.transition = 'none';
     setPreloadSpiders(0, true);
+    resetPreloadSnowball();
     renderPlaybackPreload(state);
     void els.fill.offsetWidth;
     els.fill.style.transition = '';

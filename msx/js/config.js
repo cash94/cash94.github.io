@@ -851,7 +851,8 @@ tsLog('📱 Платформа: ' + AppState.platform + (AppState.applePlatform 
 if (typeof window.isSeasonActive !== 'function') {
   window.SEASONS = {
     halloween: { from: [10, 24], to: [11, 1] },
-    winter: { from: [12, 1], to: [1, 31] }
+    winter: { from: [12, 1], to: [1, 31] },
+    newyear: { from: [12, 11], to: [1, 17] }
   };
   window.isSeasonActive = function (name) {
     var s = window.SEASONS[name];
