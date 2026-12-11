@@ -1741,6 +1741,16 @@ async function loadCatalog(key) {
         if (!catalogState.person) return;
         return loadPersonCatalog(catalogState.person.id, catalogState.person.name);
     }
+    // Подборка расширения (ряд «Студии» и т. п.) — возврат из карточки фильма
+    if (key === 'extlist') {
+        if (!catalogState.extList) return;
+        if (catalogState.currentCatalog === 'extlist' && catalogState.items.length > 0 &&
+            getCatalogGridEl() && getCatalogGridEl().querySelector('.torrent-card.catalog-card')) {
+            showCatalogGridView();
+            return;
+        }
+        return showExtListCatalog();
+    }
     if (!CATALOG_CONFIG[key]) return;
     AppState.openInRow = false;
 
@@ -2281,6 +2291,121 @@ function showEmptyPerson(personName) {
 
 window.openPersonCatalog = openPersonCatalog;
 window.loadPersonCatalog = loadPersonCatalog;
+
+/* ==================== ПОДБОРКА РАСШИРЕНИЯ ==================== */
+
+/*
+ * Сетка плитки из ряда расширения (TS.home.addRow, home.js): несколько
+ * подборок TMDB discover через /api/tmdb/discover (сервер 1.0.73+), склеенных
+ * по порядку, без повторов. Как фильмография: ключ один на все — 'extlist',
+ * что именно открыто — catalogState.extList; догрузки нет.
+ */
+var extListSeq = 0;
+
+function openExtListCatalog(spec) {
+    catalogState.extList = spec || null;
+    return showExtListCatalog();
+}
+
+/** Дата для фильтров «по сегодня»: значение 'today' меняется на ГГГГ-ММ-ДД */
+function extListToday() {
+    var d = new Date();
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+}
+
+function extListUrl(src) {
+    var q = 'type=' + encodeURIComponent(src.type);
+    var params = src.params || {};
+    for (var k in params) {
+        if (!params.hasOwnProperty(k)) continue;
+        var v = params[k] === 'today' ? extListToday() : params[k];
+        q += '&' + encodeURIComponent(k) + '=' + encodeURIComponent(v);
+    }
+    return SERVER_URL + '/api/tmdb/discover?' + q;
+}
+
+function showExtListCatalog() {
+    var spec = catalogState.extList;
+    if (!spec) return Promise.resolve();
+    abortCatalogRequests();
+    var seq = ++extListSeq;
+    catalogState.currentCatalog = 'extlist';
+    catalogState.cardElements = {};
+    catalogState.items = [];
+    catalogState.totalItems = 0;
+    catalogState.currentPage = 0;
+    catalogState.hasMore = false;
+    catalogState.isLoadingMore = false;
+    catalogState.loadedItemIds = {};
+    catalogState.loadedPostersCount = 0;
+    catalogState.posterLoadQueue = [];
+    catalogState.fullItems = null;
+    catalogState.fullItemsTruncated = false;
+    AppState.mediaType = 'movie';
+    AppState.openInRow = false;
+    AppState.backCurrentCatalog = 'extlist';
+    AppState.inSearch = 'catalog';
+    showCatalogLoading('Загрузка ' + (spec.title || 'подборки') + '...');
+
+    return loadExtListItems(spec.sources).then(function (r) {
+        if (seq !== extListSeq || catalogState.currentCatalog !== 'extlist') return;
+        var items = r.items;
+        if (!items.length) {
+            showEmptyExtList(spec, !r.answered);
+            return;
+        }
+        for (var i = 0; i < items.length; i++) catalogState.loadedItemIds[items[i].id] = true;
+        catalogState.items = items;
+        catalogState.totalItems = items.length;
+        renderCatalogGrid();
+        if (typeof invalidateFocusCache === 'function') invalidateFocusCache();
+        if (typeof updateFocusableElements === 'function') updateFocusableElements();
+    }).finally(function () {
+        hideCatalogLoading();
+    });
+}
+
+/**
+ * Подборки по порядку, склеенные без повторов: { items, answered } — answered
+ * сколько подборок ответило (0 — сервер старый или сети нет). Её же берёт
+ * баннер плитки на главной (CategoryBanners.register в home.js).
+ */
+function loadExtListItems(sources) {
+    return Promise.all(sources.map(function (src) {
+        return safeFetch(extListUrl(src), { timeout: 15000 });
+    })).then(function (res) {
+        var items = [], seen = {}, answered = 0;
+        for (var i = 0; i < res.length; i++) {
+            var d = res[i];
+            if (!d || !d.success || !d.items) continue;
+            answered++;
+            for (var j = 0; j < d.items.length; j++) {
+                var it = d.items[j];
+                var k = it.media_type + '_' + it.id;
+                if (!it.id || seen[k]) continue;
+                seen[k] = true;
+                items.push(it);
+            }
+        }
+        return { items: items, answered: answered };
+    });
+}
+
+function showEmptyExtList(spec, failed) {
+    var g = getCatalogGridEl();
+    if (!g) return;
+    showCatalogGridView();
+    g.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:60px 20px;">' +
+        '<div style="font-size:64px;margin-bottom:20px">🎬</div>' +
+        '<div style="font-size:18px;color:#aaa;margin-bottom:10px">' + escapeHtml(spec.title || 'Подборка') +
+        (failed ? ' — не загрузилась' : ' — пусто') + '</div>' +
+        '<div style="font-size:14px;color:#666">' + (failed
+            ? 'Проверьте подключение. Подборкам расширений нужен сервер TorrStream 1.0.73 или новее.'
+            : 'В этой подборке сейчас ничего нет') + '</div></div>';
+}
+
+window.openExtListCatalog = openExtListCatalog;
+window.loadExtListItems = loadExtListItems;
 
 function showEmptyHistory() {
     var g = getCatalogGridEl();
@@ -3996,6 +4121,19 @@ function addCatalogHeader(grid) {
     // Фильмографии в CATALOG_CONFIG нет: её имя меняется от актёра к актёру.
     // Ниже по функции идёт запрос к /api/catalogs за датой обновления — для
     // фильмографии там ничего нет и быть не может, поэтому выходим раньше.
+    if (catalogState.currentCatalog === 'extlist') {
+        var ext = catalogState.extList || {};
+        header.innerHTML =
+            '<div class="fg-col-5" style="display:flex;flex-direction:column;gap:5px">' +
+            '<span style="font-size:20px;font-weight:600;color:#4a9eff">' + escapeHtml(ext.title || 'Подборка') + '</span>' +
+            (ext.subtitle ? '<div class="fg-row-15" style="display:flex;gap:15px;font-size:12px;color:#aaa"><span>' +
+                escapeHtml(ext.subtitle) + '</span></div>' : '') +
+            '</div>' +
+            '<span style="font-size:14px;color:#aaa;background:rgba(0,0,0,0.3);padding:5px 12px;border-radius:20px">' +
+            catalogState.items.length + '</span>';
+        grid.appendChild(header);
+        return;
+    }
     if (catalogState.currentCatalog === 'person') {
         var pname = (catalogState.person && catalogState.person.name) || 'Фильмография';
         header.innerHTML =
@@ -9480,6 +9618,7 @@ function prepareGridUnderDetail(under) {
         catalogState.person = null;
         catalogState.currentCatalog = null;
         AppState.backCurrentCatalog = (r && r.catalogKey) || '';
+        if (r && r.extList) catalogState.extList = r.extList;
     }
     if (r) {
         catalogState.lastSelectedIndex = r.lastIndex || 0;
@@ -9502,6 +9641,7 @@ if (window.Nav) Nav.register('grid', {
         return {
             person: isPerson ? catalogState.person : null,
             catalogKey: isPerson ? null : catalogState.currentCatalog,
+            extList: catalogState.currentCatalog === 'extlist' ? catalogState.extList : null,
             lastIndex: catalogState.lastSelectedIndex,
             lastId: catalogState.lastSelectedId,
             storedIndex: stored,

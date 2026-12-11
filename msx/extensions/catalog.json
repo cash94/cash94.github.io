@@ -19,6 +19,11 @@
       "name": "Крупные часы",
       "description": "Часы в углу экрана заметнее: крупнее и с подложкой.",
       "url": "big-clock.js"
+    },
+    {
+      "name": "Студии",
+      "description": "Ряд под «Категориями» на главной: Netflix, Apple TV+, HBO, Prime Video, Disney+ и другие — новинки и хиты каждой студии.",
+      "url": "studios.js"
     }
   ]
 }

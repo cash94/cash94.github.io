@@ -29,6 +29,9 @@
     // key → список на эту сессию; key → идущая сборка
     var memory = {};
     var inflight = {};
+    // key → свой источник кандидатов (плитки рядов расширений, home.js):
+    // функция → Promise со списком элементов { id, media_type }
+    var sources = {};
 
     function serverUrl() {
         return (window.SERVER_URL || window.location.origin);
@@ -138,6 +141,9 @@
 
     /** Первые CB.CANDIDATES элементов категории: нужны только id и тип */
     function loadCandidates(key) {
+        if (sources[key]) {
+            return Promise.resolve(sources[key]()).then(function (items) { return items || []; }, function () { return []; });
+        }
         var cfg = (typeof CATALOG_CONFIG !== 'undefined') ? CATALOG_CONFIG[key] : null;
         if (!cfg || !cfg.url) return Promise.resolve([]);
         return fetchJson(cfg.url + '/items?from=0&limit=' + CB.CANDIDATES).then(function (d) {
@@ -273,8 +279,14 @@
         return dbClear();
     }
 
+    /** Источник кандидатов для ключа не из CATALOG_CONFIG (плитка ряда расширения) */
+    function register(key, loader) {
+        sources[key] = loader;
+    }
+
     window.CategoryBanners = {
         get: get,
+        register: register,
         peek: peek,
         clear: clear
     };

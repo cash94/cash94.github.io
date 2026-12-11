@@ -392,6 +392,14 @@
                 // когда TMDB ответит), null — карточка не открыта
                 detail: function () { return call('detail', {}); }
             },
+            // Свой ряд плиток на главной (home-row), по умолчанию под «Категориями».
+            // ОК на плитке открывает сетку подборок TMDB discover. spec: { id, title,
+            // after, tiles: [{ id, title, subtitle, color, color2, icon | text,
+            // sources: [{ type: 'movie' | 'tv', params: { with_networks: '213', … } }] }] }
+            home: {
+                addRow: function (spec) { return call('homeAddRow', { spec: copy(spec || {}) }); },
+                removeRow: function (id) { return call('homeRemoveRow', { id: String(id) }); }
+            },
             // Источник онлайн-просмотра: в карточке появится общая кнопка «Онлайн»
             // (одна на все такие расширения; источников несколько — приложение
             // спросит, какой). Нажали — событие 'online' { item } этому плагину
@@ -589,6 +597,7 @@
         if (st.styleEl && st.styleEl.parentNode) st.styleEl.parentNode.removeChild(st.styleEl);
         if (captureOwner === id) releaseCapture();
         if (extPlayback && extPlayback.st === st) finishExtPlayback('stopped');
+        if (st.homeRows && window.HomeScreen && typeof HomeScreen.removeExtRow === 'function') HomeScreen.removeExtRow(id);
         revertDom(st);
         delete running[id];
         renderDetailExtras();
@@ -749,7 +758,7 @@
     var CAPTURE_SCAN = 32;     // сколько элементов списка keys вообще разбираем
     // Что умеет этот мост — плагин сверяется с TS.info().features
     var FEATURES = ['capture-keys', 'focus-home-row', 'open-row', 'open-category', 'recommend',
-        'button-placement', 'button-style', 'online', 'player', 'detail'];
+        'button-placement', 'button-style', 'online', 'player', 'detail', 'home-row'];
 
     function handleOf(st, el) {
         if (st.ids) {
@@ -953,6 +962,93 @@
         return true;
     }
 
+    // ---------- TS.home.addRow: ряд плиток расширения на главной ----------
+    //
+    // Фильтры подборок — тот же белый список, что у /api/tmdb/discover
+    // (tmdbDiscoverSchema в lib/validation.js сервера): лишнее сервер всё равно
+    // отбросил бы, но расширению лучше узнать об ошибке сразу.
+    var HOME_ROW_LIMIT = 2;          // рядов на расширение
+    var HOME_TILE_LIMIT = 30;        // плиток в ряду
+    var HOME_SOURCE_LIMIT = 12;      // подборок на плитку
+    var DISCOVER_PARAMS = ['with_networks', 'with_companies', 'with_watch_providers', 'watch_region',
+        'with_watch_monetization_types', 'with_genres', 'without_genres', 'with_keywords', 'without_keywords',
+        'with_original_language', 'with_origin_country', 'sort_by', 'vote_count.gte', 'vote_average.gte',
+        'primary_release_date.gte', 'primary_release_date.lte', 'release_date.gte', 'release_date.lte',
+        'first_air_date.gte', 'first_air_date.lte'];
+    var DISCOVER_VALUE = /^[\w.,|:-]{1,120}$/;
+    var HOME_ID = /^[\w-]{1,40}$/;
+    var HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+    function cleanText(v, max, what) {
+        v = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+        if (!v && what) throw new Error('Нет ' + what);
+        return v.slice(0, max);
+    }
+
+    function cleanHomeSource(src) {
+        if (!src || (src.type !== 'movie' && src.type !== 'tv')) throw new Error('type подборки — movie или tv');
+        var params = {}, raw = src.params || {};
+        for (var k in raw) {
+            if (!raw.hasOwnProperty(k)) continue;
+            if (DISCOVER_PARAMS.indexOf(k) === -1) throw new Error('Фильтр ' + k + ' не поддерживается');
+            var v = String(raw[k]);
+            if (!DISCOVER_VALUE.test(v)) throw new Error('Недопустимое значение фильтра ' + k);
+            params[k] = v;
+        }
+        return { type: src.type, params: params };
+    }
+
+    function cleanHomeRow(spec) {
+        spec = spec || {};
+        var id = String(spec.id || '');
+        if (!HOME_ID.test(id)) throw new Error('id ряда — латиница, цифры, «-», «_»');
+        var after = spec.after == null ? 'categories' : String(spec.after);
+        if (!/^[\w:-]{1,80}$/.test(after)) throw new Error('Неверный after');
+        var tiles = spec.tiles;
+        if (!tiles || !tiles.length) throw new Error('Нет плиток');
+        if (tiles.length > HOME_TILE_LIMIT) throw new Error('Плиток больше ' + HOME_TILE_LIMIT);
+        var out = [], seen = {};
+        for (var i = 0; i < tiles.length; i++) {
+            var t = tiles[i] || {};
+            var tid = String(t.id || '');
+            if (!HOME_ID.test(tid) || seen[tid]) throw new Error('Неверный или повторный id плитки: ' + tid);
+            seen[tid] = true;
+            var c1 = t.color == null ? '#5a5f8a' : String(t.color);
+            var c2 = t.color2 == null ? '#1c1d33' : String(t.color2);
+            if (!HEX_COLOR.test(c1) || !HEX_COLOR.test(c2)) throw new Error('Цвет плитки — #rgb или #rrggbb');
+            var icon = t.icon == null ? '' : String(t.icon);
+            if (icon && !/^[a-z0-9-]{1,40}$/.test(icon)) throw new Error('Неверный значок ' + icon);
+            var srcs = t.sources;
+            if (!srcs || !srcs.length || srcs.length > HOME_SOURCE_LIMIT) {
+                throw new Error('У плитки ' + tid + ' от 1 до ' + HOME_SOURCE_LIMIT + ' подборок');
+            }
+            out.push({
+                id: tid, title: cleanText(t.title, 40, 'названия плитки'), subtitle: cleanText(t.subtitle, 80),
+                c1: c1, c2: c2, icon: icon, text: cleanText(t.text, 12),
+                sources: [].map.call(srcs, cleanHomeSource)
+            });
+        }
+        return { id: id, title: cleanText(spec.title, 60, 'названия ряда'), after: after, tiles: out };
+    }
+
+    function addHomeRow(st, spec) {
+        if (!window.HomeScreen || typeof HomeScreen.setExtRow !== 'function') throw new Error('Главная недоступна');
+        var clean = cleanHomeRow(spec);
+        st.homeRows = st.homeRows || {};
+        if (!st.homeRows[clean.id] && Object.keys(st.homeRows).length >= HOME_ROW_LIMIT) {
+            throw new Error('Рядов на главной у расширения не больше ' + HOME_ROW_LIMIT);
+        }
+        st.homeRows[clean.id] = true;
+        return HomeScreen.setExtRow(st.id, clean);
+    }
+
+    function removeHomeRow(st, id) {
+        id = String(id || '');
+        if (!HOME_ID.test(id) || !window.HomeScreen || typeof HomeScreen.removeExtRow !== 'function') return false;
+        if (st.homeRows) delete st.homeRows[id];
+        return HomeScreen.removeExtRow(st.id, id);
+    }
+
     /** TS.app.openCategory: категория каталога по ключу плитки (movie, tv, anime…) */
     function openHomeCategory(st, key) {
         key = String(key || '');
@@ -1120,6 +1216,10 @@
                 return openHomeRow(st, a.index);
             case 'openCategory':
                 return openHomeCategory(st, a.key);
+            case 'homeAddRow':
+                return addHomeRow(st, a.spec);
+            case 'homeRemoveRow':
+                return removeHomeRow(st, a.id);
             case 'screen':
                 return currentScreen();
             case 'item': {

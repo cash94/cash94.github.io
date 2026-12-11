@@ -6709,6 +6709,83 @@ html.legacy-browser #home-hero.home-hero-playing #home-hero-backdrop {
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0) 24%, rgba(0, 0, 0, 0) 40%, rgba(0, 0, 0, 0.45) 68%, rgba(0, 0, 0, 0.92) 97%, #000 100%);
 }
 
+/* ===== Объёмная главная (html.home-volume, «Внешний вид → Главная страница»)
+   Баннер — карточка со скруглением снизу и тенью, края кадра затемнены, под
+   рядами — подсветка цветами фильма (home.js: canvas 32×18, растянутый на экран).
+   Только статичные градиенты: ни filter, ни backdrop-filter — на слабых ТВ
+   они дорогие. «Плоская» — прежний вид: правила ниже не действуют, слой
+   подсветки спрятан. */
+#home-ambient {
+  display: none;
+}
+
+html.home-volume #content-home {
+  position: relative;
+}
+
+html.home-volume #content-home #home-hero,
+html.home-volume #content-home #home-rows {
+  position: relative;
+  z-index: 1;
+}
+
+/* Подсветка — от нижней кромки баннера (top ставит layoutHome) до низа экрана.
+   У кромки — чёрный, как низ баннера, чтобы стык не читался, ниже — цвета
+   фильма. Две canvas сменяют друг друга прозрачностью. */
+html.home-volume #home-ambient {
+  display: block;
+  position: absolute;
+  left: -16px;
+  right: -16px;
+  top: 0;
+  bottom: -16px;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.home-ambient-cv {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.8s ease;
+}
+
+.home-ambient-cv.home-ambient-on {
+  opacity: 0.85;
+}
+
+.home-ambient-shade {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.6) 30%, rgba(0, 0, 0, 0.35) 70%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+/* Баннер — карточка над подсветкой. Сверху он уходит под шапку, поэтому
+   скруглены только нижние углы */
+html.home-volume #content-home #home-hero {
+  margin-left: 0;
+  margin-right: 0;
+  border-radius: 0 0 22px 22px;
+  box-shadow: 0 22px 44px rgba(0, 0, 0, 0.75), 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Затемнение с виньеткой: края кадра темнее середины, слева мягкая подложка
+   под подписи. Низ — 0.8, не чистый чёрный, иначе нижняя кромка карточки
+   растворилась бы в тёмном верхе подсветки */
+html.home-volume #content-home #home-hero-shade {
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.25) 30%, rgba(0, 0, 0, 0) 52%),
+    radial-gradient(ellipse 75% 95% at 62% 38%, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.5) 100%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0) 24%, rgba(0, 0, 0, 0) 45%, rgba(0, 0, 0, 0.4) 72%, rgba(0, 0, 0, 0.8) 100%);
+}
+
 #home-hero-body {
   position: absolute;
   left: 56px;

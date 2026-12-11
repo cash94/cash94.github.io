@@ -51,6 +51,9 @@
         // Баннер главной сам включает трейлер, когда фокус постоял на карточке
         // (home.js спрашивает getHeroTrailers перед каждым отсчётом)
         heroTrailers: true,
+        // Главная: volume — баннер карточкой с тенью и подсветка цветами фильма
+        // под рядами (класс home-volume на <html>), flat — прежний плоский вид
+        homeStyle: 'volume',
         // Убрать кнопки оценок зрителей («Огонь», «Лайк», «Дизлайк», «Какашка»)
         // из карточки фильма: ни ставить, ни видеть варианты (catalog.js
         // спрашивает getHideUserRatings, когда показывает строку)
@@ -355,6 +358,7 @@
         s.heroTextScale = clampStep(s.heroTextScale, SLIDERS.heroTextScale);
         s.topbarScale = clampStep(s.topbarScale, SLIDERS.topbarScale);
         s.topbarStyle = s.topbarStyle === 'icons' ? 'icons' : 'text';
+        s.homeStyle = s.homeStyle === 'flat' ? 'flat' : 'volume';
         s.settingsScale = clampStep(s.settingsScale, SLIDERS.settingsScale);
         s.searchScale = clampStep(s.searchScale, SLIDERS.searchScale);
         s.focusColor = normalizeColor(s.focusColor);
@@ -844,6 +848,15 @@
             document.documentElement.classList.toggle('topbar-icons', currentSettings.topbarStyle === 'icons');
             topbarFitWidth = null;
         } catch (e) { }
+        // Объёмная главная — тоже классом на <html>; подсветку под рядами
+        // главная перерисует от текущего кадра сама (home.js: syncVolume)
+        try {
+            var vol = currentSettings.homeStyle !== 'flat';
+            if (document.documentElement.classList.contains('home-volume') !== vol) {
+                document.documentElement.classList.toggle('home-volume', vol);
+                if (window.HomeScreen && typeof HomeScreen.syncVolume === 'function') HomeScreen.syncVolume();
+            }
+        } catch (e) { }
         try { fitTopbarScale(); } catch (e) { }
         // Размер карточки/шрифт/плотность изменились — прежний замер высоты ряда
         // больше не годится. Снимаем его, чтобы заработал резерв из buildSettingsCss,
@@ -1193,6 +1206,12 @@
             '<label class="ui-checkbox" data-check="showYear"><input type="checkbox" id="ui-show-year"' + (currentSettings.showYear ? ' checked' : '') + '><span>Показывать год</span></label>' +
             '<label class="ui-checkbox" data-check="hideUserRatings"><input type="checkbox" id="ui-hide-user-ratings"' + (currentSettings.hideUserRatings ? ' checked' : '') + '><span>Убрать пользовательские оценки</span></label>' +
             '</div>' +
+
+            '<div class="ui-customizer-group"><h3>Главная страница</h3>' +
+            '<div class="ui-customizer-hint">Объёмная — баннер карточкой с тенью, под рядами мягкая подсветка цветами фильма. Плоская — ровный чёрный фон.</div>' +
+            '<div class="ui-customizer-options">' +
+            optionRow('homeStyle', [['volume', 'Объёмная'], ['flat', 'Плоская']]) +
+            '</div></div>' +
 
             '<div class="ui-customizer-group"><h3>Трейлеры на главной</h3>' +
             '<div class="ui-customizer-hint">Постояв на карточке 5 секунд, баннер главной сам включает её трейлер вместо картинки. Выключите, если это мешает или тормозит на слабом устройстве.</div>' +

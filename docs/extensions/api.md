@@ -12,7 +12,7 @@ TS.info();   // { id, appVersion, platform, features }
 ```
 `features` — что умеет этот TorrStream: `capture-keys`, `focus-home-row`,
 `open-row`, `open-category`, `recommend`, `button-placement`, `button-style`,
-`online`, `player`, `detail` (см. ниже). Версии с ним отвечают
+`online`, `player`, `detail`, `home-row` (см. ниже). Версии с ним отвечают
 `appVersion: 2`; на старых (`appVersion: 1`) поля нет — проверяйте, прежде чем
 пользоваться:
 ```js
@@ -248,6 +248,42 @@ TS.app.recommend({ catalogColumns: '4', heroTrailers: false });
 - `TS.keys.capture` возвращается приложению само по «Назад» и при смене
   экрана: в этот момент приходит `key` со значением `back`. Если «Назад» не в
   списке `keys`, он работает в приложении, но пульт возвращается так же.
+
+## Свой ряд на главной
+
+Ряд плиток под «Категориями» (`home-row`, сервер 1.0.73+). Плитка выглядит как
+плитка категории: градиент и надпись или значок. ОК открывает сетку фильмов из
+подборок TMDB discover, а пока фокус на плитке, баннер главной листает её фильмы
+с «‹ ›» и «Смотреть». Так устроено расширение «Студии».
+```js
+TS.home.addRow({
+  id: 'studios', title: 'Студии', after: 'categories',
+  tiles: [{
+    id: 'netflix', title: 'Netflix', subtitle: 'Новинки и хиты',
+    text: 'NETFLIX', color: '#e50914', color2: '#2a0306',   // или icon: 'film'
+    sources: [
+      { type: 'tv', params: { with_networks: '213', sort_by: 'popularity.desc' } },
+      { type: 'movie', params: { with_watch_providers: '8', watch_region: 'UA',
+        sort_by: 'primary_release_date.desc', 'primary_release_date.lte': 'today' } }
+    ]
+  }]
+});
+TS.home.removeRow('studios');
+```
+- `after` — ключ ряда из `TS.app.home()`, за которым встать (по умолчанию
+  `categories`). Повторный `addRow` с тем же `id` заменяет ряд.
+- Сетка плитки — подборки по порядку, без повторов, первая страница каждой.
+  Баннер берёт фильмы из первых трёх.
+- `params` — фильтры TMDB discover: `with_networks`, `with_companies`,
+  `with_watch_providers`, `watch_region`, `with_watch_monetization_types`,
+  `with_genres`, `without_genres`, `with_keywords`, `without_keywords`,
+  `with_original_language`, `with_origin_country`, `sort_by`, `vote_count.gte`,
+  `vote_average.gte`, `primary_release_date.gte|lte`, `release_date.gte|lte`,
+  `first_air_date.gte|lte`. Значения — буквы, цифры и `. , | : -`; `today` —
+  сегодняшняя дата.
+- Цвета — `#rgb` или `#rrggbb`, `icon` — имя значка uicons, `text` — до 12
+  знаков. Плиток до 30, подборок на плитку до 12, рядов у расширения до 2.
+- Выключили расширение — его ряды пропадают с главной.
 
 ## Онлайн-просмотр
 

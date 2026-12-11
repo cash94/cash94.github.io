@@ -873,7 +873,151 @@
     function loadRowItems(cfg) {
         if (cfg.source === 'history') return loadHistoryItems();
         if (cfg.source === 'categories') return loadCategoryTiles();
+        if (cfg.source === 'ext') {
+            extRowSig[cfg.key] = cfg.sig;
+            return Promise.resolve(cfg.tiles.slice());
+        }
         return loadCollectionItems(cfg);
+    }
+
+    // ==================== РЯДЫ РАСШИРЕНИЙ ====================
+    //
+    // TS.home.addRow (extensions.js): ряд плиток от расширения, например
+    // «Студии» под «Категориями». Плитка рисуется как плитка категории, ОК
+    // открывает сетку подборок TMDB discover (openExtListCatalog в catalog.js).
+    // Спецификацию проверяет extensions.js, здесь она уже чистая.
+
+    var extRows = [];       // cfg рядов: { key, owner, name, after, source: 'ext', tiles, sig }
+    var extRowSig = {};     // key → sig ряда, который сейчас на главной
+
+    /** HOME_ROWS + ряды расширений: каждый сразу за своим якорем (after) */
+    function withExtRows(cfgs) {
+        if (!extRows.length) return cfgs;
+        var out = cfgs.slice();
+        for (var i = 0; i < extRows.length; i++) {
+            var at = -1;
+            for (var j = 0; j < out.length; j++) if (out[j].key === extRows[i].after) { at = j; break; }
+            if (at === -1) for (j = 0; j < out.length; j++) if (out[j].key === 'categories') { at = j; break; }
+            out.splice(at === -1 ? out.length : at + 1, 0, extRows[i]);
+        }
+        return out;
+    }
+
+    function setExtRow(owner, spec) {
+        var key = 'ext:' + owner + ':' + spec.id;
+        var tiles = [];
+        for (var i = 0; i < spec.tiles.length; i++) {
+            var t = spec.tiles[i];
+            registerExtBanner(key + ':' + t.id, t);
+            tiles.push({ extTile: true, id: t.id, name: t.title, icon: t.icon, text: t.text, c1: t.c1, c2: t.c2,
+                extList: { id: key + ':' + t.id, title: t.title, subtitle: t.subtitle, sources: t.sources } });
+        }
+        var cfg = { key: key, owner: owner, name: spec.title, after: spec.after || 'categories', source: 'ext',
+            tiles: tiles, sig: JSON.stringify(spec) };
+        var found = false;
+        for (i = 0; i < extRows.length; i++) {
+            if (extRows[i].key === key) { extRows[i] = cfg; found = true; break; }
+        }
+        if (!found) extRows.push(cfg);
+        syncExtRows();
+        return true;
+    }
+
+    var extCatNames = {};   // 'ext:<ряд>:<плитка>' → название для баннера
+
+    /** Баннер плитки: первые подборки студии — кандидаты, как фильмы категории */
+    function registerExtBanner(listId, tile) {
+        var catKey = 'ext:' + listId;
+        extCatNames[catKey] = tile.title;
+        if (!window.CategoryBanners || typeof CategoryBanners.register !== 'function') return;
+        var sources = tile.sources.slice(0, 3);
+        CategoryBanners.register(catKey, function () {
+            if (typeof window.loadExtListItems !== 'function') return Promise.resolve([]);
+            return window.loadExtListItems(sources).then(function (r) { return r.items; });
+        });
+    }
+
+    /** Убрать ряд расширения (id не задан — все его ряды: расширение выключили) */
+    function removeExtRow(owner, id) {
+        var prefix = 'ext:' + owner + ':';
+        extRows = extRows.filter(function (cfg) {
+            return id == null ? cfg.key.indexOf(prefix) !== 0 : cfg.key !== prefix + id;
+        });
+        syncExtRows();
+        return true;
+    }
+
+    /**
+     * Привести собранную главную к extRows: новые ряды — за якорь, изменённые —
+     * заменить, лишние — убрать. Пока главная собирается, ждём: её сборка
+     * сама позовёт нас в конце (loadHomeRows → showHome).
+     */
+    function syncExtRows() {
+        if (!homeState.built || homeState.loading || !homeState.rowEls.length) return;
+        var container = el('home-rows');
+        if (!container) return;
+        var changed = false, i, idx;
+        // Лишние ряды
+        for (i = homeState.rowKeys.length - 1; i >= 0; i--) {
+            var rk = homeState.rowKeys[i];
+            if (rk.indexOf('ext:') !== 0) continue;
+            var keep = false;
+            for (var j = 0; j < extRows.length; j++) if (extRows[j].key === rk) { keep = true; break; }
+            if (!keep) { dropHomeRow(i); changed = true; }
+        }
+        for (i = 0; i < extRows.length; i++) {
+            var cfg = extRows[i];
+            idx = homeState.rowKeys.indexOf(cfg.key);
+            if (idx !== -1 && extRowSig[cfg.key] === cfg.sig) continue;
+            var items = cfg.tiles.slice();
+            extRowSig[cfg.key] = cfg.sig;
+            if (idx !== -1) {
+                var oldRow = homeState.rowEls[idx];
+                var hadFocus = !!oldRow.querySelector('.catalog-row-card.focused');
+                var col = Math.min(homeState.rowCols[idx] || 0, items.length - 1);
+                var row = createHomeRow(cfg, items, idx, 1);
+                row.className = oldRow.className;
+                oldRow.parentNode.replaceChild(row, oldRow);
+                homeState.rowCols[idx] = col;
+                if (hadFocus && isHomeFocusable()) focusCard(idx, col);
+            } else {
+                var at = homeState.rowKeys.indexOf(cfg.after);
+                if (at === -1) at = homeState.rowKeys.indexOf('categories');
+                idx = at === -1 ? homeState.rowKeys.length : at + 1;
+                // Соседа берём до createHomeRow: она сама встаёт в rowEls[idx]
+                var nextRow = homeState.rowEls[idx] || null;
+                container.insertBefore(createHomeRow(cfg, items, idx), nextRow);
+                if (idx <= homeState.activeRow) homeState.activeRow++;
+            }
+            changed = true;
+        }
+        if (changed) {
+            updateRowCounters();
+            invalidateFocus();
+        }
+    }
+
+    /** Убрать ряд с собранной главной; показанный ряд и фокус переезжают на соседа */
+    function dropHomeRow(index) {
+        var row = homeState.rowEls[index];
+        var hadFocus = !!(row && row.querySelector('.catalog-row-card.focused'));
+        if (row && row.parentNode) row.parentNode.removeChild(row);
+        delete homeState.data[homeState.rowKeys[index]];
+        delete extRowSig[homeState.rowKeys[index]];
+        homeState.rows.splice(index, 1);
+        homeState.rowEls.splice(index, 1);
+        homeState.rowKeys.splice(index, 1);
+        homeState.rowCols.splice(index, 1);
+        if (index < homeState.activeRow) {
+            homeState.activeRow--;
+        } else if (index === homeState.activeRow) {
+            var next = Math.min(index, homeState.rowEls.length - 1);
+            homeState.activeRow = -1;
+            if (next >= 0) {
+                setActiveRow(next);
+                if (hadFocus && isHomeFocusable()) focusCard(next, homeState.rowCols[next] || 0);
+            }
+        }
     }
 
     // ==================== БАННЕР: РАЗМЕТКА ====================
@@ -945,6 +1089,7 @@
         var rows = el('home-rows');
         if (rows) screen.insertBefore(hero, rows);
         else screen.appendChild(hero);
+        setupHeroFx(screen);
 
         hero.addEventListener('click', function (e) {
             if (!e.target.closest) return;
@@ -1045,6 +1190,73 @@
             box.appendChild(img);
         }
         box.classList.remove('home-hero-empty');
+        heroFxBackdrop(img);
+    }
+
+    // ==================== ОБЪЁМНАЯ ГЛАВНАЯ ====================
+    //
+    // «Внешний вид → Главная страница: Объёмная» (ui-customizer.js, класс
+    // home-volume на <html>): баннер — карточка с тенью и затемнёнными краями,
+    // под рядами — подсветка цветами текущего фильма. Размытие подсветки
+    // бесплатное: кадр рисуется в canvas 32×18, CSS растягивает его на экран.
+    // Ни filter: blur, ни backdrop-filter — на слабых ТВ они дорогие.
+    var heroAmbient = null;     // { box, cv: [canvas, canvas], cur, tmp }
+
+    function homeVolumeOn() {
+        return document.documentElement.classList.contains('home-volume');
+    }
+
+    /** Слой подсветки под рядами; при «Плоской» его прячет CSS */
+    function setupHeroFx(screen) {
+        var box = document.createElement('div');
+        box.id = 'home-ambient';
+        box.setAttribute('aria-hidden', 'true');
+        var cv = [];
+        for (var i = 0; i < 2; i++) {
+            var c = document.createElement('canvas');
+            c.width = 32;
+            c.height = 18;
+            c.className = 'home-ambient-cv';
+            box.appendChild(c);
+            cv.push(c);
+        }
+        var shade = document.createElement('div');
+        shade.className = 'home-ambient-shade';
+        box.appendChild(shade);
+        screen.insertBefore(box, screen.firstChild);
+        var tmp = document.createElement('canvas');
+        tmp.width = 128;
+        tmp.height = 72;
+        heroAmbient = { box: box, cv: cv, cur: 0, tmp: tmp };
+    }
+
+    function heroFxBackdrop(img) {
+        if (!heroAmbient || !homeVolumeOn() || !img.complete || !img.naturalWidth) return;
+        var a = heroAmbient;
+        var next = a.cv[a.cur ^ 1];
+        try {
+            // В два шага: сразу в 32×18 браузер берёт лишь редкие пиксели кадра,
+            // и цвет выходил случайным; через 128×72 — честное среднее
+            var t = a.tmp.getContext('2d');
+            t.drawImage(img, 0, 0, 128, 72);
+            next.getContext('2d').drawImage(a.tmp, 0, 0, 32, 18);
+        } catch (e) { return; }
+        next.classList.add('home-ambient-on');
+        a.cv[a.cur].classList.remove('home-ambient-on');
+        a.cur ^= 1;
+    }
+
+    function heroFxClear() {
+        if (!heroAmbient) return;
+        heroAmbient.cv[0].classList.remove('home-ambient-on');
+        heroAmbient.cv[1].classList.remove('home-ambient-on');
+    }
+
+    /** Переключили «Объёмная / Плоская» на ходу: подсветка — от кадра на экране */
+    function syncHomeVolume() {
+        if (!homeVolumeOn()) { heroFxClear(); return; }
+        var img = document.querySelector('#home-hero-backdrop > .home-hero-bd-img');
+        if (img) heroFxBackdrop(img);
     }
 
     /**
@@ -1056,6 +1268,7 @@
         if (!box) return;
         while (box.firstChild) box.removeChild(box.firstChild);
         box.classList.add('home-hero-empty');
+        heroFxClear();
     }
 
     /** Тот же путь на других зеркалах — по порядку обхода getTmdbNextMirrorUrl */
@@ -1656,7 +1869,7 @@
 
     function categoryName(key) {
         var cfg = (typeof CATALOG_CONFIG !== 'undefined') ? CATALOG_CONFIG[key] : null;
-        return (cfg && cfg.name) || '';
+        return (cfg && cfg.name) || extCatNames[key] || '';
     }
 
     /** Дебаунс, как у setHeroItem: пролистывая ряд, категорию меняем один раз */
@@ -2513,6 +2726,8 @@
             // Значок категории — треть высоты плитки, водяной знак — больше самой плитки
             '.home-cat-mark{font-size:' + Math.round(g.imgH * 0.34) + 'px}' +
             '.home-cat-text{font-size:' + Math.round(g.imgH * 0.3) + 'px}' +
+            // Длинная надпись плитки расширения («Paramount+») — мельче, чтобы влезла
+            '.home-cat-text.home-cat-long{font-size:' + Math.round(g.imgH * 0.2) + 'px}' +
             '.home-cat-watermark{font-size:' + Math.round(g.imgH * 1.15) + 'px}';
     }
 
@@ -2620,6 +2835,8 @@
         applyCardCss(tile);
         hero.style.marginTop = (-heroTop) + 'px';
         hero.style.height = (heroH + heroTop) + 'px';
+        // Подсветка объёмной главной — от нижней кромки баннера
+        if (heroAmbient) heroAmbient.box.style.top = heroH + 'px';
         // Высота баннера сменилась, а трейлер играет — вписываем кадр заново.
         // Чтение после записей, но только пока идёт трейлер: это редкость.
         if (homeState.hero.video) fitTrailerBox(homeState.hero.video);
@@ -2749,6 +2966,31 @@
             '<i class="fi fi-rr-' + a.icon + ' home-cat-watermark"></i>' + mark + '</div>';
     }
 
+    /** Плитка ряда расширения — как плитка категории, цвета и значок от расширения */
+    function createExtTile(item, key, index) {
+        var card = document.createElement('div');
+        card.className = 'torrent-card catalog-card catalog-row-card home-card home-cat-tile';
+        card.dataset.homeKey = key;
+        card.dataset.itemIndex = index;
+        // Ключ категории баннера: плитка ведёт себя как плитка категории —
+        // фильмы студии в баннере, «‹ ›», «Смотреть» (CategoryBanners.register)
+        card.dataset.homeCat = 'ext:' + item.extList.id;
+        card.dataset.title = item.name;
+        card.dataset.posterLoaded = '1';
+        var icon = item.icon || 'film';
+        var label = item.text || item.name;
+        var mark = item.icon && !item.text
+            ? '<i class="fi fi-rr-' + icon + ' home-cat-mark"></i>'
+            : '<span class="home-cat-mark home-cat-text' + (label.length > 7 ? ' home-cat-long' : '') + '">' + esc(label) + '</span>';
+        card.innerHTML =
+            '<div class="torrent-poster">' +
+            '<div class="row-poster-img"><div class="home-cat-art" style="--cat-c1:' + item.c1 + ';--cat-c2:' + item.c2 + '">' +
+            '<i class="fi fi-rr-' + icon + ' home-cat-watermark"></i>' + mark + '</div></div>' +
+            '</div>' +
+            '<div class="home-tile-label">' + esc(item.name) + '</div>';
+        return card;
+    }
+
     function createHomeRow(cfg, items, index, replaceCount) {
         var row = document.createElement('section');
         // Ряд появляется скрытым: показан всегда ровно один, его выбирает
@@ -2789,6 +3031,8 @@
         for (var i = 0; i < items.length; i++) {
             var card = items[i].catKey
                 ? createCategoryTile(items[i], cfg.key, i)
+                : items[i].extTile
+                ? createExtTile(items[i], cfg.key, i)
                 : createHomeCard(items[i], cfg.key, i);
             track.appendChild(card);
             cards.push(card);
@@ -3579,7 +3823,7 @@
      *     проявляется (Animations.beginContentEnter / playContentEnter).
      * Только opacity и transform; постеры, как и раньше, проявляются сами.
      */
-    function openCategory(catKey, key, index) {
+    function openCategory(catKey, key, index, extList) {
         homeState.lastRowKey = key;
         homeState.lastColIndex = index;
         if (typeof window.loadCatalog !== 'function') return true;
@@ -3616,7 +3860,9 @@
             if (canFade) anim.resetFade(homeEl);
             // Фокус на первую карточку — сами, как вкладка «Избранное» (app.js):
             // loadCatalog его не ставит, и пульт ждал бы подстраховку фокуса
-            Promise.resolve(window.loadCatalog(catKey)).then(function () {
+            var load = extList && typeof window.openExtListCatalog === 'function'
+                ? window.openExtListCatalog(extList) : window.loadCatalog(catKey);
+            Promise.resolve(load).then(function () {
                 if (canFade && grid) anim.playContentEnter(grid);
                 setTimeout(function () {
                     if (!window.AppState || AppState.currentScreen !== 'catalog') return;
@@ -3721,6 +3967,7 @@
 
     function openHomeItem(item, key, index) {
         if (item && item.catKey) return openCategory(item.catKey, key, index);
+        if (item && item.extList) return openCategory('extlist', key, index, item.extList);
         homeState.lastRowKey = key;
         homeState.lastColIndex = index;
         if (window.Nav) Nav.push('detail', Nav.detailData(item, index));
@@ -4130,9 +4377,10 @@
         var container = el('home-rows');
         if (!container) return Promise.resolve(false);
 
-        var cfgs = HOME_ROWS.filter(function (cfg) {
+        var cfgs = withExtRows(HOME_ROWS.filter(function (cfg) {
             return !cfg.season || isSeasonActive(cfg.season);
-        });
+        }));
+        extRowSig = {};
         var results = new Array(cfgs.length);
         var nextToLoad = 0, nextToRender = 0;
         var activeLoads = 0, completedLoads = 0, renderedRows = 0;
@@ -4321,6 +4569,7 @@
             loadHomeRows().then(function (ok) {
                 homeState.loading = false;
                 homeState.built = !!ok;
+                syncExtRows();
                 scheduleTrendingCheck();
             });
             return true;
@@ -5297,6 +5546,9 @@
         show: showHome,
         openCategory: openCategoryByKey,   // extensions.js: TS.app.openCategory
         openRow: openRowByIndex,           // extensions.js: TS.app.openRow
+        setExtRow: setExtRow,              // extensions.js: TS.home.addRow
+        syncVolume: syncHomeVolume,        // ui-customizer.js: «Главная страница»
+        removeExtRow: removeExtRow,        // extensions.js: TS.home.removeRow и выключение
         isActive: isHomeVisible,
         isFocusable: isHomeFocusable,
         ensureFocus: ensureHomeFocus,
