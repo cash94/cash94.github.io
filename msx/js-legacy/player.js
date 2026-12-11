@@ -1286,7 +1286,13 @@ function _loadTimecodeFromServer() {
       var response = yield fetchWithTimeout(SERVER_URL + '/api/timecode/get?hash=' + hash + '&fileId=' + fileId + '&clientId=' + encodeURIComponent(savedClientId) + (mediaKey ? '&mediaKey=' + encodeURIComponent(mediaKey) : ''));
       if (response.ok) {
         var data = yield response.json();
-        if (data.success && data.timecode > 0) return data.timecode;
+        if (data.success && data.timecode > 0) {
+          lastTimecodeDuration = {
+            key: String(hash).toLowerCase() + ':' + fileId,
+            duration: data.duration || 0
+          };
+          return data.timecode;
+        }
       }
     } catch (error) {
       console.error('Ошибка загрузки таймкода:', error);
@@ -1294,6 +1300,35 @@ function _loadTimecodeFromServer() {
     return 0;
   });
   return _loadTimecodeFromServer.apply(this, arguments);
+}
+var lastTimecodeDuration = {
+  key: '',
+  duration: 0
+};
+function timecodeDurationFor(_x7, _x8) {
+  return _timecodeDurationFor.apply(this, arguments);
+}
+function _timecodeDurationFor() {
+  _timecodeDurationFor = _asyncToGenerator(function* (hash, fileId) {
+    var key = String(hash).toLowerCase() + ':' + fileId;
+    if (lastTimecodeDuration.key === key && lastTimecodeDuration.duration > 0) return lastTimecodeDuration.duration;
+    try {
+      var mediaKey = getTimecodeMediaKey(hash, fileId);
+      var response = yield fetchWithTimeout(SERVER_URL + '/api/timecode/get?hash=' + hash + '&fileId=' + fileId + '&clientId=' + encodeURIComponent(localStorage.getItem('clientId')) + (mediaKey ? '&mediaKey=' + encodeURIComponent(mediaKey) : ''), {}, 3000);
+      if (response.ok) {
+        var data = yield response.json();
+        if (data.success && data.duration > 0) {
+          lastTimecodeDuration = {
+            key: key,
+            duration: data.duration
+          };
+          return data.duration;
+        }
+      }
+    } catch (e) {}
+    return 0;
+  });
+  return _timecodeDurationFor.apply(this, arguments);
 }
 function currentTimecodeMediaKey() {
   try {
@@ -1345,7 +1380,7 @@ function isPositionInBuffer(targetTime) {
   }
   return false;
 }
-function seekStream(_x7, _x8) {
+function seekStream(_x9, _x0) {
   return _seekStream.apply(this, arguments);
 }
 function _seekStream() {
@@ -1574,7 +1609,7 @@ function _seekStream() {
                 throw error;
               }
             });
-            return function retrySeek(_x108, _x109) {
+            return function retrySeek(_x110, _x111) {
               return _ref2.apply(this, arguments);
             };
           }();
@@ -1616,7 +1651,7 @@ function extractVideoFiles(files) {
   var videoFiles = window.pickPlayableVideoFiles(files);
   return typeof window.sortEpisodeFiles === 'function' ? window.sortEpisodeFiles(videoFiles) : videoFiles;
 }
-function resolveTorrentWithFiles(_x9, _x0, _x1) {
+function resolveTorrentWithFiles(_x1, _x10, _x11) {
   return _resolveTorrentWithFiles.apply(this, arguments);
 }
 function _resolveTorrentWithFiles() {
@@ -1705,7 +1740,7 @@ function launchedTorrent(hash) {
   };
 }
 var episodesLoadSeq = 0;
-function loadEpisodesInfo(_x10, _x11) {
+function loadEpisodesInfo(_x12, _x13) {
   return _loadEpisodesInfo.apply(this, arguments);
 }
 function _loadEpisodesInfo() {
@@ -1794,7 +1829,7 @@ function isSeriesTorrent(torrent, videoFiles) {
   }
   return false;
 }
-function fetchSkipData(_x12, _x13, _x14) {
+function fetchSkipData(_x14, _x15, _x16) {
   return _fetchSkipData.apply(this, arguments);
 }
 function _fetchSkipData() {
@@ -1854,7 +1889,7 @@ function torrentVideoFiles(torrent) {
   }
   return extractVideoFiles(files);
 }
-function ensureTorrentLoaded(_x15, _x16, _x17) {
+function ensureTorrentLoaded(_x17, _x18, _x19) {
   return _ensureTorrentLoaded.apply(this, arguments);
 }
 function _ensureTorrentLoaded() {
@@ -1901,7 +1936,7 @@ function findLoadedTorrent(hash) {
   }
   return null;
 }
-function getTorrentFileLength(_x18, _x19, _x20) {
+function getTorrentFileLength(_x20, _x21, _x22) {
   return _getTorrentFileLength.apply(this, arguments);
 }
 function _getTorrentFileLength() {
@@ -2076,7 +2111,7 @@ function looksLikeMovieCollection(torrent, videoFiles) {
   }
   return true;
 }
-function buildCollectionMap(_x21) {
+function buildCollectionMap(_x23) {
   return _buildCollectionMap.apply(this, arguments);
 }
 function _buildCollectionMap() {
@@ -2259,7 +2294,7 @@ function renderEpisodesList() {
   episodesList.innerHTML = html;
   setupEpisodesListDelegation();
 }
-function switchToEpisode(_x22, _x23) {
+function switchToEpisode(_x24, _x25) {
   return _switchToEpisode.apply(this, arguments);
 }
 function _switchToEpisode() {
@@ -3006,7 +3041,7 @@ function setResumeHasNext(resume, hasNext) {
   if (resume && resume.hash) resumeNextKnown[resumeNextKey(resume)] = !!hasNext;
 }
 window.setResumeHasNext = setResumeHasNext;
-function checkResumeHasNext(_x24) {
+function checkResumeHasNext(_x26) {
   return _checkResumeHasNext.apply(this, arguments);
 }
 function _checkResumeHasNext() {
@@ -3029,7 +3064,7 @@ function _checkResumeHasNext() {
 window.checkResumeHasNext = checkResumeHasNext;
 var REWATCH_CLEAR_PARALLEL = 6;
 var REWATCH_WAIT_MS = 6000;
-function clearEpisodeTimecodes(_x25, _x26, _x27) {
+function clearEpisodeTimecodes(_x27, _x28, _x29) {
   return _clearEpisodeTimecodes.apply(this, arguments);
 }
 function _clearEpisodeTimecodes() {
@@ -3066,7 +3101,7 @@ function _clearEpisodeTimecodes() {
   });
   return _clearEpisodeTimecodes.apply(this, arguments);
 }
-function prepareSeriesRewatch(_x28, _x29, _x30) {
+function prepareSeriesRewatch(_x30, _x31, _x32) {
   return _prepareSeriesRewatch.apply(this, arguments);
 }
 function _prepareSeriesRewatch() {
@@ -3227,7 +3262,7 @@ function findSameTitleSource(item, resume) {
   }
   return null;
 }
-function findResumeSource(_x31, _x32) {
+function findResumeSource(_x33, _x34) {
   return _findResumeSource.apply(this, arguments);
 }
 function _findResumeSource() {
@@ -3252,7 +3287,7 @@ function _findResumeSource() {
   });
   return _findResumeSource.apply(this, arguments);
 }
-function loadResumeEpisodes(_x33, _x34) {
+function loadResumeEpisodes(_x35, _x36) {
   return _loadResumeEpisodes.apply(this, arguments);
 }
 function _loadResumeEpisodes() {
@@ -3387,7 +3422,7 @@ function pickSeasonEpisode(torrent, files, start, season) {
     seek: 0
   };
 }
-function findSeriesStart(_x35, _x36) {
+function findSeriesStart(_x37, _x38) {
   return _findSeriesStart.apply(this, arguments);
 }
 function _findSeriesStart() {
@@ -3425,7 +3460,7 @@ function _findSeriesStart() {
 }
 window.findSeriesStart = findSeriesStart;
 var SERIES_PICKER_RESUME_WAIT_MS = 1500;
-function seriesPickerFiles(_x37, _x38) {
+function seriesPickerFiles(_x39, _x40) {
   return _seriesPickerFiles.apply(this, arguments);
 }
 function _seriesPickerFiles() {
@@ -3456,7 +3491,7 @@ function pauseMs(ms) {
     setTimeout(resolve, ms);
   });
 }
-function waitSeasonFiles(_x39, _x40, _x41) {
+function waitSeasonFiles(_x41, _x42, _x43) {
   return _waitSeasonFiles.apply(this, arguments);
 }
 function _waitSeasonFiles() {
@@ -3495,7 +3530,7 @@ function bestPickTitle(item) {
   }
   return t || '';
 }
-function playBestPick(_x42, _x43, _x44, _x45) {
+function playBestPick(_x44, _x45, _x46, _x47) {
   return _playBestPick.apply(this, arguments);
 }
 function _playBestPick() {
@@ -3578,7 +3613,7 @@ function _playBestPick() {
   return _playBestPick.apply(this, arguments);
 }
 window.playBestPick = playBestPick;
-function playOpenedTorrent(_x46, _x47, _x48, _x49, _x50, _x51, _x52) {
+function playOpenedTorrent(_x48, _x49, _x50, _x51, _x52, _x53, _x54) {
   return _playOpenedTorrent.apply(this, arguments);
 }
 function _playOpenedTorrent() {
@@ -3625,7 +3660,7 @@ function _playOpenedTorrent() {
   return _playOpenedTorrent.apply(this, arguments);
 }
 var RESUME_RESTORE_WAIT_MS = 30000;
-function restoreResumeSource(_x53, _x54) {
+function restoreResumeSource(_x55, _x56) {
   return _restoreResumeSource.apply(this, arguments);
 }
 function _restoreResumeSource() {
@@ -3680,7 +3715,7 @@ function _restoreResumeSource() {
   });
   return _restoreResumeSource.apply(this, arguments);
 }
-function resumeWatching(_x55, _x56, _x57) {
+function resumeWatching(_x57, _x58, _x59) {
   return _resumeWatching.apply(this, arguments);
 }
 function _resumeWatching() {
@@ -3954,7 +3989,7 @@ function showPlayerHint(message, durationMs) {
     playerHint.textContent = DEFAULT_PLAYER_HINT;
   }, durationMs || 4000);
 }
-function preparePlaybackMetadata(_x58, _x59, _x60, _x61) {
+function preparePlaybackMetadata(_x60, _x61, _x62, _x63) {
   return _preparePlaybackMetadata.apply(this, arguments);
 }
 function _preparePlaybackMetadata() {
@@ -4014,7 +4049,7 @@ function _preparePlaybackMetadata() {
   });
   return _preparePlaybackMetadata.apply(this, arguments);
 }
-function initGstPlayback(_x62, _x63, _x64) {
+function initGstPlayback(_x64, _x65, _x66) {
   return _initGstPlayback.apply(this, arguments);
 }
 function _initGstPlayback() {
@@ -4238,7 +4273,7 @@ function tizenTrackNeedsWasm(index) {
     audioUnsupported: true
   });
 }
-function restartDirectInWasm(_x65, _x66) {
+function restartDirectInWasm(_x67, _x68) {
   return _restartDirectInWasm.apply(this, arguments);
 }
 function _restartDirectInWasm() {
@@ -4295,7 +4330,7 @@ function showWasmUnsupported(code, msg) {
   }
   if (typeof window.showErrorBanner === 'function') window.showErrorBanner(title, text);else alert(title);
 }
-function initTranscodingOffPlayback(_x67, _x68, _x69, _x70) {
+function initTranscodingOffPlayback(_x69, _x70, _x71, _x72) {
   return _initTranscodingOffPlayback.apply(this, arguments);
 }
 function _initTranscodingOffPlayback() {
@@ -4473,7 +4508,7 @@ function _initTranscodingOffPlayback() {
   });
   return _initTranscodingOffPlayback.apply(this, arguments);
 }
-function initServerProxyPlayback(_x71, _x72, _x73) {
+function initServerProxyPlayback(_x73, _x74, _x75) {
   return _initServerProxyPlayback.apply(this, arguments);
 }
 function _initServerProxyPlayback() {
@@ -4752,7 +4787,7 @@ function cancelPlaybackLaunch() {
   cancelCurrentPlayback();
 }
 window.cancelPlaybackLaunch = cancelPlaybackLaunch;
-function startHLSPlayback(_x74, _x75, _x76, _x77, _x78, _x79, _x80) {
+function startHLSPlayback(_x76, _x77, _x78, _x79, _x80, _x81, _x82) {
   return _startHLSPlayback.apply(this, arguments);
 }
 function _startHLSPlayback() {
@@ -4767,7 +4802,7 @@ function _startHLSPlayback() {
   });
   return _startHLSPlayback.apply(this, arguments);
 }
-function startHLSPlaybackNow(_x81, _x82, _x83, _x84, _x85, _x86, _x87) {
+function startHLSPlaybackNow(_x83, _x84, _x85, _x86, _x87, _x88, _x89) {
   return _startHLSPlaybackNow.apply(this, arguments);
 }
 function _startHLSPlaybackNow() {
@@ -4796,7 +4831,17 @@ function _startHLSPlaybackNow() {
           resumeAt = yield loadTimecodeFromServer(preloadRef.hash, preloadRef.fileId);
           if (!isPlaybackPreloadActive()) return false;
         }
-        if (resumeAt > 0) {
+        var resumePos = 0;
+        if (resumeAt > 0 && typeof monoServerPreloadPos === 'function' && monoServerPreloadPos()) {
+          if (!isPlaybackPreloadActive()) runPlaybackPreload(preloadRef.hash, null, preloadTitle);
+          var resumeDuration = yield timecodeDurationFor(preloadRef.hash, preloadRef.fileId);
+          if (!isPlaybackPreloadActive()) return false;
+          if (resumeDuration > resumeAt) resumePos = resumeAt / resumeDuration;
+        }
+        if (resumePos > 0) {
+          tsLog('⏳ Предзагрузка с ' + formatTime(resumeAt) + ' (' + (resumePos * 100).toFixed(1) + ' % файла)');
+          if (!(yield runPlaybackPreload(preloadRef.hash, preloadRef.fileId, preloadTitle, resumePos))) return false;
+        } else if (resumeAt > 0) {
           tsLog('⏭️ Предзагрузка пропущена: старт с ' + formatTime(resumeAt));
           if (!isPlaybackPreloadActive()) runPlaybackPreload(preloadRef.hash, null, preloadTitle);
           skipPlaybackPreload(preloadRef.hash);
@@ -5164,7 +5209,7 @@ function showDetailView(field = null) {
     }, 250);
   }
 }
-function updateDetailProgress(_x88) {
+function updateDetailProgress(_x90) {
   return _updateDetailProgress.apply(this, arguments);
 }
 function _updateDetailProgress() {
@@ -5269,7 +5314,7 @@ function updateCurrentFileProgress(hash, fileId, timecode, duration) {
     if (progressPercent > 5) targetItem.classList.add('has-progress');
   }
 }
-function loadFileInfo(_x89, _x90) {
+function loadFileInfo(_x91, _x92) {
   return _loadFileInfo.apply(this, arguments);
 }
 function _loadFileInfo() {
@@ -5334,7 +5379,7 @@ function applyNativeAudioPref(videoPlayer) {
   for (var i = 0; i < list.length; i++) list[i].enabled = i === index;
   return index;
 }
-function switchAudioTrack(_x91) {
+function switchAudioTrack(_x93) {
   return _switchAudioTrack.apply(this, arguments);
 }
 function _switchAudioTrack() {
@@ -6425,7 +6470,7 @@ function setupAudioButton() {
   });
   setupPlayerPanelsOutsideClick();
 }
-function saveAudioPreference(_x92, _x93, _x94) {
+function saveAudioPreference(_x94, _x95, _x96) {
   return _saveAudioPreference.apply(this, arguments);
 }
 function _saveAudioPreference() {
@@ -6448,7 +6493,7 @@ function _saveAudioPreference() {
   });
   return _saveAudioPreference.apply(this, arguments);
 }
-function loadMediaPreferences(_x95, _x96) {
+function loadMediaPreferences(_x97, _x98) {
   return _loadMediaPreferences.apply(this, arguments);
 }
 function _loadMediaPreferences() {
@@ -6475,7 +6520,7 @@ function _loadMediaPreferences() {
   });
   return _loadMediaPreferences.apply(this, arguments);
 }
-function loadPlaybackPrepare(_x97, _x98, _x99) {
+function loadPlaybackPrepare(_x99, _x100, _x101) {
   return _loadPlaybackPrepare.apply(this, arguments);
 }
 function _loadPlaybackPrepare() {
@@ -6525,7 +6570,7 @@ function _loadPlaybackPrepare() {
   });
   return _loadPlaybackPrepare.apply(this, arguments);
 }
-function loadAudioPreference(_x100, _x101) {
+function loadAudioPreference(_x102, _x103) {
   return _loadAudioPreference.apply(this, arguments);
 }
 function _loadAudioPreference() {
@@ -6566,7 +6611,7 @@ function renderSubtitleTracks() {
   subtitlesList.innerHTML = html;
   setupSubtitlesListDelegation();
 }
-function switchSubtitleTrack(_x102) {
+function switchSubtitleTrack(_x104) {
   return _switchSubtitleTrack.apply(this, arguments);
 }
 function _switchSubtitleTrack() {
@@ -7266,7 +7311,7 @@ function setupSubtitlesButton() {
   });
   setupPlayerPanelsOutsideClick();
 }
-function saveSubtitlePreference(_x103, _x104, _x105) {
+function saveSubtitlePreference(_x105, _x106, _x107) {
   return _saveSubtitlePreference.apply(this, arguments);
 }
 function _saveSubtitlePreference() {
@@ -7289,7 +7334,7 @@ function _saveSubtitlePreference() {
   });
   return _saveSubtitlePreference.apply(this, arguments);
 }
-function loadSubtitlePreference(_x106, _x107) {
+function loadSubtitlePreference(_x108, _x109) {
   return _loadSubtitlePreference.apply(this, arguments);
 }
 function _loadSubtitlePreference() {

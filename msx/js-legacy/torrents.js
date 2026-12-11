@@ -1985,6 +1985,11 @@ function monoServerTorrentMeta() {
   return !!(info && info.features && info.features.indexOf('torrent_meta') !== -1);
 }
 window.monoServerTorrentMeta = monoServerTorrentMeta;
+function monoServerPreloadPos() {
+  var info = AppState.monoServer;
+  return !!(info && info.features && info.features.indexOf('preload_pos') !== -1);
+}
+window.monoServerPreloadPos = monoServerPreloadPos;
 var MONOSERVER_TITLE_TAG = '[TorrStream]';
 function normalizeServerTorrents(list) {
   if (!Array.isArray(list)) return [];

@@ -2303,6 +2303,13 @@ function monoServerTorrentMeta() {
 }
 window.monoServerTorrentMeta = monoServerTorrentMeta;
 
+/** MonoServer 2.0.3+: ?preload греет с доли файла (&pos=), «Продолжить» с таймкода */
+function monoServerPreloadPos() {
+    var info = AppState.monoServer;
+    return !!(info && info.features && info.features.indexOf('preload_pos') !== -1);
+}
+window.monoServerPreloadPos = monoServerPreloadPos;
+
 // Метка в названии торрента, добавленного из TorrStream в MonoServer: её видно
 // в других клиентах и в веб-интерфейсе сервера, а TorrStream её снимает
 var MONOSERVER_TITLE_TAG = '[TorrStream]';

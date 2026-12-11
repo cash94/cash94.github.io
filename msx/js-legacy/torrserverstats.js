@@ -700,12 +700,13 @@ function onPlaybackPreloadKeyUp(e) {
 }
 window.addEventListener('keydown', onPlaybackPreloadKeyDown, true);
 window.addEventListener('keyup', onPlaybackPreloadKeyUp, true);
-function runPlaybackPreload(hash, fileId, title) {
+function runPlaybackPreload(hash, fileId, title, pos) {
   var open = activePlaybackPreload;
   if (open && open.waiting && fileId !== null && open.hash === String(hash).toLowerCase()) {
     return new Promise(function (resolve) {
       open.waiting = false;
       open.fileId = fileId;
+      open.pos = pos > 0 && pos < 1 ? pos : 0;
       open.key = open.hash + ':' + fileId;
       open.resolve = resolve;
       startPreloadRequest(open);
@@ -716,6 +717,7 @@ function runPlaybackPreload(hash, fileId, title) {
     var state = {
       hash: String(hash).toLowerCase(),
       fileId: fileId,
+      pos: pos > 0 && pos < 1 ? pos : 0,
       key: String(hash).toLowerCase() + ':' + fileId,
       resolve: resolve,
       timer: null,
@@ -744,7 +746,7 @@ function runPlaybackPreload(hash, fileId, title) {
 }
 function startPreloadRequest(state) {
   if (typeof wasPreloadedRecently === 'function') wasPreloadedRecently(state.hash, state.fileId);
-  var url = AppState.currentTorrserverUrl + '/stream?link=' + state.hash + '&index=' + state.fileId + '&preload=preload';
+  var url = AppState.currentTorrserverUrl + '/stream?link=' + state.hash + '&index=' + state.fileId + '&preload=preload' + (state.pos > 0 ? '&pos=' + state.pos.toFixed(5) : '');
   var options = {
     method: 'GET',
     headers: getAuthHeaders(),

@@ -1566,9 +1566,40 @@ async function loadTimecodeFromServer(hash, fileId) {
       (mediaKey ? '&mediaKey=' + encodeURIComponent(mediaKey) : ''));
     if (response.ok) {
       var data = await response.json();
-      if (data.success && data.timecode > 0) return data.timecode;
+      if (data.success && data.timecode > 0) {
+        lastTimecodeDuration = { key: String(hash).toLowerCase() + ':' + fileId, duration: data.duration || 0 };
+        return data.timecode;
+      }
     }
   } catch (error) { console.error('Ошибка загрузки таймкода:', error); }
+  return 0;
+}
+
+/**
+ * Длительность из сохранённого таймкода — по ней «Продолжить» просит MonoServer
+ * греть файл с того же места (доля = позиция / длительность). Обычно её уже
+ * принёс loadTimecodeFromServer; позицию же передали готовой («Продолжить»,
+ * «Лучшие») — спрашиваем сам таймкод, без ensureTorrentLoaded: раздачу и так
+ * поднимает окно предзагрузки. 0 — не знаем, греть не с чего.
+ */
+var lastTimecodeDuration = { key: '', duration: 0 };
+
+async function timecodeDurationFor(hash, fileId) {
+  var key = String(hash).toLowerCase() + ':' + fileId;
+  if (lastTimecodeDuration.key === key && lastTimecodeDuration.duration > 0) return lastTimecodeDuration.duration;
+  try {
+    var mediaKey = getTimecodeMediaKey(hash, fileId);
+    var response = await fetchWithTimeout(SERVER_URL + '/api/timecode/get?hash=' + hash + '&fileId=' + fileId +
+      '&clientId=' + encodeURIComponent(localStorage.getItem('clientId')) +
+      (mediaKey ? '&mediaKey=' + encodeURIComponent(mediaKey) : ''), {}, 3000);
+    if (response.ok) {
+      var data = await response.json();
+      if (data.success && data.duration > 0) {
+        lastTimecodeDuration = { key: key, duration: data.duration };
+        return data.duration;
+      }
+    }
+  } catch (e) { }
   return 0;
 }
 
@@ -5343,7 +5374,18 @@ async function startHLSPlaybackNow(originalUrl, initialSeek, fromSearch, episode
         // «Назад» в окне, пока ждали позицию
         if (!isPlaybackPreloadActive()) return false;
       }
-      if (resumeAt > 0) {
+      // MonoServer греет и с середины (&pos=): доля по длительности таймкода
+      var resumePos = 0;
+      if (resumeAt > 0 && typeof monoServerPreloadPos === 'function' && monoServerPreloadPos()) {
+        if (!isPlaybackPreloadActive()) runPlaybackPreload(preloadRef.hash, null, preloadTitle);
+        var resumeDuration = await timecodeDurationFor(preloadRef.hash, preloadRef.fileId);
+        if (!isPlaybackPreloadActive()) return false;
+        if (resumeDuration > resumeAt) resumePos = resumeAt / resumeDuration;
+      }
+      if (resumePos > 0) {
+        tsLog('⏳ Предзагрузка с ' + formatTime(resumeAt) + ' (' + (resumePos * 100).toFixed(1) + ' % файла)');
+        if (!(await runPlaybackPreload(preloadRef.hash, preloadRef.fileId, preloadTitle, resumePos))) return false;
+      } else if (resumeAt > 0) {
         tsLog('⏭️ Предзагрузка пропущена: старт с ' + formatTime(resumeAt));
         // Позицию передали сразу («Продолжить», «Лучшие» с таймкодом) — окна ещё
         // нет. Открываем его без прогрева: экран встаёт сразу и держится до

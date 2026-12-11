@@ -922,12 +922,13 @@ window.addEventListener('keyup', onPlaybackPreloadKeyUp, true);
  * продолжает в этом же окне: кадр, логотип и шкала остаются, начинается только
  * прогрев. Открой мы окно заново, на экране мелькнул бы второй экран.
  */
-function runPlaybackPreload(hash, fileId, title) {
+function runPlaybackPreload(hash, fileId, title, pos) {
   var open = activePlaybackPreload;
   if (open && open.waiting && fileId !== null && open.hash === String(hash).toLowerCase()) {
     return new Promise(function (resolve) {
       open.waiting = false;
       open.fileId = fileId;
+      open.pos = pos > 0 && pos < 1 ? pos : 0;
       open.key = open.hash + ':' + fileId;
       open.resolve = resolve;
       startPreloadRequest(open);
@@ -938,6 +939,9 @@ function runPlaybackPreload(hash, fileId, title) {
     var state = {
       hash: String(hash).toLowerCase(),
       fileId: fileId,
+      // Доля файла для «Продолжить» (MonoServer, preloadPositionSupported):
+      // греть с места просмотра, а не с начала. 0 — как раньше, с начала
+      pos: pos > 0 && pos < 1 ? pos : 0,
       key: String(hash).toLowerCase() + ':' + fileId,
       resolve: resolve,
       timer: null,
@@ -973,7 +977,8 @@ function runPlaybackPreload(hash, fileId, title) {
 
 function startPreloadRequest(state) {
   if (typeof wasPreloadedRecently === 'function') wasPreloadedRecently(state.hash, state.fileId);
-  var url = AppState.currentTorrserverUrl + '/stream?link=' + state.hash + '&index=' + state.fileId + '&preload=preload';
+  var url = AppState.currentTorrserverUrl + '/stream?link=' + state.hash + '&index=' + state.fileId + '&preload=preload' +
+    (state.pos > 0 ? '&pos=' + state.pos.toFixed(5) : '');
   // bgMode 'none': через фоновый поток, тело ответа не нужно — важен сам ответ
   var options = { method: 'GET', headers: getAuthHeaders(), bgMode: 'none' };
   if (state.controller) options.signal = state.controller.signal;
@@ -1005,6 +1010,7 @@ function endPlaybackPreloadWait() {
  * Запуск без прогрева («Продолжить» с таймкода, player.js): окно ожидания
  * этой раздачи закрываем как успешное — экран стоит до первого кадра, — но
  * ?preload не шлём: TorrServer грел бы начало файла, а плеер стартует с середины.
+ * MonoServer умеет греть с места (&pos=), для него сюда не попадаем.
  */
 function skipPlaybackPreload(hash) {
   var state = activePlaybackPreload;
