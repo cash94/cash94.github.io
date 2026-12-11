@@ -34,8 +34,29 @@ var WasmPlayback = (function () {
   function eligible(opts) {
     if (!AppState.transcodingFullOnOff) return false;
     // «Обработка файла в браузере (WASM)» в настройках плеера (app.js: setupWasmSetting)
-    try { if (localStorage.getItem('wasmPlaybackOff') === 'true') return false; } catch (e) { }
+    if (!settingOn()) return false;
     return available(opts);
+  }
+
+  /**
+   * VIDAA 9.5+ играет файл сам — там WASM только по желанию: выключен по
+   * умолчанию, хранится как «включён» (wasmPlaybackOn). Остальным — включён
+   * по умолчанию, хранится как «выключен» (wasmPlaybackOff)
+   */
+  function optIn() { return AppState.platform === 'vidaa' && !!AppState.vidaaDirectPlay; }
+
+  function settingOn() {
+    try {
+      if (optIn()) return localStorage.getItem('wasmPlaybackOn') === 'true';
+      return localStorage.getItem('wasmPlaybackOff') !== 'true';
+    } catch (e) { return !optIn(); }
+  }
+
+  function setSetting(on) {
+    try {
+      if (optIn()) localStorage.setItem('wasmPlaybackOn', on ? 'true' : 'false');
+      else localStorage.setItem('wasmPlaybackOff', on ? 'false' : 'true');
+    } catch (e) { }
   }
 
   /**
@@ -60,8 +81,8 @@ var WasmPlayback = (function () {
    *  - iPhone/iPad — со встроенным плеером: Safari сам MKV не открывает;
    *  - Tizen — только для звука, которого Samsung не декодирует (DTS, TrueHD):
    *    остальное AVPlay играет сам, со всеми каналами;
-   *  - webOS, VIDAA 9.5+, Apple TV, Android — файл играет сам телевизор или
-   *    внешний плеер.
+   *  - webOS, Apple TV, Android — файл играет сам телевизор или внешний плеер;
+   *  - VIDAA 9.5+ играет сам, WASM — по желанию (settingOn).
    */
   function available(opts) {
     return !unavailableWhy(opts);
@@ -79,14 +100,13 @@ var WasmPlayback = (function () {
     if (p === 'tizen' || AppState.tizenApp) return opts && opts.audioUnsupported ? '' : 'Tizen — только для звука DTS/TrueHD, остальное играет AVPlay';
     if (p === 'webos') return 'webOS играет файл сам';
     if (p === 'ios' || p === 'android' || p === 'androidtv') return 'внешний плеер';
-    if (p === 'vidaa' && AppState.vidaaDirectPlay) return 'VIDAA 9.5+ играет файл сам';
     return '';
   }
 
   /** Почему WASM сейчас не включится ('' — включится) */
   function whyNot(opts) {
     if (!AppState.transcodingFullOnOff) return 'включено перекодирование — WASM работает только в прямом режиме';
-    try { if (localStorage.getItem('wasmPlaybackOff') === 'true') return 'выключен в настройках плеера'; } catch (e) { }
+    if (!settingOn()) return optIn() ? 'VIDAA 9.5+ играет файл сам — WASM включается в настройках плеера' : 'выключен в настройках плеера';
     return unavailableWhy(opts);
   }
 
@@ -163,7 +183,7 @@ var WasmPlayback = (function () {
    * Отладка на ПК: ?wasm=ac3 — без проверки поддержки (вместе с ?wasm=dump)
    */
   function ac3Available() {
-    return AppState.platform === 'tizen' || !!AppState.tizenApp || (AppState.platform === 'vidaa' && !AppState.vidaaDirectPlay);
+    return AppState.platform === 'tizen' || !!AppState.tizenApp || AppState.platform === 'vidaa';
   }
 
   function ac3Wanted() { return !ac3Why(); }
@@ -401,7 +421,8 @@ var WasmPlayback = (function () {
   // воркер готовим заранее — при открытии карточки (warm), запуск его забирает.
   // Не дождался запуска за WARM_TTL — убираем: память на ТВ дорогая.
   // Только где WASM — основной путь (VIDAA ниже 9.5, браузер): на Android,
-  // webOS, Tizen и VIDAA 9.5+ не грузится (unavailableWhy без opts)
+  // webOS и Tizen не грузится (unavailableWhy без opts), на VIDAA 9.5+ — только
+  // если WASM включён в настройках (eligible)
   var WARM_TTL = 180000;
   var standby = null;   // { worker, key, failed, timer }
 
@@ -1340,6 +1361,9 @@ var WasmPlayback = (function () {
 
   return {
     eligible: eligible,
+    settingOn: settingOn,
+    setSetting: setSetting,
+    optIn: optIn,
     ac3Available: ac3Available,
     ac3Wanted: ac3Wanted,
     available: available,

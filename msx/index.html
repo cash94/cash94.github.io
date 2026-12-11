@@ -134,7 +134,7 @@
       "js-legacy/legacy-polyfills.js": "e0e9de38",
       "js/account.js": "65c22e09",
       "js/animations.js": "f5352ec9",
-      "js/app.js": "52fca1f8",
+      "js/app.js": "164ee9da",
       "js/best-torrents-pick.js": "cd63487a",
       "js/best-torrents.js": "b0a98d04",
       "js/catalog-idb-patch.js": "69aa346b",
@@ -176,7 +176,7 @@
       "js/torrserverstats.js": "e27bc0f7",
       "js/ui-customizer.js": "ba7661b5",
       "js/wasm-audio-worker.js": "76a2f56d",
-      "js/wasm-playback.js": "192f6059"
+      "js/wasm-playback.js": "337b21e4"
       // ASSET_V:end
     };
     function assetV(p) {
@@ -864,7 +864,7 @@
                   <input type="checkbox" id="transcoding-on-off">
                   <span>Полностью отключить транскодирование видео</span>
                 </div>
-                <!-- Только где возможен WASM (браузер, VIDAA ниже 9.5) — app.js: setupWasmSetting -->
+                <!-- Только где возможен WASM (браузер, VIDAA; на 9.5+ выключен по умолчанию) — app.js: setupWasmSetting -->
                 <div class="checkbox-container" hidden>
                   <input type="checkbox" id="wasm-playback">
                   <span>Обработка файла в браузере (WASM)<small class="setting-desc">При полностью отключённом транскодировании: звук Dolby и DTS, MKV, перемотка и субтитры. Выключите — файл пойдёт напрямую в плеер браузера, без обработки</small></span>

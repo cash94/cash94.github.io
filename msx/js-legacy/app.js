@@ -1803,15 +1803,9 @@ function setupWasmSetting() {
   if (!box || !window.WasmPlayback || !WasmPlayback.available()) return;
   var row = box.closest('.checkbox-container');
   if (row) row.hidden = false;
-  var off = false;
-  try {
-    off = localStorage.getItem('wasmPlaybackOff') === 'true';
-  } catch (e) {}
-  box.checked = !off;
+  box.checked = WasmPlayback.settingOn();
   box.addEventListener('change', function (e) {
-    try {
-      localStorage.setItem('wasmPlaybackOff', e.target.checked ? 'false' : 'true');
-    } catch (x) {}
+    WasmPlayback.setSetting(e.target.checked);
     tsLog('🧩 WASM: ' + (e.target.checked ? 'включён' : 'выключен — прямой файл в <video>'));
   });
 }
