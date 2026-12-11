@@ -2319,19 +2319,21 @@ function setupCheckboxWithStorage(elementId, storageKey, stateKey, onChange) {
 
 /**
  * «Обработка файла в браузере (WASM)». Видна только там, где WASM-путь возможен
- * (браузер, VIDAA — WasmPlayback.available). Включена по умолчанию, на VIDAA
- * 9.5+ — выключена (WasmPlayback.optIn); выключена — при «Полностью отключить
- * транскодирование» файл идёт прямо в <video>, как до WASM. Хранит и читает
- * WasmPlayback.settingOn/setSetting
+ * (браузер, VIDAA ниже 9.5 — WasmPlayback.available). Включена по умолчанию;
+ * выключили — при «Полностью отключить транскодирование» файл идёт прямо в
+ * <video>, как до WASM. Хранится наоборот («выключен»), чтобы по умолчанию
+ * — без записи — было включено; читает её WasmPlayback.eligible
  */
 function setupWasmSetting() {
   var box = getEl('wasm-playback');
   if (!box || !window.WasmPlayback || !WasmPlayback.available()) return;
   var row = box.closest('.checkbox-container');
   if (row) row.hidden = false;
-  box.checked = WasmPlayback.settingOn();
+  var off = false;
+  try { off = localStorage.getItem('wasmPlaybackOff') === 'true'; } catch (e) { }
+  box.checked = !off;
   box.addEventListener('change', function (e) {
-    WasmPlayback.setSetting(e.target.checked);
+    try { localStorage.setItem('wasmPlaybackOff', e.target.checked ? 'false' : 'true'); } catch (x) { }
     tsLog('🧩 WASM: ' + (e.target.checked ? 'включён' : 'выключен — прямой файл в <video>'));
   });
 }
