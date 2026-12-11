@@ -9,7 +9,8 @@
 //
 // webOS, Tizen, VIDAA 9.5+, Apple, Android и Android TV (внешние плееры)
 // играют файл сами, как раньше (eligible() = false). Воркер и сборка libav.js
-// (3,5 МБ) грузятся только при запуске видео, когда условие выполнено.
+// грузятся, когда условие выполнено: при открытии карточки — заранее (warm),
+// иначе при запуске видео.
 //
 // Что умеет: перемотка (вне буфера — воркер начинает с нового места), смена
 // аудиодорожки, встроенные текстовые субтитры (SRT/ASS/WebVTT) как <track>
@@ -294,9 +295,13 @@ var WasmPlayback = (function () {
       ['HEVC 10 бит', 'video/mp4; codecs="hvc1.2.4.L153.B0"'],
       ['DV P5', 'video/mp4; codecs="dvh1.05.06"'],
       ['DV P8', 'video/mp4; codecs="dvh1.08.06"'],
+      // AVI (DivX/XviD) и VC-1 — пока не играем: проба, берёт ли их MSE телевизора
+      ['MPEG-4 ASP', 'video/mp4; codecs="mp4v.20.240"'],
+      ['VC-1', 'video/mp4; codecs="vc-1"'],
       ['AAC', 'audio/mp4; codecs="mp4a.40.2"'],
       ['AC3', 'audio/mp4; codecs="ac-3"'],
-      ['E-AC3', 'audio/mp4; codecs="ec-3"']
+      ['E-AC3', 'audio/mp4; codecs="ec-3"'],
+      ['DTS', 'audio/mp4; codecs="mp4a.a9"']
     ];
     var mse = [];
     for (var i = 0; i < list.length; i++) mse.push(list[i][0] + ' ' + (typeOk(list[i][1]) ? 'да' : 'нет'));
@@ -388,10 +393,90 @@ var WasmPlayback = (function () {
     startWorker(false);
   }
 
+  // ---------- дежурный воркер ----------
+  //
+  // В старом Chrome (VIDAA ниже 9.5, Chrome 66–68) компиляция libav.wasm —
+  // несколько секунд на КАЖДЫЙ запуск: кэша скомпилированного модуля там нет
+  // (WebAssembly.Module не кладётся ни в IndexedDB, ни в postMessage). Поэтому
+  // воркер готовим заранее — при открытии карточки (warm), запуск его забирает.
+  // Не дождался запуска за WARM_TTL — убираем: память на ТВ дорогая.
+  // Только где WASM — основной путь (VIDAA ниже 9.5, браузер): на Android,
+  // webOS, Tizen и VIDAA 9.5+ не грузится (unavailableWhy без opts)
+  var WARM_TTL = 180000;
+  var standby = null;   // { worker, key, failed, timer }
+
+  /** Параметры сборки libav.js: дежурный годится, только если они те же */
+  function warmKey() {
+    return assetBase() + '|' + (location.search.indexOf('wasm=mvp') !== -1) + '|' + (location.search.indexOf('wasm=nodsp') !== -1);
+  }
+
+  function warmMessage() {
+    return { type: 'warm', base: assetBase(), mvp: location.search.indexOf('wasm=mvp') !== -1,
+      dspOff: location.search.indexOf('wasm=nodsp') !== -1, debug: typeof TS_DEBUG !== 'undefined' && TS_DEBUG };
+  }
+
+  function dropStandby() {
+    if (!standby) return;
+    clearTimeout(standby.timer);
+    try { standby.worker.terminate(); } catch (e) { }
+    standby = null;
+  }
+
+  function warm() {
+    if (s || !eligible()) return;
+    var key = warmKey();
+    if (standby && standby.key === key && !standby.failed) {
+      clearTimeout(standby.timer);
+      standby.timer = setTimeout(dropStandby, WARM_TTL);
+      return;
+    }
+    dropStandby();
+    var sb = { worker: null, key: key, failed: false, timer: 0, usedBlob: false, t0: Date.now() };
+    function start(useBlob) {
+      try { sb.worker = createWorker(useBlob); } catch (e) { sb.failed = true; return; }
+      sb.usedBlob = useBlob;
+      sb.worker.onmessage = function (ev) {
+        var m = ev.data;
+        if (m.type === 'warm') {
+          if (!m.ok) sb.failed = true;
+          tsLog('🧩 WASM: дежурный воркер ' + (m.ok ? 'готов за ' + m.ms + ' мс' + (m.fast ? '' : ' (совместимая сборка)') : 'не прогрелся: ' + m.msg));
+        }
+      };
+      // старый сервер без маршрута воркера — как startWorker, через Blob
+      sb.worker.onerror = function () {
+        if (standby !== sb) return;
+        try { sb.worker.terminate(); } catch (x) { }
+        if (!useBlob) start(true); else sb.failed = true;
+      };
+      sb.worker.postMessage(warmMessage());
+    }
+    standby = sb;
+    start(false);
+    sb.timer = setTimeout(dropStandby, WARM_TTL);
+  }
+
+  /** Дежурный воркер для этого запуска (или null) — забираем его себе */
+  function takeStandby(st) {
+    var sb = standby;
+    if (!sb) return null;
+    standby = null;
+    clearTimeout(sb.timer);
+    if (sb.failed || st.stock || sb.key !== warmKey()) {
+      try { sb.worker.terminate(); } catch (e) { }
+      return null;
+    }
+    sb.worker.onmessage = null; sb.worker.onerror = null;
+    return sb;
+  }
+
   function startWorker(useBlob) {
     var st = s;
-    try { st.worker = createWorker(useBlob); }
-    catch (e) { fail('', 'Не удалось запустить воркер: ' + e.message, true); return; }
+    var sb = takeStandby(st);
+    if (sb) { st.worker = sb.worker; useBlob = sb.usedBlob; note({ standby: 'прогрет ' + Math.round((Date.now() - sb.t0) / 1000) + ' с назад' }, false); }
+    else {
+      try { st.worker = createWorker(useBlob); }
+      catch (e) { fail('', 'Не удалось запустить воркер: ' + e.message, true); return; }
+    }
     var worker = st.worker;
     st.usedBlob = useBlob;
     note({ worker: useBlob ? 'с зеркала (Blob)' : 'с сервера' });
@@ -575,6 +660,9 @@ var WasmPlayback = (function () {
       try { URL.revokeObjectURL(st.objectUrl); } catch (e) { }
     }
     if (st.remoteOff) st.video.disableRemotePlayback = false;
+    // закрыли плеер — обычно назад в карточку, к следующей серии: свежий
+    // дежурный (старый воркер не берём — куча после фильма не сжимается)
+    if (st.played) setTimeout(function () { if (!s) warm(); }, 2000);
   }
 
   function on(el, type, fn, capture) { el.addEventListener(type, fn, !!capture); s.listeners.push([el, type, fn, !!capture]); }
@@ -1263,6 +1351,8 @@ var WasmPlayback = (function () {
     noteSkip: noteSkip,
     attach: attach,
     detach: detach,
+    // открыта карточка (catalog.js, torrents.js) — воркер с libav.js заранее
+    warm: warm,
     switchAudio: switchAudio,
     active: function () { return !!s; },
     // ?wasm=dump: собранный fMP4 одним массивом (раздельный выход — track 'v' / 'a')

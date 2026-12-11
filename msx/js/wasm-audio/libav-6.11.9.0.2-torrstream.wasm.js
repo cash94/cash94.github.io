@@ -1,4 +1,4 @@
-/* libav.js 6.11.9.0.2 (torrstream), фабрика Emscripten под Chrome 57 — tools/wasm-audio/build.js. */
+/* libav.js 6.11.9.0.2 (torrstream.wasm), фабрика Emscripten под Chrome 57 — tools/wasm-audio/build.js. */
 if (typeof globalThis === "undefined") self.globalThis = self;
 function _defineProperty(e, r, t) { return (r = _toPropertyKey(r)) in e ? Object.defineProperty(e, r, { value: t, enumerable: !0, configurable: !0, writable: !0 }) : e[r] = t, e; }
 function _toPropertyKey(t) { var i = _toPrimitive(t, "string"); return "symbol" == typeof i ? i : i + ""; }

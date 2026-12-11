@@ -30,7 +30,12 @@ var LIBAV_JS = 'libav-6.11.9.0.2-torrstream.js';
 // на ПК медленнее примерно на 16 % (tools/wasm-audio/build.js)
 var LIBAV_WASM_FAST = 'libav-6.11.9.0.2-torrstream.wasm.wasm';
 var LIBAV_WASM_MVP = 'libav-6.11.9.0.2-torrstream.mvp.wasm';
+// Совместимая собрана отдельно (-Oz: в Chrome 66 компиляция 5,1 МБ -O3 —
+// 8,5–9 с на каждый запуск, -Oz — ~2 с меньше) — у неё своя фабрика Emscripten
+var LIBAV_GLUE_MVP = 'libav-6.11.9.0.2-torrstream.mvp.js';
 var libFast = true;
+// Загрузка libav.js, начатая заранее ('warm' — дежурный воркер страницы)
+var wasmLoading = null;
 
 /** Понимает ли WebAssembly браузера memory.copy (bulk memory) */
 function wasmBulkMemory() {
@@ -98,7 +103,7 @@ var opusLevel = 5;   // сложность libopus (0–10), m.opusLevel
 // Версия воркера — в «Диагностику» и «Об устройстве»: сервер TorrStream отдаёт
 // воркер из своего кэша зеркала (5 мин), а без зеркала — свою копию из
 // установки, и тогда страница новее воркера. Повышать при заметных правках
-var WORKER_REV = '1.0.68-vidaa-ac3';
+var WORKER_REV = '1.0.68-warm';
 var dec = null, enc = null, mux = null;
 var gen = 0, playhead = 0, outTime = 0, eof = false;
 var pending = null;           // {kind:'seek'|'audio', time, gen, index}
@@ -152,6 +157,14 @@ function isMpegTs(b) {
 onmessage = function (ev) {
   var m = ev.data;
   if (m.type === 'open') open(m).catch(fail);
+  // Дежурный воркер страницы: libav.js компилируется заранее (в Chrome 66
+  // это секунды), 'open' потом её дождётся
+  else if (m.type === 'warm') {
+    var tw = performance.now();
+    wasmLoading = loadWasm(m);
+    wasmLoading.then(function () { postMessage({ type: 'warm', ok: true, fast: libFast, ms: Math.round(performance.now() - tw) }); },
+      function (e) { wasmLoading = null; postMessage({ type: 'warm', ok: false, msg: String(e && e.message || e) }); });
+  }
   else if (typeof m.type === 'string' && m.type.indexOf('xc-') === 0) xcWorkerMessage(m);   // вложенный воркер HEVC
   else if (m.type === 'tick') { playhead = m.time; poke(); }
   else if (m.type === 'seek' || m.type === 'audio') {
@@ -695,9 +708,11 @@ async function loadWasm(m) {
   var fast = !m.mvp && wasmBulkMemory();
   libFast = fast;
   var assetVersion = '?v=' + WORKER_REV;
+  var glue = fast ? LIBAV_JS.replace(/\.js$/, '.wasm.js') : LIBAV_GLUE_MVP;
+  var wasm = fast ? LIBAV_WASM_FAST : LIBAV_WASM_MVP;
+  // .wasm — тоже с версией: фабрика и .wasm должны быть из одной сборки
   libav = await LibAV.LibAV({ noworker: true, nothreads: true, base: base,
-    toImport: base + '/' + LIBAV_JS.replace(/\.js$/, '.wasm.js') + assetVersion,
-    wasmurl: base + '/' + (fast ? LIBAV_WASM_FAST : LIBAV_WASM_MVP) });
+    toImport: base + '/' + glue + assetVersion, wasmurl: base + '/' + wasm + assetVersion });
   // Rust-ядра (media-dsp.rs) в памяти LibAV: сведение/раскладка PCM для всех
   // кодеров (AAC на VIDAA, AC3 на Tizen, FLAC/Opus на ПК) и вырезка RPU
   // Dolby Vision прямо в пакетах кучи. ?wasm=nodsp у страницы — JS, как раньше
@@ -745,8 +760,9 @@ async function open(m) {
   lowMem = !!m.lowMem;
   poolOff = !!m.poolOff;
   // Запрашиваем Range до importScripts: холодная сеть работает, пока грузится LibAV.
-  if (m.stock) { await loadWasm(m); await readFileHeader(); }
-  else await Promise.all([readFileHeader(), loadWasm(m)]);
+  // libav.js уже грузится, если воркер дежурный (прогрет сообщением 'warm')
+  if (m.stock) { await (wasmLoading || loadWasm(m)); await readFileHeader(); }
+  else await Promise.all([readFileHeader(), wasmLoading || loadWasm(m)]);
   libav.onblockread = onBlockRead;
   libav.onwrite = onWrite;
   await libav.mkblockreaderdev('in', size);

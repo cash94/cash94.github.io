@@ -7132,6 +7132,10 @@ function isDetailStillCurrent(item) {
 }
 
 async function showCatalogDetail(item, index, posterUrl) {
+    // Прямой режим через WASM (VIDAA ниже 9.5, браузер): воркер с libav.js
+    // компилируется заранее, пока выбирают раздачу (wasm-playback.js: warm).
+    // После анимации открытия — компиляция на ТВ занимает процессор
+    if (window.WasmPlayback && WasmPlayback.warm) setTimeout(WasmPlayback.warm, 1500);
     // Переход карточка→карточка (рекомендация, актёр, «назад» по цепочке):
     // старую уводим ДО того, как тронем содержимое. Ниже setupDetailLayout и
     // resetDetailBackdrop чистят заголовок, фон и ряды — делать это на видимой

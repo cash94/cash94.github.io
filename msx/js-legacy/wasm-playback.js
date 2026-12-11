@@ -55,27 +55,44 @@ var WasmPlayback = function () {
     return location.search.indexOf('local=1') !== -1;
   }
   var nativeLogged = false;
-  function nativeAudio() {
+  function nativeAudio(drop) {
     var force = location.search.indexOf('wasm=native') !== -1;
     if (AppState.platform !== 'vidaa' && !force) return {};
     var cand = {
         ac3: 'ac-3',
         eac3: 'ec-3',
-        aac: 'mp4a.40.2'
+        aac: 'mp4a.40.2',
+        dts: 'mp4a.a9'
       },
       out = {},
       seen = [];
     for (var k in cand) {
-      var ok = force;
+      var ok = k === 'dts' ? location.search.indexOf('wasm=dtsnative') !== -1 : force;
       ok = ok || typeOk('video/mp4; codecs="avc1.640028,' + cand[k] + '"');
-      if (ok) out[k] = cand[k];
-      seen.push(cand[k] + (ok ? ' да' : ' нет'));
+      if (ok && !(drop && drop[cand[k]])) out[k] = cand[k];
+      seen.push(cand[k] + (ok ? ' да' : ' нет') + (ok && drop && drop[cand[k]] ? ' (не взял — в AC3)' : ''));
     }
-    if (!nativeLogged) {
-      nativeLogged = true;
-      tsLog('🧩 WASM: звук как есть (MSE, связка с H.264): ' + seen.join(', '));
+    if (out.dts) out.dca = out.dts;
+    var line = seen.join(', ');
+    if (nativeLogged !== line) {
+      nativeLogged = line;
+      tsLog('🧩 WASM: звук как есть (MSE, связка с H.264): ' + line);
     }
     return out;
+  }
+  function dropNative(codec, restartFn) {
+    if (!s.dtsToAc3 || s.nativeOff || !copiedAudio() || !codec || codec === 'ac-3') return false;
+    var drop = {},
+      k;
+    for (k in s.nativeDrop || {}) drop[k] = 1;
+    if (drop[codec]) return false;
+    drop[codec] = 1;
+    console.warn('🧩 WASM: звук ' + codec + ' как есть телевизор не взял — перекодирую в AC3');
+    restartFn({
+      nativeDrop: drop,
+      forceSplit: false
+    });
+    return true;
   }
   function ac3Available() {
     return AppState.platform === 'tizen' || !!AppState.tizenApp || AppState.platform === 'vidaa' && !AppState.vidaaDirectPlay;
@@ -212,7 +229,7 @@ var WasmPlayback = function () {
       return parts.join(' · ');
     }
     if (MS !== window.MediaSource) parts.push('ManagedMediaSource');
-    var list = [['H.264', 'video/mp4; codecs="avc1.640028"'], ['HEVC', 'video/mp4; codecs="hvc1.1.6.L150.B0"'], ['HEVC 10 бит', 'video/mp4; codecs="hvc1.2.4.L153.B0"'], ['DV P5', 'video/mp4; codecs="dvh1.05.06"'], ['DV P8', 'video/mp4; codecs="dvh1.08.06"'], ['AAC', 'audio/mp4; codecs="mp4a.40.2"'], ['AC3', 'audio/mp4; codecs="ac-3"'], ['E-AC3', 'audio/mp4; codecs="ec-3"']];
+    var list = [['H.264', 'video/mp4; codecs="avc1.640028"'], ['HEVC', 'video/mp4; codecs="hvc1.1.6.L150.B0"'], ['HEVC 10 бит', 'video/mp4; codecs="hvc1.2.4.L153.B0"'], ['DV P5', 'video/mp4; codecs="dvh1.05.06"'], ['DV P8', 'video/mp4; codecs="dvh1.08.06"'], ['MPEG-4 ASP', 'video/mp4; codecs="mp4v.20.240"'], ['VC-1', 'video/mp4; codecs="vc-1"'], ['AAC', 'audio/mp4; codecs="mp4a.40.2"'], ['AC3', 'audio/mp4; codecs="ac-3"'], ['E-AC3', 'audio/mp4; codecs="ec-3"'], ['DTS', 'audio/mp4; codecs="mp4a.a9"']];
     var mse = [];
     for (var i = 0; i < list.length; i++) mse.push(list[i][0] + ' ' + (typeOk(list[i][1]) ? 'да' : 'нет'));
     parts.push('MSE: ' + mse.join(', '));
@@ -329,13 +346,104 @@ var WasmPlayback = function () {
     }, TICK_MS);
     startWorker(false);
   }
+  var WARM_TTL = 180000;
+  var standby = null;
+  function warmKey() {
+    return assetBase() + '|' + (location.search.indexOf('wasm=mvp') !== -1) + '|' + (location.search.indexOf('wasm=nodsp') !== -1);
+  }
+  function warmMessage() {
+    return {
+      type: 'warm',
+      base: assetBase(),
+      mvp: location.search.indexOf('wasm=mvp') !== -1,
+      dspOff: location.search.indexOf('wasm=nodsp') !== -1,
+      debug: typeof TS_DEBUG !== 'undefined' && TS_DEBUG
+    };
+  }
+  function dropStandby() {
+    if (!standby) return;
+    clearTimeout(standby.timer);
+    try {
+      standby.worker.terminate();
+    } catch (e) {}
+    standby = null;
+  }
+  function warm() {
+    if (s || !eligible()) return;
+    var key = warmKey();
+    if (standby && standby.key === key && !standby.failed) {
+      clearTimeout(standby.timer);
+      standby.timer = setTimeout(dropStandby, WARM_TTL);
+      return;
+    }
+    dropStandby();
+    var sb = {
+      worker: null,
+      key: key,
+      failed: false,
+      timer: 0,
+      usedBlob: false,
+      t0: Date.now()
+    };
+    function start(useBlob) {
+      try {
+        sb.worker = createWorker(useBlob);
+      } catch (e) {
+        sb.failed = true;
+        return;
+      }
+      sb.usedBlob = useBlob;
+      sb.worker.onmessage = function (ev) {
+        var m = ev.data;
+        if (m.type === 'warm') {
+          if (!m.ok) sb.failed = true;
+          tsLog('🧩 WASM: дежурный воркер ' + (m.ok ? 'готов за ' + m.ms + ' мс' + (m.fast ? '' : ' (совместимая сборка)') : 'не прогрелся: ' + m.msg));
+        }
+      };
+      sb.worker.onerror = function () {
+        if (standby !== sb) return;
+        try {
+          sb.worker.terminate();
+        } catch (x) {}
+        if (!useBlob) start(true);else sb.failed = true;
+      };
+      sb.worker.postMessage(warmMessage());
+    }
+    standby = sb;
+    start(false);
+    sb.timer = setTimeout(dropStandby, WARM_TTL);
+  }
+  function takeStandby(st) {
+    var sb = standby;
+    if (!sb) return null;
+    standby = null;
+    clearTimeout(sb.timer);
+    if (sb.failed || st.stock || sb.key !== warmKey()) {
+      try {
+        sb.worker.terminate();
+      } catch (e) {}
+      return null;
+    }
+    sb.worker.onmessage = null;
+    sb.worker.onerror = null;
+    return sb;
+  }
   function startWorker(useBlob) {
     var st = s;
-    try {
-      st.worker = createWorker(useBlob);
-    } catch (e) {
-      fail('', 'Не удалось запустить воркер: ' + e.message, true);
-      return;
+    var sb = takeStandby(st);
+    if (sb) {
+      st.worker = sb.worker;
+      useBlob = sb.usedBlob;
+      note({
+        standby: 'прогрет ' + Math.round((Date.now() - sb.t0) / 1000) + ' с назад'
+      }, false);
+    } else {
+      try {
+        st.worker = createWorker(useBlob);
+      } catch (e) {
+        fail('', 'Не удалось запустить воркер: ' + e.message, true);
+        return;
+      }
     }
     var worker = st.worker;
     st.usedBlob = useBlob;
@@ -374,7 +482,7 @@ var WasmPlayback = function () {
       audio: st.opts.audio >= 0 ? st.opts.audio : 0,
       time: st.startTime,
       mvp: location.search.indexOf('wasm=mvp') !== -1,
-      native: st.nativeOff ? {} : pcMode() ? pcNative(st) : nativeAudio(),
+      native: st.nativeOff ? {} : pcMode() ? pcNative(st) : nativeAudio(st.nativeDrop),
       nativeOnly: pcMode(),
       encode: st.encode,
       opusLevel: st.opusLevel,
@@ -521,6 +629,9 @@ var WasmPlayback = function () {
       } catch (e) {}
     }
     if (st.remoteOff) st.video.disableRemotePlayback = false;
+    if (st.played) setTimeout(function () {
+      if (!s) warm();
+    }, 2000);
   }
   function on(el, type, fn, capture) {
     el.addEventListener(type, fn, !!capture);
@@ -639,6 +750,7 @@ var WasmPlayback = function () {
   }
   function retryTvPlayback(reason) {
     if (!ac3Available()) return false;
+    if (s.info && dropNative(s.info.aCodec, restartAtPosition)) return true;
     if (!s.stock) {
       console.warn('🧩 WASM: ' + reason + ' — старый тракт с той же позиции');
       restartAtPosition({
@@ -741,6 +853,10 @@ var WasmPlayback = function () {
       console.warn('🧩 WASM: MSE не берёт ' + mime + ' — видео отдельно: ' + (vOnly ? 'да' : 'нет') + (m.aCodec ? ', звук отдельно: ' + (aOnly ? 'да' : 'нет') : ''));
       if (vOnly && aOnly && retrySplit(m)) return;
       if (vOnly && audioFallback(m, 'связку ' + mime + ' MSE не берёт', 'MSE не берёт с ' + m.vCodec.split('.')[0])) return;
+      if (vOnly && dropNative(m.aCodec, function (f) {
+        f.vCodecSeen = m.vCodec;
+        restartWorker(f);
+      })) return;
       if (vOnly && (/^(ac-3|ec-3)$/.test(m.aCodec || '') || copiedAudio()) && !s.nativeOff) {
         console.warn('🧩 WASM: звук ' + m.aCodec + ' не в связке с видео — перекодирую');
         restartWorker({
@@ -793,6 +909,10 @@ var WasmPlayback = function () {
       } catch (e) {
         if (retrySplit(m)) return;
         if (!m.split && audioFallback(m, 'addSourceBuffer: ' + e.message, 'MSE не открыл буфер: ' + e.message)) return;
+        if (!m.split && st === s && dropNative(m.aCodec, function (f) {
+          f.vCodecSeen = m.vCodec;
+          restartWorker(f);
+        })) return;
         if ((m.split || /^(ac-3|ec-3)$/.test(m.aCodec || '') || copiedAudio()) && !st.nativeOff) {
           console.warn('🧩 WASM: ' + (m.split ? 'раздельные буферы' : 'буфер ' + m.aCodec) + ' — ' + e.message + ', перекодирую звук');
           restartWorker({
@@ -1293,6 +1413,7 @@ var WasmPlayback = function () {
     noteSkip: noteSkip,
     attach: attach,
     detach: detach,
+    warm: warm,
     switchAudio: switchAudio,
     active: function () {
       return !!s;

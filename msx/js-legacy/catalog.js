@@ -5636,6 +5636,7 @@ function showCatalogDetail(_x40, _x41, _x42) {
 }
 function _showCatalogDetail() {
   _showCatalogDetail = _asyncToGenerator(function* (item, index, posterUrl) {
+    if (window.WasmPlayback && WasmPlayback.warm) setTimeout(WasmPlayback.warm, 1500);
     if (typeof Animations !== 'undefined' && typeof Animations.beginDetailSwap === 'function') {
       yield Animations.beginDetailSwap();
     }

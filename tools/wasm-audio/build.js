@@ -41,15 +41,25 @@
  * build/ffmpeg-<ver>/build-base-torrstream — иначе ffmpeg не пересоберётся.
  * Сборка -O3 — VPS ~/wasm-build/libav.js-o3 (с 2026-12-10).
  * (только эти цели: build-<вариант> собирает ещё thr/asm/dbg). h264/hevc —
- * демуксеру для DTS при B-кадрах, видео не перекодируется.
+ * демуксеру для DTS при B-кадрах, видео не перекодируется (без них DTS при
+ * B-кадрах неверные, у HEVC кадры с флагом discard — проверено 2026-12-11).
  *
- * Две сборки .wasm одного кода, воркер берёт одну (wasmBulkMemory в worker.src.js):
- *   libav-…-torrstream.wasm.wasm — быстрая, как вышла из make (bulk memory —
- *     memory.copy/fill и секция DataCount, Chrome 75+);
- *   libav-…-torrstream.mvp.wasm — только базовый WebAssembly (Chrome 57–74):
- *     Chrome 68 (VIDAA ниже 9.5) быструю не открывал — «Wasm decoding failed:
- *     unexpected section: Code». Клей .wasm.js у них общий (wasm-opt меняет
- *     только код, импорты/экспорты те же). Отладка на ПК: ?wasm=mvp у страницы.
+ * Две сборки, воркер берёт одну (loadWasm в worker.src.js):
+ *   libav-…-torrstream.wasm.wasm — быстрая, -O3, как вышла из make (bulk
+ *     memory — memory.copy/fill и секция DataCount, Chrome 75+), фабрика
+ *     libav-…-torrstream.wasm.js;
+ *   libav-…-torrstream.mvp.wasm — совместимая, только базовый WebAssembly
+ *     (Chrome 57–74): Chrome 68 (VIDAA ниже 9.5) быструю не открывал — «Wasm
+ *     decoding failed: unexpected section: Code». С 2026-12-11 — отдельная
+ *     сборка -Oz (VPS ~/wasm-build/libav.js-oz, make без OPTFLAGS): Chrome 66
+ *     компилирует её на ~2 с быстрее -O3, а тяжёлого кодера AAC у ТВ почти не
+ *     осталось (AC3). Своя фабрика libav-…-torrstream.mvp.js (из dist/
+ *     …torrstream.wasm.js сборки -Oz). У неё к списку выше добавлены
+ *     parser-vc1 и bsf-mpeg4_unpack_bframes (задел под AVI/VC-1). Отладка на
+ *     ПК: ?wasm=mvp у страницы.
+ * Лёгкая сборка без звуковых кодеков (2026-12-11, проба) не пошла: с нужными
+ * декодерами h264/hevc — 2,6 МБ и в Chrome 66 лишь ~1 с быстрее полной, а
+ * прогретый заранее воркер (wasm-playback.js: warm) убирает задержку целиком.
  * Совместимая — после make, на VPS:
  *   B=../emsdk/upstream/bin; W=dist/libav-6.11.9.0.2-torrstream.wasm.wasm
  *   $B/wasm-opt $W --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int \
@@ -121,15 +131,19 @@ if (process.argv.indexOf('--dsp') !== -1) buildDsp();
 build(path.join(__dirname, 'worker.src.js'), path.join(output, 'js/wasm-audio-worker.js'), 53,
   '/* Сборка из tools/wasm-audio/worker.src.js (tools/wasm-audio/build.js) — руками не править. */\n');
 
-build(path.join(__dirname, 'libav-' + VER + '-torrstream.wasm.src.js'),
-  path.join(output, 'js/wasm-audio/libav-' + VER + '-torrstream.wasm.js'), 57,
-  '/* libav.js ' + VER + ' (torrstream), фабрика Emscripten под Chrome 57 — tools/wasm-audio/build.js. */\n',
-  'if (typeof globalThis === "undefined") self.globalThis = self;\n', function (code) {
-    var memory = 'wasmMemory=wasmExports["I"];';
-    var read = 'return Promise.all([]).then(step)})}()}Module.ff_read_frame_multi=';
-    if (code.indexOf(memory) < 0 || code.indexOf(read) < 0) throw new Error('Изменилась сборка LibAV');
-    return code.replace(memory, memory + 'Module["torrstreamMemory"]=wasmMemory;').replace(read,
-      'return Promise.all([]).then(step)})}().catch(function(e){' +
-      'if(opts.copyoutPacket==="ptr")Object.keys(outPackets).forEach(function(k){outPackets[k].forEach(av_packet_free_js)});' +
-      'av_packet_unref(pkt);throw e})}Module.ff_read_frame_multi=');
-  });
+// Фабрики двух сборок: быстрая (-O3) и совместимая (-Oz). Имя экспорта памяти
+// у каждой сборки своё
+['torrstream.wasm', 'torrstream.mvp'].forEach(function (name) {
+  build(path.join(__dirname, 'libav-' + VER + '-' + name + '.src.js'),
+    path.join(output, 'js/wasm-audio/libav-' + VER + '-' + name + '.js'), 57,
+    '/* libav.js ' + VER + ' (' + name + '), фабрика Emscripten под Chrome 57 — tools/wasm-audio/build.js. */\n',
+    'if (typeof globalThis === "undefined") self.globalThis = self;\n', function (code) {
+      var memory = /wasmMemory=wasmExports\["\w+"\];/.exec(code);
+      var read = 'return Promise.all([]).then(step)})}()}Module.ff_read_frame_multi=';
+      if (!memory || code.indexOf(read) < 0) throw new Error('Изменилась сборка LibAV (' + name + ')');
+      return code.replace(memory[0], memory[0] + 'Module["torrstreamMemory"]=wasmMemory;').replace(read,
+        'return Promise.all([]).then(step)})}().catch(function(e){' +
+        'if(opts.copyoutPacket==="ptr")Object.keys(outPackets).forEach(function(k){outPackets[k].forEach(av_packet_free_js)});' +
+        'av_packet_unref(pkt);throw e})}Module.ff_read_frame_multi=');
+    });
+});

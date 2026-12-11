@@ -4269,6 +4269,8 @@ function focusTorrentDetailStart() {
 var detailAutoFocusEl = null;
 
 async function showDetail(torrent) {
+    // воркер WASM — заранее, как у карточки каталога (wasm-playback.js: warm)
+    if (window.WasmPlayback && WasmPlayback.warm) setTimeout(WasmPlayback.warm, 1500);
     if (torrent && torrent.hash) window.lastSelectedTorrentHash = torrent.hash;
     openTorrentDetailHash = torrent && torrent.hash ? String(torrent.hash).toLowerCase() : '';
     var reuse = isTorrentDetailReusable(torrent);

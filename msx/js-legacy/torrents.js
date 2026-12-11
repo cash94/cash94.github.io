@@ -3506,6 +3506,7 @@ function showDetail(_x16) {
 }
 function _showDetail() {
   _showDetail = _asyncToGenerator(function* (torrent) {
+    if (window.WasmPlayback && WasmPlayback.warm) setTimeout(WasmPlayback.warm, 1500);
     if (torrent && torrent.hash) window.lastSelectedTorrentHash = torrent.hash;
     openTorrentDetailHash = torrent && torrent.hash ? String(torrent.hash).toLowerCase() : '';
     var reuse = isTorrentDetailReusable(torrent);
