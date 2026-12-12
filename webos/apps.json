@@ -1,0 +1,37 @@
+{
+  "paging": {
+    "page": 1,
+    "count": 1,
+    "maxPage": 1,
+    "itemsTotal": 1,
+    "prevUrl": null,
+    "nextUrl": null
+  },
+  "packages": [
+    {
+      "id": "com.torrstream.app",
+      "title": "TorrStream",
+      "iconUri": "https://cash94.github.io/webos/icon.png",
+      "manifestUrl": "https://cash94.github.io/webos/manifest.json",
+      "manifest": {
+        "id": "com.torrstream.app",
+        "version": "1.0.6",
+        "type": "web",
+        "title": "TorrStream",
+        "appDescription": "Фильмы и сериалы с торрентов через TorrServer: каталог, поиск, плеер с выбором дорожек и субтитров.",
+        "iconUri": "https://cash94.github.io/webos/icon.png",
+        "sourceUrl": "https://github.com/cash94/TorrStream-webOS",
+        "rootRequired": false,
+        "ipkUrl": "https://github.com/cash94/TorrStream-webOS/releases/download/v1.0.6/com.torrstream.app_1.0.6_all.ipk",
+        "ipkHash": {
+          "sha256": "2f494a2a8256c5b5d421c6cd29236f2bab0864f8fa3422b1d2a0388abd617aa7"
+        },
+        "ipkSize": 19648836
+      },
+      "pool": "main",
+      "category": "multimedia",
+      "shortDescription": "Фильмы и сериалы с торрентов через TorrServer",
+      "fullDescriptionUrl": "https://cash94.github.io/webos/full_description.html"
+    }
+  ]
+}
