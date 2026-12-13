@@ -2478,16 +2478,20 @@ function checkTizenService(port, missing) {
     })();
   });
 }
-function checkTizenTorrServer() {
-  var port = 8090;
-  if (checkTizenService['busy' + port] || typeof window.tizenServiceGet !== 'function') return;
-  checkTizenService['busy' + port] = true;
+function checkTizenTorrServer(port) {
+  port = port || 8099;
+  if (port === 8099 && checkTizenService.busyTs || typeof window.tizenServiceGet !== 'function') return;
+  checkTizenService.busyTs = true;
   var finish = function (text) {
-    checkTizenService['busy' + port] = false;
-    tizenServiceStatus[port] = text;
+    checkTizenService.busyTs = false;
+    tizenServiceStatus.ts = text;
     renderDeviceInfo();
   };
-  tizenServiceGet(port, '/version', 10000, function (err, x, base) {
+  tizenServiceGet(port, '/version', port === 8099 ? 4000 : 10000, function (err, x, base) {
+    if (err && port === 8099) {
+      checkTizenTorrServer(8090);
+      return;
+    }
     if (err) {
       finish(err === 'нет ответа' ? 'не отвечает за 10 с' : 'не установлен (на Tizen 5.5 — MonoServer-Tizen.wgt)');
       return;
@@ -2502,7 +2506,7 @@ function checkTizenTorrServer() {
       return;
     }
     tizenServiceGet(port, '/echo', 5000, function (err2, x2) {
-      finish(!err2 && x2 && x2.status === 200 ? 'TorrServer ' + String(x2.responseText || '').trim().slice(0, 60) + where : 'порт 8090 занят, но это не TorrServer');
+      finish(!err2 && x2 && x2.status === 200 ? 'TorrServer ' + String(x2.responseText || '').trim().slice(0, 60) + where : 'порт ' + port + ' занят, но это не TorrServer');
     });
   });
 }
@@ -2545,9 +2549,9 @@ function renderDeviceInfo() {
     var lastLocal = window.directPlaybackDiag && directPlaybackDiag.local;
     rows.push(['Дорожки на ТВ', (tizenServiceStatus[tracksPort] || 'проверка…') + (lastLocal ? ' · последний файл: ' + lastLocal : '')]);
     rows.push(['ffprobe на ТВ', tizenServiceStatus[ffprobePort] || 'проверка…']);
-    rows.push(['TorrServer на ТВ', tizenServiceStatus[8090] || 'проверка…']);
+    rows.push(['TorrServer на ТВ', tizenServiceStatus.ts || 'проверка…']);
     rows.push(['Smart Hub', window.TizenPreview ? TizenPreview.statusText() : 'не загружено (нет Device API)']);
-    if (!tizenServiceStatus[8090]) checkTizenTorrServer();
+    if (!tizenServiceStatus.ts) checkTizenTorrServer();
     if (!tizenServiceStatus[tracksPort]) checkTizenService(tracksPort, 'не запущена (нужен TorrStream-Tizen 1.1.4+)');
     if (!tizenServiceStatus[ffprobePort]) checkTizenService(ffprobePort, 'не установлена (TorrStream-ffprobe.wgt, Tizen 6+)');
   }

@@ -889,11 +889,10 @@ var TS_DEVICE_BACKUP = 'tsDeviceBackup';
 var TS_DEVICE_URL = 'http://localhost:8090';
 
 /**
- * Адрес TorrServer на этом устройстве. На webOS встроенный поднимается на
- * 18090, если 8090 занят (WebOSTorrServer: run.sh), — адрес даёт мост.
+ * Адрес TorrServer на этом устройстве — его даёт мост (deviceTorrServerBridge):
+ * MonoServer с 2.0.6 везде на 8099 (до неё на Tizen — 8090), обычный TorrServer — 8090.
  * Android-приложение (с поддержкой MonoServer) присылает адрес в статусе:
- * MonoServer там на 8099 (приложение online.torrstream.monoserver), чтобы не
- * мешать TorrServer на 8090. На Tizen MonoServer-Tizen.wgt — на 8090.
+ * MonoServer там всегда на 8099 (приложение online.torrstream.monoserver).
  */
 function deviceTorrServerUrl() {
     var b = deviceTorrServerBridge();
@@ -969,583 +968,373 @@ function lockDeviceTorrServerFields(on) {
 
 
 /**
- * Встроенный TorrServer на webOS (LG) — то же, что TorrServerManager в
+ * MonoServer на телевизоре LG (webOS) — то же, что TorrServerManager в
  * Android-приложении, но средствами телевизора.
  *
- * В приложении TorrStream-webOS (с 1.0.2 — в основной сборке; до неё была
- * отдельная com.torrstream.app.ts с меткой ?tsdevice=1). Ставить и запускать
- * свой TorrServer можно только с root через Homebrew Channel: команды выполняет
- * его служба luna://org.webosbrew.hbchannel.service/exec (как и в
- * torrserv.matrix.app). Без root — только уже работающий TorrServer на 8090.
+ * MonoServer — отдельный пакет online.torrstream.monoserver (github.com/cash94/
+ * MonoServer, MonoServer-webOS.ipk): сервер, его страница и служба Luna, которая
+ * запускает его, останавливает и ставит автозапуск (webos/service/service.js).
+ * Здесь — только установить пакет и попросить службу:
+ *   - ставит Homebrew Channel (luna://org.webosbrew.hbchannel.service/install):
+ *     сам скачивает ipk и сверяет SHA-256 из сведений о релизе GitHub. Нет Homebrew
+ *     Channel — пакет ставят с компьютера через webOS Dev Manager, дальше всё так же;
+ *   - порт 8099 (занят — 18099, его называет служба). TorrServer на 8090, например
+ *     torrserv.matrix.app, ему не мешает: пока MonoServer не работает, пользуемся им.
  *
- * Бинарник — официальная сборка YouROK/TorrServer под linux-arm7 (пользовательское
- * пространство webOS 32-битное), версия закреплена — PINNED (последний MatriX:
- * с ноября 2026 апстрим выпускает Silo с другим API, releases/latest не берём;
- * уже скачанный не-MatriX refreshRooted сам меняет на PINNED). Всё лежит в
- * DIR: сам TorrServer, его база,
- * version, pid и журнал. Загрузка и сервер идут в фоне (nohup … &) — exec ждёт
- * закрытия вывода команды, поэтому вывод фоновых процессов уходит в файлы.
- * Автозапуск при включении ТВ — скрипт в /var/lib/webosbrew/init.d (его
- * запускает Homebrew Channel); он, как и кнопка «Запустить», не поднимает
- * свою копию, если на 8090 уже кто-то отвечает.
+ * До 13.12.2026 приложение само скачивало официальный TorrServer в OLD_DIR
+ * (только с root). Такой, если остался, служит, пока MonoServer не заработает, —
+ * затем останавливаем его, снимаем автозапуск и удаляем программу (62 МБ).
  */
 var WebOSTorrServer = (function () {
-    var DIR = '/media/developer/torrstream-torrserver';
-    var INIT = '/var/lib/webosbrew/init.d/60-torrstream-torrserver';
-    var ASSET = 'TorrServer-linux-arm7';
-    // Закреплённая версия: размер — для процента загрузки (TorrServer.part / size)
-    var PINNED = {
-        tag: 'MatriX.150',
-        url: 'https://github.com/YouROK/TorrServer/releases/download/MatriX.150/' + ASSET,
-        size: 62259360
-    };
     var HB = 'luna://org.webosbrew.hbchannel.service';
-    // Сторонний ipk TorrServer (torrserv.matrix.app, @aabytt): бинарник
-    // torrserver (строчными — у нас TorrServer), автозапуск — ссылка в init.d и
-    // флаг в downloads. Сами его не трогаем: работающий — используем, пока
-    // человек не нажмёт «Остановить его и запустить встроенный»; из автозапуска
-    // убираем, только если он ответит «Убрать» (иначе при включении ТВ он может
-    // занять порт 8090 раньше встроенного)
-    var MATRIX_DIR = '/media/developer/apps/usr/palm/applications/torrserv.matrix.app';
-    var MATRIX_INIT = '/var/lib/webosbrew/init.d/60-torrservmatrixapp';
-    var MATRIX_FLAG = '/media/internal/downloads/ts_autostart_flag';
+    var SERVICE = 'luna://online.torrstream.monoserver.service';
+    var APP_ID = 'online.torrstream.monoserver';
+    var RELEASE_API = 'https://api.github.com/repos/cash94/MonoServer/releases/latest';
+    var ASSET = 'MonoServer-webOS.ipk';
+    var PORT = 8099, TORRSERVER_PORT = 8090;
+    var PORT_KEY = 'tsDeviceWebosPort';          // где сервер отвечал в прошлый раз
+    var STOP_ON_EXIT_KEY = 'tsDeviceStopOnExit';
+    var OLD_DIR = '/media/developer/torrstream-torrserver';
+    var OLD_INIT = '/var/lib/webosbrew/init.d/60-torrstream-torrserver';
+    var OLD_STOP = '[ -f pid ] && kill $(cat pid) 2>/dev/null; rm -f pid ' + OLD_INIT;
 
     var st = {
-        supported: true, installed: false, version: '', running: false, own: false,
-        runningVersion: '', downloading: false, progress: 0, error: '', latest: PINNED.tag,
-        unsupportedText: '', note: '', matrix: false, matrixAutostart: false,
-        canReplace: false,   // работает чужой TorrServer, а root есть — можно заменить встроенным
-        ask: '',             // вопрос «убрать ли matrix из автозапуска», ждём ответа
-        starting: false,     // нажали «Запустить» — ждём, отзовётся ли он на 8090
-        port: '8090'         // на каком порту поднялся встроенный (run.sh пишет в port)
+        server: 'monoserver', supported: true, installed: false, version: '', running: false,
+        own: false,                // работает MonoServer — можно остановить
+        runningVersion: '', downloading: false, progress: 0, error: '', latest: '',
+        unsupportedText: '', note: '', starting: false, autostart: false,
+        canUpdate: false,
+        canReplace: false,         // работает TorrServer, а не MonoServer, и его можно поставить или запустить
+        labels: { install: 'Установить MonoServer', replace: 'Перейти на MonoServer' }
     };
-    var pendingYes = null;   // что сделать после ответа на вопрос (st.ask)
-    var pendingNo = null;
-    var asked = false;       // про автозапуск matrix в этом сеансе уже спрашивали
-    // «Нет, использовать его» на вопрос о чужом TorrServer — помним между
-    // запусками, чтобы не спрашивать каждый раз; кнопка «Остановить его и
-    // запустить встроенный» в панели остаётся
-    var KEEP_FOREIGN_KEY = 'tsDeviceKeepForeign';
-    var release = PINNED;      // {tag, url, size} — что ставим
-    var replacing = false;     // не-MatriX уже меняем на PINNED (раз за сеанс)
-    var refreshing = false;
-    var afterInstall = '';     // 'start' — запустить, когда скачается
-    var probedAt = 0;
-    var execPending = [];
-    var rooted = null;         // null — ещё не спрашивали Homebrew Channel
-    var rootError = '';
+    var pending = [];              // мосты Luna держим до ответа: иначе их соберёт сборщик мусора
+    var refreshing = false, probedAt = 0;
+    var homebrew = null;           // null — не спрашивали; {root} — есть; false — нет
+    var old = null;                // прежний TorrServer: null — не смотрели, true/false
+    var release = null;            // {version, url, hash}
+    var hold = null;               // подписка «TorrStream открыт»
+    var switching = false;         // переключили галку — ждём, пока служба применит
 
     function enabled() {
         return AppState.platform === 'webos';
     }
 
-    // ---- Выключение при выходе из приложения ----
-    // Пользователи просили: TorrServer работает, только пока открыто
-    // приложение. Гасить его из страницы ненадёжно: unload приходит и при
-    // переезде http↔https (webosSchemeSwitch), а когда приложение убивает
-    // система — не приходит вовсе, да и ответа luna при выгрузке не дождаться.
-    // Поэтому сторож живёт на телевизоре рядом с TorrServer (watch.sh): раз в
-    // 15 с спрашивает applicationManager, открыто ли приложение (свёрнутое
-    // кнопкой Home — тоже открыто), и после двух промахов подряд гасит
-    // TorrServer, как «Остановить», вместе с автозапуском. Следующий запуск
-    // приложения поднимает его снова (onToggle → start). Галка — флаг-файл
-    // stop_on_exit: сторож читает его на каждом круге, переключение действует сразу.
-    var STOP_ON_EXIT_KEY = 'tsDeviceStopOnExit';
-
-    function stopOnExit() {
-        try { return localStorage.getItem(STOP_ON_EXIT_KEY) !== '0'; } catch (e) { return true; }
-    }
-
-    function stopOnExitCmd() {
-        return (stopOnExit() ? 'touch ' : 'rm -f ') + DIR + '/stop_on_exit';
-    }
-
-    function appId() {
-        var id = '';
-        try { id = String(window.PalmSystem && PalmSystem.identifier || '').split(' ')[0]; } catch (e) { }
-        return id || 'com.torrstream.app';
-    }
-
-    /** Команда, которая пишет watch.sh (строки без одинарных кавычек — их оборачивает printf) */
-    function watchScriptCmd() {
-        var watch = [
-            '#!/bin/sh',
-            '# TorrStream: TorrServer работает, пока открыто приложение (флаг stop_on_exit)',
-            'DIR=' + DIR,
-            'APP=' + appId(),
-            'PATH=/usr/sbin:/usr/bin:/sbin:/bin:$PATH',
-            '[ -f $DIR/watch.pid ] && kill -0 $(cat $DIR/watch.pid) 2>/dev/null && exit 0',
-            'echo $$ > $DIR/watch.pid',
-            'MISS=0',
-            'while sleep 15; do',
-            // Нечего сторожить — TorrServer остановлен или ещё не записал pid
-            '  P=$(cat $DIR/pid 2>/dev/null); [ -n "$P" ] && kill -0 $P 2>/dev/null || break',
-            '  [ -f $DIR/stop_on_exit ] || { MISS=0; continue; }',
-            // Имя службы на разных версиях webOS разное. Не ответила ни одна —
-            // ничего не делаем: гасить сервер вслепую хуже, чем оставить
-            '  R=""; for S in com.webos.applicationManager com.webos.service.applicationmanager; do',
-            '    R=$(luna-send -n 1 luna://$S/running {} 2>/dev/null | tr -d " \\t\\r\\n")',
-            '    case "$R" in *\\"returnValue\\":true*) break;; esac; R=""',
-            '  done',
-            '  [ -z "$R" ] && continue',
-            '  case "$R" in *\\"id\\":\\"$APP\\"*) MISS=0; continue;; esac',
-            '  MISS=$((MISS+1)); [ $MISS -lt 2 ] && continue',
-            '  echo "[TorrStream] $(date "+%F %T") приложение закрыто — TorrServer остановлен" >> $DIR/ts.log',
-            '  kill $P; rm -f $DIR/pid ' + INIT,
-            '  break',
-            'done',
-            'rm -f $DIR/watch.pid'
-        ];
-        return 'printf "%s\\n" ' + watch.map(function (l) { return "'" + l + "'"; }).join(' ') + ' > ' + DIR + '/watch.sh && chmod +x ' + DIR + '/watch.sh';
-    }
-
     /**
-     * Свой TorrServer уже работает (запущен до этой версии или при включении
-     * ТВ) — сторожа при нём может не быть: ставим отдельно. Как и run.sh —
-     * через systemd-run, иначе его погасят вместе со службой Homebrew Channel.
+     * Вызов Luna; cb(r) — ответ или {returnValue: false, errorText}. Сообщений может
+     * быть несколько (установка шлёт ход): more(r) === true — это ещё не ответ.
      */
-    function ensureWatch() {
-        exec(stopOnExitCmd() + ' && ' + watchScriptCmd() + ' && cd ' + DIR + ' && ' +
-            '{ [ -f watch.pid ] && kill -0 $(cat watch.pid) 2>/dev/null && exit 0; true; } && ' +
-            'if command -v systemd-run > /dev/null 2>&1; then systemctl reset-failed torrstream-watch > /dev/null 2>&1; ' +
-            'systemd-run --unit=torrstream-watch /bin/sh ' + DIR + '/watch.sh > /dev/null 2>&1 && exit 0; fi; ' +
-            '$(command -v setsid) nohup sh ' + DIR + '/watch.sh > /dev/null 2>&1 < /dev/null &',
-            function () { });
-    }
-
-    /**
-     * Выход из приложения удержанием «Назад» (config.js: exitApp): при галке
-     * гасим свой TorrServer сразу, как «Остановить», — чужой не трогаем.
-     * cb — когда Homebrew Channel ответил (или сразу, если гасить нечего).
-     */
-    function stopForExit(cb) {
-        if (!stopOnExit()) { cb(); return; }
-        exec('[ -f ' + DIR + '/pid ] && kill -0 $(cat ' + DIR + '/pid) 2>/dev/null && { ' +
-            'echo "[TorrStream] $(date "+%F %T") остановлен при выходе из приложения (удержание «Назад»)" >> ' + DIR + '/ts.log; ' +
-            'kill $(cat ' + DIR + '/pid); rm -f ' + DIR + '/pid ' + INIT + '; }; true',
-            function () { cb(); });
-    }
-
-    /** Галка «Выключать при выходе из приложения» */
-    function setStopOnExit(on) {
-        try { localStorage.setItem(STOP_ON_EXIT_KEY, on ? '1' : '0'); } catch (e) { }
-        exec(stopOnExitCmd() + '; true', function () { });
-        if (on && st.own) ensureWatch();
-    }
-
-    /**
-     * Вызов службы Homebrew Channel; cb(r) — её ответ или {returnValue:false,
-     * errorText} (нет моста, нет Homebrew Channel, нет ответа за timeoutMs).
-     */
-    function hb(method, params, cb, timeoutMs) {
-        var done = false;
-        var finish = function (r) { if (!done) { done = true; cb(r); } };
+    function luna(uri, params, timeoutMs, cb, more) {
+        var bridge, done = false;
+        var finish = function (r) {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            var i = pending.indexOf(bridge);
+            if (i !== -1) pending.splice(i, 1);
+            cb(r);
+        };
+        var timer = setTimeout(function () { finish({ returnValue: false, errorText: 'нет ответа', timeout: true }); }, timeoutMs);
         try {
             if (typeof window.PalmServiceBridge === 'undefined') { finish({ returnValue: false, errorText: 'нет PalmServiceBridge' }); return; }
-            var bridge = new window.PalmServiceBridge();
-            // Ссылку держим до ответа: без неё объект может собрать сборщик
-            // мусора, и ответ не придёт (вызовы идут параллельно — список)
-            execPending.push(bridge);
-            var release = function () {
-                var i = execPending.indexOf(bridge);
-                if (i !== -1) execPending.splice(i, 1);
-            };
+            bridge = new window.PalmServiceBridge();
+            pending.push(bridge);
             bridge.onservicecallback = function (msg) {
-                release();
-                var r = {};
+                var r = null;
                 try { r = JSON.parse(msg); } catch (e) { }
+                r = r || { returnValue: false, errorText: 'ответ не разобрать' };
+                if (r.returnValue !== false && more && more(r)) return;
                 finish(r);
             };
-            // Homebrew Channel не установлен — ответа может и не быть вовсе
-            setTimeout(function () { release(); finish({ returnValue: false, errorText: 'Homebrew Channel не отвечает' }); }, timeoutMs || 5000);
-            bridge.call(HB + '/' + method, JSON.stringify(params || {}));
+            bridge.call(uri, JSON.stringify(params || {}));
         } catch (e) { finish({ returnValue: false, errorText: e.message }); }
     }
 
-    /** Команда от root через Homebrew Channel; cb(err, stdout) */
-    function exec(command, cb) {
-        if (rooted !== true) { cb(rootError || 'нет root'); return; }
-        hb('exec', { command: command }, function (r) {
-            if (r.returnValue === false) cb(r.errorText || r.stderrString || 'ошибка', r.stdoutString || '');
-            else cb(null, r.stdoutString || '');
-        }, 120000);
+    function service(method, params, timeoutMs, cb) {
+        luna(SERVICE + '/' + method, params, timeoutMs, cb);
     }
 
-    /**
-     * Есть ли root: служба Homebrew Channel отвечает checkRoot. Без root (или без
-     * самого Homebrew Channel) встроенный TorrServer не ставим — приложение при
-     * этом работает как обычно, а уже запущенным TorrServer пользоваться можно.
-     */
-    function checkRoot(done) {
-        if (rooted !== null) { done(); return; }
-        hb('checkRoot', {}, function (r) {
-            rooted = r.returnValue === true;
-            if (!rooted) {
-                rootError = /не отвечает|PalmServiceBridge/.test(r.errorText || '')
-                    ? 'Встроенный TorrServer ставится только на телевизор с Homebrew Channel и root'
-                    : 'Нужен root: Homebrew Channel работает без него';
-            }
+    /** Есть ли Homebrew Channel и root у него */
+    function checkHomebrew(done) {
+        if (homebrew !== null) { done(); return; }
+        luna(HB + '/checkRoot', {}, 5000, function (r) {
+            // Служба есть, но без root — тоже отвечает ошибкой, только своей
+            var missing = r.timeout || /PalmServiceBridge|not exist|not found|not running/i.test(r.errorText || '') && !/root/i.test(r.errorText || '');
+            homebrew = r.returnValue === true ? { root: true } : (missing ? false : { root: false });
             done();
         });
     }
 
-    /** Версия TorrServer на порту port (по умолчанию 8090) или '' */
-    function echo(done, port) {
+    /** Команда от root; cb(ошибка, вывод) */
+    function exec(command, cb) {
+        if (!homebrew || !homebrew.root) { cb('нет root', ''); return; }
+        luna(HB + '/exec', { command: command }, 30000, function (r) {
+            if (r.returnValue === false) cb(r.errorText || r.stderrString || 'ошибка', r.stdoutString || '');
+            else cb(null, r.stdoutString || '');
+        });
+    }
+
+    /** Кто отвечает на порту: '' или ответ /echo («MatriX.136 (MonoServer 2.0.6)») */
+    function echo(port, done) {
         var x = new XMLHttpRequest(), fin = false;
         var finish = function (v) { if (!fin) { fin = true; done(v); } };
         try {
-            x.open('GET', 'http://127.0.0.1:' + (port || '8090') + '/echo?_=' + Date.now(), true);
+            x.open('GET', 'http://127.0.0.1:' + port + '/echo?_=' + Date.now(), true);
             x.timeout = 1500;
-            x.onload = function () { finish(x.status === 200 ? String(x.responseText || '').trim().slice(0, 40) : ''); };
+            x.onload = function () { finish(x.status === 200 ? String(x.responseText || '').trim().slice(0, 60) : ''); };
             x.onerror = x.ontimeout = function () { finish(''); };
             x.send();
         } catch (e) { finish(''); }
     }
 
-    /** Совместима ли версия: приложение работает только с API MatriX (Silo — другой) */
-    function isMatrix(ver) {
-        return /^MatriX\./.test(ver || '');
+    function newer(a, b) {
+        var x = String(a || '').split('.'), y = String(b || '').split('.');
+        for (var i = 0; i < 3; i++) {
+            var d = (parseInt(x[i], 10) || 0) - (parseInt(y[i], 10) || 0);
+            if (d) return d > 0;
+        }
+        return false;
     }
 
-    /** Состояние: что установлено, что качается, жив ли наш процесс, кто на 8090 */
-    function refresh() {
-        if (refreshing) return;
+    function savedPort() {
+        // Нет записи — приложение до MonoServer: сервер был на 8090
+        try { return parseInt(localStorage.getItem(PORT_KEY), 10) || TORRSERVER_PORT; } catch (e) { return TORRSERVER_PORT; }
+    }
+
+    function setPort(port) {
+        if (savedPort() === port) return;
+        try { localStorage.setItem(PORT_KEY, String(port)); } catch (e) { }
+    }
+
+    // ---- Состояние ----
+
+    function refresh(done) {
+        done = typeof done === 'function' ? done : function () { };
+        if (refreshing) { done(); return; }
         refreshing = true;
-        checkRoot(function () {
-            if (rooted) { refreshRooted(); return; }
-            // Без root: ставить нечего, но чужой TorrServer на 8090 использовать можно
-            echo(function (ver) {
-                refreshing = false;
-                st.running = !!ver;
-                st.runningVersion = ver;
-                st.own = false; st.installed = false; st.downloading = false;
-                st.canReplace = false;
-                st.supported = !!ver;
-                st.unsupportedText = rootError;
+        checkHomebrew(function () {
+            service('status', {}, 5000, function (s) {
+                var known = s.returnValue !== false;
+                var port = known && s.port || PORT;
+                echo(port, function (text) {
+                    var mono = /\(MonoServer ([^)]+)\)/.exec(text);
+                    if (mono) { apply(s, known, port, mono[1]); return; }
+                    echo(TORRSERVER_PORT, function (other) { apply(s, known, port, '', other); });
+                });
             });
         });
-    }
 
-    function refreshRooted() {
-        // matrix проверяем первым: нашей папки до первой установки нет, и
-        // строка с cd ниже на этом заканчивает команду
-        var cmd = '[ -d ' + MATRIX_DIR + ' ] && echo M; ' +
-            '[ -e ' + MATRIX_INIT + ' ] && echo MA; ' +
-            'cd ' + DIR + ' 2>/dev/null || { echo NODIR; exit 0; }; ' +
-            '[ -x TorrServer ] && echo I; ' +
-            '[ -f version ] && sed "s/^/V:/" version | head -1; ' +
-            '[ -f pid ] && kill -0 $(cat pid) 2>/dev/null && echo R; ' +
-            '[ -f dl ] && echo D; ' +
-            '[ -f TorrServer.part ] && echo P:$(wc -c < TorrServer.part); ' +
-            '[ -f err ] && sed "s/^/E:/" err | head -1; ' +
-            '[ -f port ] && sed "s/^/PORT:/" port | head -1; ' +
-            '[ -e ' + INIT + ' ] && echo A; true';
-        exec(cmd, function (err, out) {
-            if (err) {
-                refreshing = false;
-                st.supported = false;
-                st.unsupportedText = 'Нужен Homebrew Channel с root (' + err + ')';
-                return;
+        function apply(s, known, port, mono, other) {
+            refreshing = false;
+            st.installed = known || !!mono;
+            st.version = known ? s.version : mono;
+            st.running = !!(mono || other);
+            st.runningVersion = mono || other || '';
+            st.server = mono || !other ? 'monoserver' : 'torrserver';
+            st.own = !!mono && known;
+            st.autostart = known && !!s.autostart;
+            if (known && !st.starting) st.error = mono ? '' : (s.error || st.error);
+            if (mono) st.error = '';
+            st.supported = st.installed || st.running || !!homebrew;
+            st.canReplace = !!other && (st.installed || !!homebrew);
+            st.unsupportedText = 'MonoServer на телевизоре не найден. Отсюда его можно установить, если есть Homebrew Channel. ' +
+                'Без него поставьте MonoServer-webOS.ipk (github.com/cash94/MonoServer, релизы) с компьютера через webOS Dev Manager — он появится здесь';
+            st.note = mono && st.autostart ? 'Запускается вместе с телевизором'
+                : other && st.canReplace ? 'MonoServer ему не мешает: работает на своём порту 8099' : '';
+            st.canUpdate = known && !!homebrew && !!release && newer(release.version, s.version);
+            if (mono) setPort(port); else if (other) setPort(TORRSERVER_PORT);
+            // Автозапуск включили в самом MonoServer — значит, выключать его при
+            // выходе из TorrStream не нужно
+            if (st.autostart && !switching && stopOnExit()) {
+                saveStopOnExit(false);
+                var box = getEl('ts-device-stop-on-exit');
+                if (box) box.checked = false;
             }
-            st.supported = true;
-            var lines = String(out).split('\n');
-            var has = function (k) { return lines.indexOf(k) !== -1; };
-            var val = function (p) {
-                for (var i = 0; i < lines.length; i++) if (lines[i].indexOf(p) === 0) return lines[i].slice(p.length).trim();
-                return '';
-            };
-            var wasDownloading = st.downloading;
-            st.installed = has('I');
-            st.version = val('V:');
-            st.own = has('R');
-            st.downloading = has('D');
-            var part = parseInt(val('P:'), 10) || 0;
-            st.progress = st.downloading && release && release.size ? Math.min(99, Math.round(part * 100 / release.size)) : 0;
-            st.error = val('E:');
-            st.matrix = has('M');
-            st.matrixAutostart = has('MA');
-            st.port = val('PORT:') || '8090';
-            var autostart = has('A');   // запускали и не останавливали
-            // Свой жив — спрашиваем его порт; иначе — 8090, где бывает чужой
-            echo(function (ver) {
-                refreshing = false;
-                st.running = !!ver;
-                st.runningVersion = ver;
-                st.canReplace = !!ver && !st.own;
-                // Поднялся позже, чем ждал verifyStart, — его ошибка уже неправда
-                if (ver && st.own && st.error) { st.error = ''; exec('rm -f ' + DIR + '/err', function () { }); }
-                // Скачан или работает не MatriX (Silo из releases/latest прежних
-                // версий) — меняем на PINNED; работал или стоит в автозапуске —
-                // install остановит его и запустит новый
-                var have = (st.own && ver) || st.version;
-                if (st.installed && !st.downloading && have && !isMatrix(have) && !replacing) {
-                    replacing = true;
-                    install(st.own || autostart);
-                    return;
-                }
-                if (wasDownloading && !st.downloading && st.installed && !st.error) replacing = false;
-                // Скачалось — запускаем (при обновлении старый процесс уже остановлен)
-                if (wasDownloading && !st.downloading && afterInstall && st.installed && !st.error) {
-                    afterInstall = '';
-                    start();
-                }
-            }, st.own ? st.port : '8090');
-        });
+            if (mono) removeOld();
+            deviceTorrServerPanel.syncUrl();
+            done();
+        }
     }
 
     function status() {
         // Панель спрашивает раз в 1,5 с — отдаём последнее известное и обновляем
-        if (Date.now() - probedAt > 1000) { probedAt = Date.now(); refresh(); }
+        if (Date.now() - probedAt > 1400) { probedAt = Date.now(); refresh(); }
         return st;
     }
 
-    /** Скачать PINNED; startAfter === false — не запускать после загрузки */
-    function install(startAfter) {
-        st.error = '';
-        var go = function (rel) {
-            st.downloading = true; st.progress = 0;
-            afterInstall = startAfter === false ? '' : 'start';
-            // Обновление поверх работающего: наш процесс останавливаем, файл
-            // заменяем целиком (mv), после загрузки refresh запустит заново
-            var cmd = 'mkdir -p ' + DIR + ' && cd ' + DIR + ' && rm -f err && touch dl && ' +
-                '( [ -f pid ] && kill -0 $(cat pid) 2>/dev/null && echo "[TorrStream] $(date "+%F %T") остановлен для обновления" >> ts.log; ' +
-                '[ -f pid ] && kill $(cat pid) 2>/dev/null; ' +
-                '( curl -fsSL -o TorrServer.part "' + rel.url + '" || wget -q -O TorrServer.part "' + rel.url + '" ) ' +
-                '&& chmod +x TorrServer.part && mv -f TorrServer.part TorrServer && echo "' + rel.tag + '" > version ' +
-                '|| { echo "не удалось скачать TorrServer" > err; rm -f TorrServer.part; }; rm -f dl ) ' +
-                '> /dev/null 2>&1 < /dev/null &';
-            exec(cmd, function (err) { if (err) { st.error = String(err); st.downloading = false; } refresh(); });
-        };
-        go(release);
+    // ---- Прежний TorrServer, который приложение скачивало само ----
+
+    function checkOld(done) {
+        if (old !== null) { done(); return; }
+        exec('[ -x ' + OLD_DIR + '/TorrServer ] && [ -f ' + OLD_DIR + '/autostart.sh ] && echo OLD; true', function (err, out) {
+            old = !err && /OLD/.test(out);
+            done();
+        });
     }
 
-    /** Выключить автозапуск torrserv.matrix.app */
-    function disableMatrixAutostart(done) {
-        // Как его собственная ветка «выключить» (run_torrserver): ссылка в init.d,
-        // флаг и файлы status/action — само приложение тоже покажет «выключено»
-        var cmd = 'rm -f ' + MATRIX_INIT + ' ' + MATRIX_FLAG + '; ' +
-            '[ -d ' + MATRIX_DIR + ' ] && { echo disabled > ' + MATRIX_DIR + '/status; echo enable > ' + MATRIX_DIR + '/action; }; true';
-        exec(cmd, function () { st.matrixAutostart = false; done(); });
+    /** MonoServer работает — прежний больше не нужен. Базу раздач (config.db) не трогаем */
+    function removeOld() {
+        if (!homebrew || !homebrew.root || old === false) return;
+        checkOld(function () {
+            if (!old) return;
+            old = false;
+            exec('cd ' + OLD_DIR + ' && { ' + OLD_STOP + '; rm -f TorrServer TorrServer.part version run.sh autostart.sh watch.sh stop_on_exit; }; true', function () { });
+        });
     }
 
-    function keepForeign() {
-        try { return localStorage.getItem(KEEP_FOREIGN_KEY) === '1'; } catch (e) { return false; }
+    // ---- Установка ----
+
+    /** Сведения о последнем релизе; cb(ошибка) */
+    function loadRelease(cb) {
+        var x = new XMLHttpRequest();
+        try {
+            x.open('GET', RELEASE_API, true);
+            x.timeout = 15000;
+            x.onload = function () {
+                var found = null, d = null;
+                try { d = JSON.parse(x.responseText); } catch (e) { }
+                ((d && d.assets) || []).forEach(function (a) {
+                    var hash = /^sha256:([0-9a-f]{64})$/i.exec(a.digest || '');
+                    if (a.name === ASSET && hash) found = { version: String(d.tag_name || '').replace(/^v/, ''), url: a.browser_download_url, hash: hash[1].toLowerCase() };
+                });
+                if (found) { release = found; st.latest = found.version; cb(''); return; }
+                cb(x.status === 200 ? 'в последнем релизе MonoServer нет пакета для webOS' : 'GitHub ответил HTTP ' + x.status);
+            };
+            x.onerror = x.ontimeout = function () { cb('GitHub не отвечает — проверьте интернет на телевизоре'); };
+            x.send();
+        } catch (e) { cb(e.message); }
     }
 
-    function setKeepForeign(on) {
-        try { if (on) localStorage.setItem(KEEP_FOREIGN_KEY, '1'); else localStorage.removeItem(KEEP_FOREIGN_KEY); } catch (e) { }
-    }
-
-    /** Вопрос в панели: текст, подписи двух кнопок и что делать по каждой */
-    function ask(text, yesLabel, noLabel, onYes, onNo) {
-        st.ask = text;
-        st.askYes = yesLabel;
-        st.askNo = noLabel;
-        pendingYes = onYes;
-        pendingNo = onNo;
-    }
-
-    function answer(yes) {
-        st.ask = '';
-        var f = yes ? pendingYes : pendingNo;
-        pendingYes = pendingNo = null;
-        if (f) f();
-    }
-
-    /**
-     * Перед запуском встроенного: matrix в автозапуске — спрашиваем, убрать ли
-     * его оттуда. true — вопрос задан, продолжит answer().
-     */
-    function askAutostart(next) {
-        if (asked || !st.matrix || !st.matrixAutostart) return false;
-        asked = true;
-        ask('TorrServer из приложения torrserv.matrix.app запускается при включении телевизора. ' +
-            'Убрать его из автозапуска? Если оставить, он может занять порт раньше встроенного',
-            'Убрать из автозапуска', 'Оставить в автозапуске',
-            function () { disableMatrixAutostart(next); }, next);
-        return true;
-    }
-
-    /**
-     * Кто отвечает на 8090: cb(null) — никто, cb({ver, own}) — own, если это
-     * наш процесс (его pid). Своё st.own для этого не годится: при запуске
-     * приложения refresh ещё мог не успеть его выставить.
-     */
-    function whoRuns(cb) {
-        exec('[ -f ' + DIR + '/pid ] && kill -0 $(cat ' + DIR + '/pid) 2>/dev/null && echo R; true', function (err, out) {
-            if (!err && String(out).indexOf('R') !== -1) { cb({ ver: st.version, own: true }); return; }
-            echo(function (ver) {
-                cb(ver ? { ver: ver, own: false, noRoot: !!err } : null);
+    function install() {
+        if (st.downloading) return;
+        st.error = ''; st.downloading = true; st.progress = 0;
+        var fail = function (why) { st.downloading = false; st.error = why; refresh(); };
+        loadRelease(function (err) {
+            if (err) { fail(err); return; }
+            luna(HB + '/install', { ipkUrl: release.url, ipkHash: release.hash, subscribe: true }, 300000, function (r) {
+                if (r.returnValue === false) { fail('MonoServer не установился: ' + (r.errorText || 'Homebrew Channel не назвал причину')); return; }
+                st.downloading = false;
+                st.installed = true;
+                start();
+            }, function (r) {
+                if (typeof r.progress === 'number') st.progress = Math.min(99, Math.round(r.progress));
+                return !r.finished;
             });
         });
     }
 
-    /** Остановить работающий на 8090 чужой TorrServer (matrix или любой другой) */
-    function stopForeign(done) {
-        // matrix — по имени процесса; любой другой — по процессу на порту 8090
-        var cmd = 'pidof torrserver > /dev/null 2>&1 && { killall torrserver 2>/dev/null || kill $(pidof torrserver); }; ' +
-            'P=$(netstat -tlnp 2>/dev/null | grep ":8090 " | sed -n "s#.* \\([0-9][0-9]*\\)/.*#\\1#p" | head -1); ' +
-            '[ -n "$P" ] && [ "$P" != "$(cat ' + DIR + '/pid 2>/dev/null)" ] && { echo "[TorrStream] $(date "+%F %T") остановлен чужой TorrServer на 8090 (pid $P)" >> ' + DIR + '/ts.log; kill $P; }; true';
-        exec(cmd, function () { setTimeout(done, 1500); });   // порт освобождается не сразу
+    // ---- Запуск и остановка ----
+
+    function stopOnExit() {
+        try { return localStorage.getItem(STOP_ON_EXIT_KEY) !== '0'; } catch (e) { return true; }
     }
 
-    /** «Остановить его и запустить встроенный» */
-    function replace() {
-        setKeepForeign(false);
-        var go = function () {
-            stopForeign(function () { if (st.installed) startNow(); else install(); });
-        };
-        if (!askAutostart(go)) go();
+    function saveStopOnExit(on) {
+        try { localStorage.setItem(STOP_ON_EXIT_KEY, on ? '1' : '0'); } catch (e) { }
     }
 
     /**
-     * «Запустить» — и сам запуск при включении переключателя и старте
-     * приложения. Сначала смотрим, кто уже на 8090: чужой TorrServer (например
-     * torrserv.matrix.app) — спрашиваем, заменить ли его встроенным; «нет» —
-     * пользуемся им. Раньше встроенный запускался сразу, не глядя на чужой.
+     * Подписка «TorrStream открыт»: приложение закрыли (или его убила система) —
+     * подписка оборвалась, и служба через полминуты гасит сервер, если запускал
+     * его TorrStream. Переезд страницы http↔https (webosSchemeSwitch) короче.
      */
-    function start() {
-        whoRuns(function (r) {
-            if (r && r.own) { ensureWatch(); refresh(); return; }
-            if (r) {
-                // Без root заменить нечем — пользуемся тем, что работает
-                if (r.noRoot || keepForeign() || st.ask) { refresh(); return; }
-                ask('На устройстве уже работает TorrServer ' + r.ver +
-                    (st.matrix ? ' из приложения torrserv.matrix.app' : '') +
-                    '. Остановить его и запустить встроенный?',
-                    'Остановить и запустить встроенный', 'Нет, использовать его',
-                    replace,
-                    function () { setKeepForeign(true); refresh(); });
+    function holdServer() {
+        if (hold || !stopOnExit() || typeof window.PalmServiceBridge === 'undefined') return;
+        try {
+            hold = new window.PalmServiceBridge();
+            hold.onservicecallback = function (msg) {
+                var r = null;
+                try { r = JSON.parse(msg); } catch (e) { }
+                if (!r || r.returnValue === false) hold = null;
+            };
+            hold.call(SERVICE + '/hold', JSON.stringify({ by: 'torrstream', subscribe: true }));
+        } catch (e) { hold = null; }
+    }
+
+    /** Запустить MonoServer; autostart не задан — оставить, какой есть */
+    function startMono(autostart, cb) {
+        var params = { by: 'torrstream' };
+        if (typeof autostart === 'boolean') params.autostart = autostart;
+        st.starting = true;
+        st.error = '';
+        service('start', params, 60000, function (r) {
+            if (r.returnValue !== false) {
+                st.starting = false;
+                st.error = r.running ? '' : (r.error || (r.foreign ? 'порт ' + r.port + ' занят другим TorrServer (' + r.foreign + ')' : 'MonoServer не запустился'));
+                if (r.running) holdServer();
+                refresh(cb);
                 return;
             }
-            if (askAutostart(startNow)) return;
-            startNow();
-        });
-    }
-
-    function startNow() {
-        // На 8090 уже кто-то есть (свой или чужой TorrServer) — вторую копию не поднимаем
-        echo(function (ver) {
-            if (ver) { refresh(); return; }
-            // run.sh — сам запуск. Первым делом уходит в корневую cgroup: на
-            // webOS с systemd (webOS 22+) команда Homebrew Channel выполняется
-            // внутри его службы, и когда служба засыпает, systemd гасит ВСЮ её
-            // группу процессов — TorrServer получал SIGTERM («Server stopped
-            // gracefully») сразу после запуска, вместе с обёрткой. Дети
-            // наследуют группу, поэтому переносим саму обёртку до запуска.
-            // pid — самого TorrServer (его гасит «Остановить»); когда он
-            // выходит, в журнал дописывается код (137 — убила система).
-            var run = [
-                '#!/bin/sh',
-                '# TorrStream: запуск TorrServer вне группы процессов службы',
-                'DIR=' + DIR,
-                // Журнал — в режиме дозаписи: остановки из приложения дописывают
-                // в него свою отметку, а открытый с начала файл её затирал бы
-                ': > $DIR/ts.log; exec >> $DIR/ts.log 2>&1 < /dev/null',
-                'CG=/sys/fs/cgroup',
-                'if [ -f $CG/cgroup.controllers ]; then echo $$ > $CG/cgroup.procs; else for f in $CG/*/cgroup.procs; do echo $$ > $f; done; fi 2>/dev/null',
-                // Первой строкой журнала — как запущен и в какой группе оказался:
-                // по ней видно, ушёл ли он из группы службы Homebrew Channel
-                'echo "[TorrStream] $(date "+%F %T") запуск: ${TS_LAUNCH:-nohup}; cgroup: $(head -n 1 /proc/$$/cgroup 2>/dev/null)"',
-                'cd $DIR || exit 0',
-                // Сторож «выключать при выходе из приложения» — в той же группе,
-                // что и TorrServer; без флага stop_on_exit он только ждёт
-                '[ -f $DIR/watch.sh ] && sh $DIR/watch.sh > /dev/null 2>&1 < /dev/null &',
-                'export GODEBUG=madvdontneed=1',
-                // 8090 бывает занят не TorrServer (на /echo не отвечает) —
-                // тогда 18090; приложение узнаёт порт из файла port
-                'run() { echo $1 > $DIR/port; ./TorrServer -p $1 -d $DIR & echo $! > $DIR/pid; wait $!; }',
-                'PORT=8090',
-                'netstat -tln 2>/dev/null | grep -q ":8090 " && { echo "[TorrStream] порт 8090 занят — запускаю на 18090"; PORT=18090; }',
-                'run $PORT; CODE=$?',
-                'if [ $PORT = 8090 ] && grep -q "8090: bind" $DIR/ts.log; then echo "[TorrStream] порт 8090 занят — пробую 18090"; run 18090; CODE=$?; fi',
-                'echo "[TorrStream] $(date "+%F %T") TorrServer завершился, код $CODE"'
-            ];
-            // systemd-run (webOS с systemd) запускает run.sh отдельной службой
-            // самого systemd — её не гасят вместе со службой Homebrew Channel,
-            // так же «снаружи» работает нативное приложение torrserv.matrix.app.
-            // Нет systemd-run или он не сработал — по-старому, setsid + nohup
-            var script = [
-                '#!/bin/sh',
-                '# TorrStream: встроенный TorrServer (автозапуск Homebrew Channel)',
-                'DIR=' + DIR,
-                '[ -f $DIR/pid ] && kill -0 $(cat $DIR/pid) 2>/dev/null && exit 0',
-                'curl -sf -m 3 http://127.0.0.1:8090/echo > /dev/null 2>&1 && exit 0',
-                'cd $DIR || exit 0',
-                'if command -v systemd-run > /dev/null 2>&1; then systemctl reset-failed torrstream-torrserver > /dev/null 2>&1; systemd-run --unit=torrstream-torrserver --setenv=TS_LAUNCH=systemd-run /bin/sh $DIR/run.sh > $DIR/launch.log 2>&1 && exit 0; fi',
-                '$(command -v setsid) nohup sh $DIR/run.sh > /dev/null 2>&1 < /dev/null &'
-            ];
-            var lines = function (list) { return list.map(function (l) { return "'" + l + "'"; }).join(' '); };
-            var cmd = 'cd ' + DIR + ' && rm -f err && ' +
-                stopOnExitCmd() + ' && ' + watchScriptCmd() + ' && ' +
-                'printf "%s\\n" ' + lines(run) + ' > run.sh && chmod +x run.sh && ' +
-                'printf "%s\\n" ' + lines(script) + ' > autostart.sh && chmod +x autostart.sh && ' +
-                'mkdir -p /var/lib/webosbrew/init.d && ' +
-                'ln -sf ' + DIR + '/autostart.sh ' + INIT + ' && sh ' + DIR + '/autostart.sh';
-            st.error = '';
-            st.starting = true;
-            exec(cmd, function (err) {
-                if (err) { st.starting = false; st.error = String(err); setTimeout(refresh, 300); return; }
-                verifyStart(0);
+            // Служба не ответила другому приложению — открываем сам MonoServer: его
+            // страница запускает сервер. Вернуться сюда человек должен сам
+            luna('luna://com.webos.applicationManager/launch', { id: APP_ID }, 10000, function (l) {
+                setTimeout(function () {
+                    st.starting = false;
+                    if (l.returnValue === false) st.error = 'MonoServer не запускается: ' + (r.errorText || l.errorText || 'служба не ответила');
+                    refresh(cb);
+                }, 4000);
             });
         });
     }
 
     /**
-     * После «Запустить»: ждём ответа на 8090 (до ~15 с — первый запуск создаёт
-     * базу). Не отозвался — выясняем почему и пишем причину в err: её
-     * показывает панель («Ошибка: …»). Раньше кнопка молча ничего не делала.
+     * При включении переключателя, старте приложения и кнопкой «Запустить».
+     * MonoServer не установлен — пользуемся TorrServer на 8090, а прежний
+     * встроенный, если остался, поднимаем его же скриптом.
      */
-    var START_CHECKS = 10, START_CHECK_MS = 1500;
-
-    function verifyStart(n) {
-        exec('cat ' + DIR + '/port 2>/dev/null; true', function (err, out) {
-            var port = String(out || '').trim() || '8090';
-            echo(function (ver) {
-                if (ver) { st.starting = false; st.port = port; refresh(); return; }
-                // Процесс уже умер (refresh не видит его pid) — ждать дальше нечего
-                var dead = n >= 2 && !st.own;
-                if (n < START_CHECKS && !dead) { setTimeout(function () { verifyStart(n + 1); }, START_CHECK_MS); return; }
-                diagnoseStart();
-            }, port);
+    function start() {
+        if (st.starting || st.downloading) return;
+        refresh(function () {
+            if (st.installed) { startMono(stopOnExit() ? undefined : true); return; }
+            if (st.running) return;
+            checkOld(function () {
+                if (!old) return;
+                st.starting = true;
+                exec('sh ' + OLD_DIR + '/autostart.sh', function () {
+                    setTimeout(function () { st.starting = false; refresh(); }, 5000);
+                });
+            });
         });
     }
 
-    function diagnoseStart() {
-        // Сначала то, что мешает запуститься вовсе, потом — что осталось в
-        // журнале самого TorrServer (ошибка exec у nohup тоже попадает туда)
-        var cmd = 'cd ' + DIR + ' 2>/dev/null || exit 0; R=""; ' +
-            '[ -f TorrServer ] || R="нет файла TorrServer — скачайте его заново"; ' +
-            '[ -z "$R" ] && [ ! -x TorrServer ] && R="у файла TorrServer нет права на запуск"; ' +
-            '[ -z "$R" ] && grep " /media/developer " /proc/mounts | grep -q noexec && R="раздел /media/developer подключён без права запуска (noexec)"; ' +
-            'if [ -f pid ] && kill -0 $(cat pid) 2>/dev/null; then S="процесс работает, но не отвечает на порту $(cat port 2>/dev/null || echo 8090)"; ' +
-            'else S="процесс сразу завершился"; fi; ' +
-            'K=""; grep -q "код 137" ts.log 2>/dev/null && K=" (его убила система — нехватка памяти или ограничения службы)"; ' +
-            'grep -q "код 0$" ts.log 2>/dev/null && K=" (его штатно остановили — сигнал завершения)"; ' +
-            'L=$(grep -v "^[[:space:]]*$" ts.log 2>/dev/null | tail -n 3 | cut -c1-160 | tr "\\n" "|" | sed "s/|$//; s/|/ | /g"); ' +
-            'F=$(grep -m 1 "TorrStream. запуск" ts.log 2>/dev/null | cut -c1-160); ' +
-            'echo "TorrServer не запустился: ${R:-$S}$K${L:+. Журнал: $L}${F:+. $F} (процессор $(uname -m))" > err';
-        exec(cmd, function () { st.starting = false; refresh(); });
+    /** Кнопка: вместо работающего TorrServer — MonoServer */
+    function replace() {
+        if (st.installed) startMono(stopOnExit() ? undefined : true); else install();
     }
 
+    /** «Остановить» и выключенный переключатель: остановка снимает и автозапуск */
     function stop() {
-        // Как на Android: остановка снимает и автозапуск
-        exec('[ -f ' + DIR + '/pid ] && kill -0 $(cat ' + DIR + '/pid) 2>/dev/null && echo "[TorrStream] $(date "+%F %T") остановлен из приложения (кнопка «Остановить» или выключен переключатель)" >> ' + DIR + '/ts.log; ' +
-            '[ -f ' + DIR + '/pid ] && kill $(cat ' + DIR + '/pid) 2>/dev/null; rm -f ' + DIR + '/pid ' + INIT + '; true',
-            function () { setTimeout(refresh, 800); });
+        st.error = '';
+        if (hold) { try { hold.cancel(); } catch (e) { } hold = null; }
+        service('stop', {}, 30000, function (r) {
+            if (r.returnValue !== false && r.running) st.error = r.error || 'MonoServer не останавливается';
+            refresh();
+        });
+        exec('cd ' + OLD_DIR + ' 2>/dev/null && { ' + OLD_STOP + '; }; true', function () { });
     }
 
-    function checkUpdate() { st.latest = PINNED.tag; }
+    /** Галка «Выключать при выходе из приложения» — она же противоположность автозапуску */
+    function setStopOnExit(on) {
+        saveStopOnExit(on);
+        if (!on && hold) { try { hold.cancel(); } catch (e) { } hold = null; }
+        if (!st.own) return;
+        switching = true;
+        startMono(!on, function () { switching = false; });
+    }
+
+    /** Выход удержанием «Назад» (config.js: exitApp) — гасим сразу, не ждём полминуты */
+    function stopForExit(cb) {
+        if (!stopOnExit()) { cb(); return; }
+        exec('cd ' + OLD_DIR + ' 2>/dev/null && { ' + OLD_STOP + '; }; true', function () { });
+        service('stop', { ifBy: 'torrstream', keepAutostart: true }, 10000, function () { cb(); });
+    }
+
+    function checkUpdate() { if (!release) loadRelease(function () { refresh(); }); }
 
     return {
         enabled: enabled, status: status, install: install, start: start, stop: stop,
         checkUpdate: checkUpdate, refresh: refresh, replace: replace,
         stopOnExit: stopOnExit, setStopOnExit: setStopOnExit, stopForExit: stopForExit,
-        // Адрес: свой работает — на его порту; иначе 8090 (там и чужой)
-        url: function () { return 'http://localhost:' + (st.own ? st.port : '8090'); },
-        answerRemove: function () { answer(true); }, answerKeep: function () { answer(false); },
-        // Ответ на вопрос в панели (st.ask): «да» — левая кнопка, «нет» — правая
-        answerYes: function () { answer(true); }, answerNo: function () { answer(false); }
+        url: function () { return 'http://localhost:' + savedPort(); }
     };
 })();
 window.WebOSTorrServer = WebOSTorrServer;
@@ -1562,8 +1351,8 @@ window.WebOSTorrServer = WebOSTorrServer;
  * как само приложение (Apps2Samsung, Tizen Studio). На Tizen 5.5 служба не
  * может запустить ни одной программы, и официальный TorrServer там не работает —
  * для него свой пакет MonoServer-Tizen.wgt (до 1.0.18 — TorrServer-Tizen.wgt; репозиторий cash94/MonoServer,
- * служба online.torrstream.torrserver: TorrServer на C# с тем же API на 8090).
- * Здесь — только найти: отвечает ли :8090/echo по IP телевизора или
+ * служба online.torrstream.torrserver: MonoServer с тем же API на 8099, до 2.0.6 — на 8090).
+ * Здесь — только найти: отвечает ли /echo на 8099, затем на 8090, по IP телевизора или
  * 127.0.0.1 (player.js: tizenServiceGet — до localhost страница на ТВ не
  * всегда достаёт), и, если служба стоит, но молчит, — попросить систему её
  * запустить (tizen.application.launch; есть только при доступном странице
@@ -1572,7 +1361,8 @@ window.WebOSTorrServer = WebOSTorrServer;
  */
 var TizenTorrServer = (function () {
     var SERVICE_IDS = ['online.torrstream.torrserver', 'tv.torr.streaming.tizen'];
-    var PORT = 8090;
+    var PORTS = [8099, 8090];              // MonoServer с 2.0.6; прежний MonoServer и обычный TorrServer
+    var PORT_KEY = 'tsDeviceTizenPort';    // где ответил в прошлый раз
     var PROBE_MS = 3000;
     var version = '';         // ответ /echo, '' — не отвечает
     var base = '';            // адрес, по которому ответил
@@ -1597,37 +1387,53 @@ var TizenTorrServer = (function () {
     function probe() {
         if (probing || Date.now() - probedAt < PROBE_MS) return;
         probing = true;
-        var x = new XMLHttpRequest(), fin = false;
+        var fin = false;
         var finish = function (v) {
             if (fin) return;
             fin = true; probing = false; probedAt = Date.now();
             version = v;
-            if (v) { starting = 0; error = ''; }
+            if (!v) return;
+            starting = 0; error = '';
+            deviceTorrServerPanel.syncUrl();
         };
-        if (typeof window.tizenServiceGet === 'function') {
-            tizenServiceGet(PORT, '/echo?_=' + Date.now(), 1500, function (err, xhr, at) {
-                if (!err && xhr && xhr.status === 200) base = at;
-                finish(!err && xhr && xhr.status === 200 ? String(xhr.responseText || '').trim().slice(0, 60) : '');
+        // Порты по очереди; ответил — запоминаем его и адрес
+        var next = function (i) {
+            if (i >= PORTS.length) { finish(''); return; }
+            ask(PORTS[i], function (text, at) {
+                if (!text) { next(i + 1); return; }
+                base = at;
+                try { localStorage.setItem(PORT_KEY, String(PORTS[i])); } catch (e) { }
+                finish(text);
             });
+        };
+        next(0);
+    }
+
+    /** /echo на порту: cb(ответ или '', адрес) */
+    function ask(port, cb) {
+        var text = function (x) { return x && x.status === 200 ? String(x.responseText || '').trim().slice(0, 60) : ''; };
+        if (typeof window.tizenServiceGet === 'function') {
+            tizenServiceGet(port, '/echo?_=' + Date.now(), 1500, function (err, xhr, at) { cb(err ? '' : text(xhr), at); });
             return;
         }
+        var x = new XMLHttpRequest();
         try {
-            x.open('GET', 'http://127.0.0.1:' + PORT + '/echo?_=' + Date.now(), true);
+            x.open('GET', 'http://127.0.0.1:' + port + '/echo?_=' + Date.now(), true);
             x.timeout = 1500;
-            x.onload = function () {
-                if (x.status === 200) base = 'http://127.0.0.1:' + PORT;
-                finish(x.status === 200 ? String(x.responseText || '').trim().slice(0, 60) : '');
-            };
-            x.onerror = x.ontimeout = function () { finish(''); };
+            x.onload = function () { cb(text(x), 'http://127.0.0.1:' + port); };
+            x.onerror = x.ontimeout = function () { cb('', ''); };
             x.send();
-        } catch (e) { finish(''); }
+        } catch (e) { cb('', ''); }
     }
 
     /** Адрес TorrServer на телевизоре: где ответил, иначе по IP телевизора */
     function url() {
         if (base) return base;
         var ip = typeof window.detectTizenIp === 'function' ? detectTizenIp() : '';
-        return ip ? 'http://' + ip + ':' + PORT : '';
+        var port = 0;
+        try { port = parseInt(localStorage.getItem(PORT_KEY), 10); } catch (e) { }
+        // Ещё не отвечал — прежний порт: по нему адрес и был сохранён
+        return ip ? 'http://' + ip + ':' + (port || 8090) : '';
     }
 
     function status() {
@@ -1684,7 +1490,7 @@ window.TizenTorrServer = TizenTorrServer;
 
 /**
  * Встроенный TorrServer — общий интерфейс для панели: Android-приложение
- * (AndroidJS.tsLocal*), сборка webOS с TorrServer (WebOSTorrServer) или
+ * (AndroidJS.tsLocal*), MonoServer на webOS (WebOSTorrServer) или
  * служба TorrServer на Samsung Tizen (TizenTorrServer — только найти и запустить).
  */
 function deviceTorrServerBridge() {
@@ -1794,8 +1600,8 @@ var deviceTorrServerPanel = (function () {
     }
 
     /**
-     * Встроенный поднялся на другом порту (на webOS — 18090, если 8090 занят)
-     * — адрес в поле и в настройках этого устройства за ним
+     * Сервер отвечает на другом порту (MonoServer 8099, запасной 18099,
+     * TorrServer 8090) — адрес в поле и в настройках этого устройства за ним
      */
     function syncDeviceUrl() {
         if (!isDeviceTorrServer()) return;
@@ -1814,41 +1620,38 @@ var deviceTorrServerPanel = (function () {
         var mono = st.server === 'monoserver';
         var monoIdle = !!st.monoInstalled && !st.running && !st.downloading;
         var text;
-        if (st.ask) text = st.ask;
-        else if (!st.supported && !st.monoInstalled) text = st.unsupportedText || 'Процессор этого устройства TorrServer не поддерживает';
-        else if (st.downloading) text = 'Скачиваю TorrServer… ' + (st.progress || 0) + '%';
+        if (!st.supported && !st.monoInstalled) text = st.unsupportedText || 'Процессор этого устройства TorrServer не поддерживает';
+        else if (st.downloading) text = 'Скачиваю ' + (mono ? 'MonoServer' : 'TorrServer') + '… ' + (st.progress || 0) + '%';
         else if (st.starting && !st.running) text = 'Запускаю ' + (mono ? 'MonoServer' : 'TorrServer') + '…';
-        else if (st.running && st.own) text = 'Работает встроенный TorrServer ' + (st.version || '');
+        else if (st.running && st.own) text = mono ? 'Работает MonoServer ' + (st.runningVersion || '') : 'Работает встроенный TorrServer ' + (st.version || '');
         else if (st.running && mono) text = 'На устройстве работает MonoServer ' + (st.runningVersion || '') + ' — используется он';
         else if (st.running) text = 'На устройстве уже работает TorrServer ' + (st.runningVersion || '') + ' — используется он';
         else if (monoIdle) text = 'MonoServer установлен, но не отвечает. «Запустить» откроет его приложение — сервер поднимется, и можно вернуться сюда';
-        else if (st.installed) text = 'TorrServer ' + (st.version || '') + ' установлен, но не запущен';
+        else if (st.installed) text = (mono ? 'MonoServer ' : 'TorrServer ') + (st.version || '') + ' установлен, но не запущен';
         else if ('monoInstalled' in st) text = 'TorrServer на устройстве не найден. Можно скачать официальную сборку (около 65 МБ) ' +
             'или поставить MonoServer — приложение с github.com/cash94/MonoServer (релизы), оно работает на порту 8099';
+        else if (mono) text = 'MonoServer на телевизоре не найден. Можно установить его отсюда (около 6 МБ)';
         else text = 'TorrServer на устройстве не найден. Можно скачать официальную сборку (около 65 МБ)';
         if (st.note && !st.downloading) text += '. ' + st.note;
         if (st.error && !st.downloading && !st.starting) text += '. Ошибка: ' + st.error;
         var status = getEl('ts-device-status');
         if (status) status.textContent = text;
 
-        // Пока ждём ответа «убрать ли из автозапуска» — только его кнопки
-        var busy = st.downloading || !!st.ask || !!st.starting;
+        var busy = st.downloading || !!st.starting;
         var external = st.running && !st.own;
         show('ts-device-install', st.supported && !st.installed && !st.monoInstalled && !external && !busy);
         show('ts-device-start', (st.installed || monoIdle) && !st.running && !busy);
         show('ts-device-stop', st.own && !busy);
         // Обновляем только до MatriX: прежние версии Android-приложения берут
         // latest с GitHub, а там Silo с другим API
-        show('ts-device-update', st.installed && !monoIdle && !external && !busy && /^MatriX\./.test(st.latest || '') && st.latest !== st.version);
+        show('ts-device-update', st.installed && !monoIdle && !external && !busy &&
+            (mono ? !!st.canUpdate : /^MatriX\./.test(st.latest || '') && st.latest !== st.version));
         show('ts-device-replace', external && !!st.canReplace && !busy);
-        show('ts-device-autostart-off', !!st.ask);
-        show('ts-device-autostart-keep', !!st.ask);
-        // Две кнопки вопроса общие: про автозапуск matrix и про замену чужого
-        // TorrServer встроенным — подписи берём у самого вопроса
-        if (st.ask) {
-            var yesBtn = getEl('ts-device-autostart-off'), noBtn = getEl('ts-device-autostart-keep');
-            if (yesBtn && st.askYes && yesBtn.textContent !== st.askYes) yesBtn.textContent = st.askYes;
-            if (noBtn && st.askNo && noBtn.textContent !== st.askNo) noBtn.textContent = st.askNo;
+        if (st.labels) {
+            for (var key in st.labels) {
+                var lb = getEl('ts-device-' + key);
+                if (lb && lb.textContent !== st.labels[key]) lb.textContent = st.labels[key];
+            }
         }
         var upd = getEl('ts-device-update');
         if (upd && st.latest) upd.textContent = 'Обновить до ' + st.latest;
@@ -1899,11 +1702,9 @@ var deviceTorrServerPanel = (function () {
         bind('ts-device-start', 'start');
         bind('ts-device-stop', 'stop');
         bind('ts-device-update', 'install');
-        // Только webOS: заменить чужой TorrServer встроенным и ответ про автозапуск
+        // Только webOS: вместо работающего TorrServer — MonoServer
         bind('ts-device-replace', 'replace');
-        bind('ts-device-autostart-off', 'answerRemove');
-        bind('ts-device-autostart-keep', 'answerKeep');
-        // Только webOS: выключать встроенный TorrServer, когда приложение закрыто
+        // Только webOS: выключать MonoServer, когда приложение закрыто
         var exitBox = getEl('ts-device-stop-on-exit');
         if (exitBox && WebOSTorrServer.enabled()) {
             show('ts-device-exit-row', true);
@@ -1934,17 +1735,15 @@ var deviceTorrServerPanel = (function () {
         // Установлен, но не работает — запускаем сами; при старте приложения это
         // уже сделал автозапуск (TorrServerManager.autostartIfNeeded)
         if (WebOSTorrServer.enabled()) {
-            // webOS: и при включении, и при старте приложения (автозапуска, как
-            // у Android, нет — TorrServer поднимает init.d при включении ТВ)
-            // зовём start() всегда, когда статус придёт: он сам смотрит, кто на
-            // 8090 — свой (ничего), чужой, например torrserv.matrix.app
-            // (вопрос, заменить ли встроенным), никто (запуск). Раньше по
-            // «установлен и не работает» встроенный запускался, не спросив
-            setTimeout(function () {
-                var s = readStatus();
-                if (s && s.supported && s.installed && !s.downloading && !s.ask) act('start');
-            }, atStartup ? 2500 : 1500);
+            // webOS: и при включении, и при старте приложения — start() сам смотрит,
+            // что установлено и кто уже работает
+            setTimeout(function () { act('start'); }, atStartup ? 1500 : 300);
         } else {
+            // Порт мог смениться с обновлением MonoServer, а панель при старте не на
+            // экране и статус не спрашивает — проверяем сами, пока не ответит
+            if (atStartup) [1500, 5000, 12000, 25000].forEach(function (ms) {
+                setTimeout(function () { if (isDeviceTorrServer()) { readStatus(); syncDeviceUrl(); } }, ms);
+            });
             // MonoServer установлен, но молчит — «start» откроет его приложение
             var st0 = readStatus();
             if (!atStartup && st0 && (st0.installed || st0.monoInstalled) && !st0.running) act('start');
@@ -1952,7 +1751,7 @@ var deviceTorrServerPanel = (function () {
         start();
     }
 
-    return { setup: setup, onToggle: onToggle, status: function () { return lastStatus; } };
+    return { setup: setup, onToggle: onToggle, syncUrl: syncDeviceUrl, status: function () { return lastStatus; } };
 })();
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupDeviceTorrServerToggle);

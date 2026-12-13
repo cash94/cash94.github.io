@@ -134,7 +134,7 @@
       "js-legacy/legacy-polyfills.js": "e0e9de38",
       "js/account.js": "65c22e09",
       "js/animations.js": "f5352ec9",
-      "js/app.js": "52fca1f8",
+      "js/app.js": "f2b242b1",
       "js/best-torrents-pick.js": "cd63487a",
       "js/best-torrents.js": "b0a98d04",
       "js/catalog-idb-patch.js": "69aa346b",
@@ -172,7 +172,7 @@
       "js/torrents-worker-bridge.js": "84a127e9",
       "js/torrents-worker-patch.js": "367f78ec",
       "js/torrents-worker.js": "f76474cd",
-      "js/torrents.js": "8470face",
+      "js/torrents.js": "0fa4b706",
       "js/torrserverstats.js": "39ba5037",
       "js/ui-customizer.js": "2b59eff0",
       "js/wasm-audio-worker.js": "76a2f56d",
@@ -837,7 +837,7 @@
                 <!-- Только в Android-приложении (js/torrents.js: setupDeviceTorrServerToggle) -->
                 <div class="checkbox-container" id="ts-device-row" hidden>
                   <input type="checkbox" id="ts-device-server">
-                  <span>Использовать TorrServer, установленный на этом устройстве<small class="setting-desc">TorrServer или MonoServer на этом телевизоре, приставке или телефоне: адрес http://localhost:8090, у MonoServer на Android — :8099</small></span>
+                  <span>Использовать TorrServer, установленный на этом устройстве<small class="setting-desc">TorrServer или MonoServer на этом телевизоре, приставке или телефоне: адрес подставится сам (MonoServer — порт 8099, TorrServer — 8090)</small></span>
                 </div>
                 <!-- Встроенный TorrServer приложения (AndroidJS.tsLocal*, torrents.js:
                      setupDeviceTorrServerPanel). В APK без этих методов не показывается -->
@@ -848,16 +848,13 @@
                     <button class="btn btn-primary" id="ts-device-start" hidden>Запустить</button>
                     <button class="btn" id="ts-device-update" hidden>Обновить</button>
                     <button class="btn" id="ts-device-stop" hidden>Остановить</button>
-                    <!-- webOS с root: работает чужой TorrServer — заменить встроенным;
-                         вопрос, убрать ли torrserv.matrix.app из автозапуска -->
-                    <button class="btn" id="ts-device-replace" hidden>Остановить его и запустить встроенный</button>
-                    <button class="btn btn-primary" id="ts-device-autostart-off" hidden>Убрать из автозапуска</button>
-                    <button class="btn" id="ts-device-autostart-keep" hidden>Оставить в автозапуске</button>
+                    <!-- webOS: работает TorrServer, а не MonoServer — перейти на него -->
+                    <button class="btn" id="ts-device-replace" hidden>Перейти на MonoServer</button>
                   </div>
-                  <!-- Только webOS (torrents.js: WebOSTorrServer.setStopOnExit, сторож watch.sh) -->
+                  <!-- Только webOS (torrents.js: WebOSTorrServer.setStopOnExit, подписка hold) -->
                   <div class="checkbox-container" id="ts-device-exit-row" hidden>
                     <input type="checkbox" id="ts-device-stop-on-exit">
-                    <span>Выключать TorrServer при выходе из приложения<small class="setting-desc">Работает, только пока приложение открыто (свёрнутое кнопкой Home — тоже). Выйти из приложения — удерживать «Назад». При следующем запуске включится сам</small></span>
+                    <span>Выключать MonoServer при выходе из приложения<small class="setting-desc">Работает, только пока TorrStream открыт (свёрнутый кнопкой Home — тоже). Выйти из приложения — удерживать «Назад». Выключено — MonoServer работает всегда и запускается вместе с телевизором</small></span>
                   </div>
                 </div>
                 <!-- js/torrents.js: isLocalTorrServer / setupLocalTorrServerToggle -->

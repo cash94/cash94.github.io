@@ -84,11 +84,9 @@
 
   <div class="card">
     <h2>MonoServer</h2>
-    <p>TorrServer на C# для TorrStream, Lampa и других клиентов. Порт 8099 — не мешает обычному TorrServer.</p>
-    <a class="btn" id="mono-v7" href="https://github.com/cash94/MonoServer/releases/latest/download/MonoServer-Android-armeabi-v7a.apk">
-      32-битные устройства<small>armeabi-v7a</small></a>
-    <a class="btn" id="mono-v8" href="https://github.com/cash94/MonoServer/releases/latest/download/MonoServer-Android-arm64-v8a.apk">
-      64-битные устройства<small>arm64-v8a</small></a>
+    <p>TorrServer для TorrStream, Lampa и других клиентов; открывает и magnet-ссылки из других приложений. Порт 8099 — не мешает обычному TorrServer.</p>
+    <a class="btn" href="https://github.com/cash94/MonoServer/releases/latest/download/MonoServer-Android-armeabi-v7a.apk">
+      Все устройства<small>armeabi-v7a + arm64-v8a</small></a>
     <div class="meta" id="mono-meta"></div>
   </div>
 </div>
@@ -118,7 +116,6 @@
   }
   var first = mark(is64 ? 'app-v8' : 'app-v7');
   mark(is64 ? 'srv-v8' : 'srv-v7');
-  mark(is64 ? 'mono-v8' : 'mono-v7');
   // Фокус сразу на рекомендуемой кнопке — пульту не нужно её искать
   if (first && first.focus) setTimeout(function () { first.focus(); }, 50);
 

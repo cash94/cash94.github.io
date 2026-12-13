@@ -843,19 +843,20 @@ function lockDeviceTorrServerFields(on) {
   syncHttpsToggle();
 }
 var WebOSTorrServer = function () {
-  var DIR = '/media/developer/torrstream-torrserver';
-  var INIT = '/var/lib/webosbrew/init.d/60-torrstream-torrserver';
-  var ASSET = 'TorrServer-linux-arm7';
-  var PINNED = {
-    tag: 'MatriX.150',
-    url: 'https://github.com/YouROK/TorrServer/releases/download/MatriX.150/' + ASSET,
-    size: 62259360
-  };
   var HB = 'luna://org.webosbrew.hbchannel.service';
-  var MATRIX_DIR = '/media/developer/apps/usr/palm/applications/torrserv.matrix.app';
-  var MATRIX_INIT = '/var/lib/webosbrew/init.d/60-torrservmatrixapp';
-  var MATRIX_FLAG = '/media/internal/downloads/ts_autostart_flag';
+  var SERVICE = 'luna://online.torrstream.monoserver.service';
+  var APP_ID = 'online.torrstream.monoserver';
+  var RELEASE_API = 'https://api.github.com/repos/cash94/MonoServer/releases/latest';
+  var ASSET = 'MonoServer-webOS.ipk';
+  var PORT = 8099,
+    TORRSERVER_PORT = 8090;
+  var PORT_KEY = 'tsDeviceWebosPort';
+  var STOP_ON_EXIT_KEY = 'tsDeviceStopOnExit';
+  var OLD_DIR = '/media/developer/torrstream-torrserver';
+  var OLD_INIT = '/var/lib/webosbrew/init.d/60-torrstream-torrserver';
+  var OLD_STOP = '[ -f pid ] && kill $(cat pid) 2>/dev/null; rm -f pid ' + OLD_INIT;
   var st = {
+    server: 'monoserver',
     supported: true,
     installed: false,
     version: '',
@@ -865,82 +866,47 @@ var WebOSTorrServer = function () {
     downloading: false,
     progress: 0,
     error: '',
-    latest: PINNED.tag,
+    latest: '',
     unsupportedText: '',
     note: '',
-    matrix: false,
-    matrixAutostart: false,
-    canReplace: false,
-    ask: '',
     starting: false,
-    port: '8090'
+    autostart: false,
+    canUpdate: false,
+    canReplace: false,
+    labels: {
+      install: 'Установить MonoServer',
+      replace: 'Перейти на MonoServer'
+    }
   };
-  var pendingYes = null;
-  var pendingNo = null;
-  var asked = false;
-  var KEEP_FOREIGN_KEY = 'tsDeviceKeepForeign';
-  var release = PINNED;
-  var replacing = false;
-  var refreshing = false;
-  var afterInstall = '';
-  var probedAt = 0;
-  var execPending = [];
-  var rooted = null;
-  var rootError = '';
+  var pending = [];
+  var refreshing = false,
+    probedAt = 0;
+  var homebrew = null;
+  var old = null;
+  var release = null;
+  var hold = null;
+  var switching = false;
   function enabled() {
     return AppState.platform === 'webos';
   }
-  var STOP_ON_EXIT_KEY = 'tsDeviceStopOnExit';
-  function stopOnExit() {
-    try {
-      return localStorage.getItem(STOP_ON_EXIT_KEY) !== '0';
-    } catch (e) {
-      return true;
-    }
-  }
-  function stopOnExitCmd() {
-    return (stopOnExit() ? 'touch ' : 'rm -f ') + DIR + '/stop_on_exit';
-  }
-  function appId() {
-    var id = '';
-    try {
-      id = String(window.PalmSystem && PalmSystem.identifier || '').split(' ')[0];
-    } catch (e) {}
-    return id || 'com.torrstream.app';
-  }
-  function watchScriptCmd() {
-    var watch = ['#!/bin/sh', '# TorrStream: TorrServer работает, пока открыто приложение (флаг stop_on_exit)', 'DIR=' + DIR, 'APP=' + appId(), 'PATH=/usr/sbin:/usr/bin:/sbin:/bin:$PATH', '[ -f $DIR/watch.pid ] && kill -0 $(cat $DIR/watch.pid) 2>/dev/null && exit 0', 'echo $$ > $DIR/watch.pid', 'MISS=0', 'while sleep 15; do', '  P=$(cat $DIR/pid 2>/dev/null); [ -n "$P" ] && kill -0 $P 2>/dev/null || break', '  [ -f $DIR/stop_on_exit ] || { MISS=0; continue; }', '  R=""; for S in com.webos.applicationManager com.webos.service.applicationmanager; do', '    R=$(luna-send -n 1 luna://$S/running {} 2>/dev/null | tr -d " \\t\\r\\n")', '    case "$R" in *\\"returnValue\\":true*) break;; esac; R=""', '  done', '  [ -z "$R" ] && continue', '  case "$R" in *\\"id\\":\\"$APP\\"*) MISS=0; continue;; esac', '  MISS=$((MISS+1)); [ $MISS -lt 2 ] && continue', '  echo "[TorrStream] $(date "+%F %T") приложение закрыто — TorrServer остановлен" >> $DIR/ts.log', '  kill $P; rm -f $DIR/pid ' + INIT, '  break', 'done', 'rm -f $DIR/watch.pid'];
-    return 'printf "%s\\n" ' + watch.map(function (l) {
-      return "'" + l + "'";
-    }).join(' ') + ' > ' + DIR + '/watch.sh && chmod +x ' + DIR + '/watch.sh';
-  }
-  function ensureWatch() {
-    exec(stopOnExitCmd() + ' && ' + watchScriptCmd() + ' && cd ' + DIR + ' && ' + '{ [ -f watch.pid ] && kill -0 $(cat watch.pid) 2>/dev/null && exit 0; true; } && ' + 'if command -v systemd-run > /dev/null 2>&1; then systemctl reset-failed torrstream-watch > /dev/null 2>&1; ' + 'systemd-run --unit=torrstream-watch /bin/sh ' + DIR + '/watch.sh > /dev/null 2>&1 && exit 0; fi; ' + '$(command -v setsid) nohup sh ' + DIR + '/watch.sh > /dev/null 2>&1 < /dev/null &', function () {});
-  }
-  function stopForExit(cb) {
-    if (!stopOnExit()) {
-      cb();
-      return;
-    }
-    exec('[ -f ' + DIR + '/pid ] && kill -0 $(cat ' + DIR + '/pid) 2>/dev/null && { ' + 'echo "[TorrStream] $(date "+%F %T") остановлен при выходе из приложения (удержание «Назад»)" >> ' + DIR + '/ts.log; ' + 'kill $(cat ' + DIR + '/pid); rm -f ' + DIR + '/pid ' + INIT + '; }; true', function () {
-      cb();
-    });
-  }
-  function setStopOnExit(on) {
-    try {
-      localStorage.setItem(STOP_ON_EXIT_KEY, on ? '1' : '0');
-    } catch (e) {}
-    exec(stopOnExitCmd() + '; true', function () {});
-    if (on && st.own) ensureWatch();
-  }
-  function hb(method, params, cb, timeoutMs) {
-    var done = false;
+  function luna(uri, params, timeoutMs, cb, more) {
+    var bridge,
+      done = false;
     var finish = function (r) {
-      if (!done) {
-        done = true;
-        cb(r);
-      }
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      var i = pending.indexOf(bridge);
+      if (i !== -1) pending.splice(i, 1);
+      cb(r);
     };
+    var timer = setTimeout(function () {
+      finish({
+        returnValue: false,
+        errorText: 'нет ответа',
+        timeout: true
+      });
+    }, timeoutMs);
     try {
       if (typeof window.PalmServiceBridge === 'undefined') {
         finish({
@@ -949,28 +915,21 @@ var WebOSTorrServer = function () {
         });
         return;
       }
-      var bridge = new window.PalmServiceBridge();
-      execPending.push(bridge);
-      var release = function () {
-        var i = execPending.indexOf(bridge);
-        if (i !== -1) execPending.splice(i, 1);
-      };
+      bridge = new window.PalmServiceBridge();
+      pending.push(bridge);
       bridge.onservicecallback = function (msg) {
-        release();
-        var r = {};
+        var r = null;
         try {
           r = JSON.parse(msg);
         } catch (e) {}
+        r = r || {
+          returnValue: false,
+          errorText: 'ответ не разобрать'
+        };
+        if (r.returnValue !== false && more && more(r)) return;
         finish(r);
       };
-      setTimeout(function () {
-        release();
-        finish({
-          returnValue: false,
-          errorText: 'Homebrew Channel не отвечает'
-        });
-      }, timeoutMs || 5000);
-      bridge.call(HB + '/' + method, JSON.stringify(params || {}));
+      bridge.call(uri, JSON.stringify(params || {}));
     } catch (e) {
       finish({
         returnValue: false,
@@ -978,31 +937,36 @@ var WebOSTorrServer = function () {
       });
     }
   }
-  function exec(command, cb) {
-    if (rooted !== true) {
-      cb(rootError || 'нет root');
-      return;
-    }
-    hb('exec', {
-      command: command
-    }, function (r) {
-      if (r.returnValue === false) cb(r.errorText || r.stderrString || 'ошибка', r.stdoutString || '');else cb(null, r.stdoutString || '');
-    }, 120000);
+  function service(method, params, timeoutMs, cb) {
+    luna(SERVICE + '/' + method, params, timeoutMs, cb);
   }
-  function checkRoot(done) {
-    if (rooted !== null) {
+  function checkHomebrew(done) {
+    if (homebrew !== null) {
       done();
       return;
     }
-    hb('checkRoot', {}, function (r) {
-      rooted = r.returnValue === true;
-      if (!rooted) {
-        rootError = /не отвечает|PalmServiceBridge/.test(r.errorText || '') ? 'Встроенный TorrServer ставится только на телевизор с Homebrew Channel и root' : 'Нужен root: Homebrew Channel работает без него';
-      }
+    luna(HB + '/checkRoot', {}, 5000, function (r) {
+      var missing = r.timeout || /PalmServiceBridge|not exist|not found|not running/i.test(r.errorText || '') && !/root/i.test(r.errorText || '');
+      homebrew = r.returnValue === true ? {
+        root: true
+      } : missing ? false : {
+        root: false
+      };
       done();
     });
   }
-  function echo(done, port) {
+  function exec(command, cb) {
+    if (!homebrew || !homebrew.root) {
+      cb('нет root', '');
+      return;
+    }
+    luna(HB + '/exec', {
+      command: command
+    }, 30000, function (r) {
+      if (r.returnValue === false) cb(r.errorText || r.stderrString || 'ошибка', r.stdoutString || '');else cb(null, r.stdoutString || '');
+    });
+  }
+  function echo(port, done) {
     var x = new XMLHttpRequest(),
       fin = false;
     var finish = function (v) {
@@ -1012,10 +976,10 @@ var WebOSTorrServer = function () {
       }
     };
     try {
-      x.open('GET', 'http://127.0.0.1:' + (port || '8090') + '/echo?_=' + Date.now(), true);
+      x.open('GET', 'http://127.0.0.1:' + port + '/echo?_=' + Date.now(), true);
       x.timeout = 1500;
       x.onload = function () {
-        finish(x.status === 200 ? String(x.responseText || '').trim().slice(0, 40) : '');
+        finish(x.status === 200 ? String(x.responseText || '').trim().slice(0, 60) : '');
       };
       x.onerror = x.ontimeout = function () {
         finish('');
@@ -1025,266 +989,296 @@ var WebOSTorrServer = function () {
       finish('');
     }
   }
-  function isMatrix(ver) {
-    return /^MatriX\./.test(ver || '');
+  function newer(a, b) {
+    var x = String(a || '').split('.'),
+      y = String(b || '').split('.');
+    for (var i = 0; i < 3; i++) {
+      var d = (parseInt(x[i], 10) || 0) - (parseInt(y[i], 10) || 0);
+      if (d) return d > 0;
+    }
+    return false;
   }
-  function refresh() {
-    if (refreshing) return;
+  function savedPort() {
+    try {
+      return parseInt(localStorage.getItem(PORT_KEY), 10) || TORRSERVER_PORT;
+    } catch (e) {
+      return TORRSERVER_PORT;
+    }
+  }
+  function setPort(port) {
+    if (savedPort() === port) return;
+    try {
+      localStorage.setItem(PORT_KEY, String(port));
+    } catch (e) {}
+  }
+  function refresh(done) {
+    done = typeof done === 'function' ? done : function () {};
+    if (refreshing) {
+      done();
+      return;
+    }
     refreshing = true;
-    checkRoot(function () {
-      if (rooted) {
-        refreshRooted();
-        return;
-      }
-      echo(function (ver) {
-        refreshing = false;
-        st.running = !!ver;
-        st.runningVersion = ver;
-        st.own = false;
-        st.installed = false;
-        st.downloading = false;
-        st.canReplace = false;
-        st.supported = !!ver;
-        st.unsupportedText = rootError;
+    checkHomebrew(function () {
+      service('status', {}, 5000, function (s) {
+        var known = s.returnValue !== false;
+        var port = known && s.port || PORT;
+        echo(port, function (text) {
+          var mono = /\(MonoServer ([^)]+)\)/.exec(text);
+          if (mono) {
+            apply(s, known, port, mono[1]);
+            return;
+          }
+          echo(TORRSERVER_PORT, function (other) {
+            apply(s, known, port, '', other);
+          });
+        });
       });
     });
-  }
-  function refreshRooted() {
-    var cmd = '[ -d ' + MATRIX_DIR + ' ] && echo M; ' + '[ -e ' + MATRIX_INIT + ' ] && echo MA; ' + 'cd ' + DIR + ' 2>/dev/null || { echo NODIR; exit 0; }; ' + '[ -x TorrServer ] && echo I; ' + '[ -f version ] && sed "s/^/V:/" version | head -1; ' + '[ -f pid ] && kill -0 $(cat pid) 2>/dev/null && echo R; ' + '[ -f dl ] && echo D; ' + '[ -f TorrServer.part ] && echo P:$(wc -c < TorrServer.part); ' + '[ -f err ] && sed "s/^/E:/" err | head -1; ' + '[ -f port ] && sed "s/^/PORT:/" port | head -1; ' + '[ -e ' + INIT + ' ] && echo A; true';
-    exec(cmd, function (err, out) {
-      if (err) {
-        refreshing = false;
-        st.supported = false;
-        st.unsupportedText = 'Нужен Homebrew Channel с root (' + err + ')';
-        return;
+    function apply(s, known, port, mono, other) {
+      refreshing = false;
+      st.installed = known || !!mono;
+      st.version = known ? s.version : mono;
+      st.running = !!(mono || other);
+      st.runningVersion = mono || other || '';
+      st.server = mono || !other ? 'monoserver' : 'torrserver';
+      st.own = !!mono && known;
+      st.autostart = known && !!s.autostart;
+      if (known && !st.starting) st.error = mono ? '' : s.error || st.error;
+      if (mono) st.error = '';
+      st.supported = st.installed || st.running || !!homebrew;
+      st.canReplace = !!other && (st.installed || !!homebrew);
+      st.unsupportedText = 'MonoServer на телевизоре не найден. Отсюда его можно установить, если есть Homebrew Channel. ' + 'Без него поставьте MonoServer-webOS.ipk (github.com/cash94/MonoServer, релизы) с компьютера через webOS Dev Manager — он появится здесь';
+      st.note = mono && st.autostart ? 'Запускается вместе с телевизором' : other && st.canReplace ? 'MonoServer ему не мешает: работает на своём порту 8099' : '';
+      st.canUpdate = known && !!homebrew && !!release && newer(release.version, s.version);
+      if (mono) setPort(port);else if (other) setPort(TORRSERVER_PORT);
+      if (st.autostart && !switching && stopOnExit()) {
+        saveStopOnExit(false);
+        var box = getEl('ts-device-stop-on-exit');
+        if (box) box.checked = false;
       }
-      st.supported = true;
-      var lines = String(out).split('\n');
-      var has = function (k) {
-        return lines.indexOf(k) !== -1;
-      };
-      var val = function (p) {
-        for (var i = 0; i < lines.length; i++) if (lines[i].indexOf(p) === 0) return lines[i].slice(p.length).trim();
-        return '';
-      };
-      var wasDownloading = st.downloading;
-      st.installed = has('I');
-      st.version = val('V:');
-      st.own = has('R');
-      st.downloading = has('D');
-      var part = parseInt(val('P:'), 10) || 0;
-      st.progress = st.downloading && release && release.size ? Math.min(99, Math.round(part * 100 / release.size)) : 0;
-      st.error = val('E:');
-      st.matrix = has('M');
-      st.matrixAutostart = has('MA');
-      st.port = val('PORT:') || '8090';
-      var autostart = has('A');
-      echo(function (ver) {
-        refreshing = false;
-        st.running = !!ver;
-        st.runningVersion = ver;
-        st.canReplace = !!ver && !st.own;
-        if (ver && st.own && st.error) {
-          st.error = '';
-          exec('rm -f ' + DIR + '/err', function () {});
-        }
-        var have = st.own && ver || st.version;
-        if (st.installed && !st.downloading && have && !isMatrix(have) && !replacing) {
-          replacing = true;
-          install(st.own || autostart);
-          return;
-        }
-        if (wasDownloading && !st.downloading && st.installed && !st.error) replacing = false;
-        if (wasDownloading && !st.downloading && afterInstall && st.installed && !st.error) {
-          afterInstall = '';
-          start();
-        }
-      }, st.own ? st.port : '8090');
-    });
+      if (mono) removeOld();
+      deviceTorrServerPanel.syncUrl();
+      done();
+    }
   }
   function status() {
-    if (Date.now() - probedAt > 1000) {
+    if (Date.now() - probedAt > 1400) {
       probedAt = Date.now();
       refresh();
     }
     return st;
   }
-  function install(startAfter) {
-    st.error = '';
-    var go = function (rel) {
-      st.downloading = true;
-      st.progress = 0;
-      afterInstall = startAfter === false ? '' : 'start';
-      var cmd = 'mkdir -p ' + DIR + ' && cd ' + DIR + ' && rm -f err && touch dl && ' + '( [ -f pid ] && kill -0 $(cat pid) 2>/dev/null && echo "[TorrStream] $(date "+%F %T") остановлен для обновления" >> ts.log; ' + '[ -f pid ] && kill $(cat pid) 2>/dev/null; ' + '( curl -fsSL -o TorrServer.part "' + rel.url + '" || wget -q -O TorrServer.part "' + rel.url + '" ) ' + '&& chmod +x TorrServer.part && mv -f TorrServer.part TorrServer && echo "' + rel.tag + '" > version ' + '|| { echo "не удалось скачать TorrServer" > err; rm -f TorrServer.part; }; rm -f dl ) ' + '> /dev/null 2>&1 < /dev/null &';
-      exec(cmd, function (err) {
-        if (err) {
-          st.error = String(err);
-          st.downloading = false;
-        }
-        refresh();
-      });
-    };
-    go(release);
-  }
-  function disableMatrixAutostart(done) {
-    var cmd = 'rm -f ' + MATRIX_INIT + ' ' + MATRIX_FLAG + '; ' + '[ -d ' + MATRIX_DIR + ' ] && { echo disabled > ' + MATRIX_DIR + '/status; echo enable > ' + MATRIX_DIR + '/action; }; true';
-    exec(cmd, function () {
-      st.matrixAutostart = false;
+  function checkOld(done) {
+    if (old !== null) {
+      done();
+      return;
+    }
+    exec('[ -x ' + OLD_DIR + '/TorrServer ] && [ -f ' + OLD_DIR + '/autostart.sh ] && echo OLD; true', function (err, out) {
+      old = !err && /OLD/.test(out);
       done();
     });
   }
-  function keepForeign() {
+  function removeOld() {
+    if (!homebrew || !homebrew.root || old === false) return;
+    checkOld(function () {
+      if (!old) return;
+      old = false;
+      exec('cd ' + OLD_DIR + ' && { ' + OLD_STOP + '; rm -f TorrServer TorrServer.part version run.sh autostart.sh watch.sh stop_on_exit; }; true', function () {});
+    });
+  }
+  function loadRelease(cb) {
+    var x = new XMLHttpRequest();
     try {
-      return localStorage.getItem(KEEP_FOREIGN_KEY) === '1';
+      x.open('GET', RELEASE_API, true);
+      x.timeout = 15000;
+      x.onload = function () {
+        var found = null,
+          d = null;
+        try {
+          d = JSON.parse(x.responseText);
+        } catch (e) {}
+        (d && d.assets || []).forEach(function (a) {
+          var hash = /^sha256:([0-9a-f]{64})$/i.exec(a.digest || '');
+          if (a.name === ASSET && hash) found = {
+            version: String(d.tag_name || '').replace(/^v/, ''),
+            url: a.browser_download_url,
+            hash: hash[1].toLowerCase()
+          };
+        });
+        if (found) {
+          release = found;
+          st.latest = found.version;
+          cb('');
+          return;
+        }
+        cb(x.status === 200 ? 'в последнем релизе MonoServer нет пакета для webOS' : 'GitHub ответил HTTP ' + x.status);
+      };
+      x.onerror = x.ontimeout = function () {
+        cb('GitHub не отвечает — проверьте интернет на телевизоре');
+      };
+      x.send();
     } catch (e) {
-      return false;
+      cb(e.message);
     }
   }
-  function setKeepForeign(on) {
-    try {
-      if (on) localStorage.setItem(KEEP_FOREIGN_KEY, '1');else localStorage.removeItem(KEEP_FOREIGN_KEY);
-    } catch (e) {}
-  }
-  function ask(text, yesLabel, noLabel, onYes, onNo) {
-    st.ask = text;
-    st.askYes = yesLabel;
-    st.askNo = noLabel;
-    pendingYes = onYes;
-    pendingNo = onNo;
-  }
-  function answer(yes) {
-    st.ask = '';
-    var f = yes ? pendingYes : pendingNo;
-    pendingYes = pendingNo = null;
-    if (f) f();
-  }
-  function askAutostart(next) {
-    if (asked || !st.matrix || !st.matrixAutostart) return false;
-    asked = true;
-    ask('TorrServer из приложения torrserv.matrix.app запускается при включении телевизора. ' + 'Убрать его из автозапуска? Если оставить, он может занять порт раньше встроенного', 'Убрать из автозапуска', 'Оставить в автозапуске', function () {
-      disableMatrixAutostart(next);
-    }, next);
-    return true;
-  }
-  function whoRuns(cb) {
-    exec('[ -f ' + DIR + '/pid ] && kill -0 $(cat ' + DIR + '/pid) 2>/dev/null && echo R; true', function (err, out) {
-      if (!err && String(out).indexOf('R') !== -1) {
-        cb({
-          ver: st.version,
-          own: true
-        });
+  function install() {
+    if (st.downloading) return;
+    st.error = '';
+    st.downloading = true;
+    st.progress = 0;
+    var fail = function (why) {
+      st.downloading = false;
+      st.error = why;
+      refresh();
+    };
+    loadRelease(function (err) {
+      if (err) {
+        fail(err);
         return;
       }
-      echo(function (ver) {
-        cb(ver ? {
-          ver: ver,
-          own: false,
-          noRoot: !!err
-        } : null);
+      luna(HB + '/install', {
+        ipkUrl: release.url,
+        ipkHash: release.hash,
+        subscribe: true
+      }, 300000, function (r) {
+        if (r.returnValue === false) {
+          fail('MonoServer не установился: ' + (r.errorText || 'Homebrew Channel не назвал причину'));
+          return;
+        }
+        st.downloading = false;
+        st.installed = true;
+        start();
+      }, function (r) {
+        if (typeof r.progress === 'number') st.progress = Math.min(99, Math.round(r.progress));
+        return !r.finished;
       });
     });
   }
-  function stopForeign(done) {
-    var cmd = 'pidof torrserver > /dev/null 2>&1 && { killall torrserver 2>/dev/null || kill $(pidof torrserver); }; ' + 'P=$(netstat -tlnp 2>/dev/null | grep ":8090 " | sed -n "s#.* \\([0-9][0-9]*\\)/.*#\\1#p" | head -1); ' + '[ -n "$P" ] && [ "$P" != "$(cat ' + DIR + '/pid 2>/dev/null)" ] && { echo "[TorrStream] $(date "+%F %T") остановлен чужой TorrServer на 8090 (pid $P)" >> ' + DIR + '/ts.log; kill $P; }; true';
-    exec(cmd, function () {
-      setTimeout(done, 1500);
+  function stopOnExit() {
+    try {
+      return localStorage.getItem(STOP_ON_EXIT_KEY) !== '0';
+    } catch (e) {
+      return true;
+    }
+  }
+  function saveStopOnExit(on) {
+    try {
+      localStorage.setItem(STOP_ON_EXIT_KEY, on ? '1' : '0');
+    } catch (e) {}
+  }
+  function holdServer() {
+    if (hold || !stopOnExit() || typeof window.PalmServiceBridge === 'undefined') return;
+    try {
+      hold = new window.PalmServiceBridge();
+      hold.onservicecallback = function (msg) {
+        var r = null;
+        try {
+          r = JSON.parse(msg);
+        } catch (e) {}
+        if (!r || r.returnValue === false) hold = null;
+      };
+      hold.call(SERVICE + '/hold', JSON.stringify({
+        by: 'torrstream',
+        subscribe: true
+      }));
+    } catch (e) {
+      hold = null;
+    }
+  }
+  function startMono(autostart, cb) {
+    var params = {
+      by: 'torrstream'
+    };
+    if (typeof autostart === 'boolean') params.autostart = autostart;
+    st.starting = true;
+    st.error = '';
+    service('start', params, 60000, function (r) {
+      if (r.returnValue !== false) {
+        st.starting = false;
+        st.error = r.running ? '' : r.error || (r.foreign ? 'порт ' + r.port + ' занят другим TorrServer (' + r.foreign + ')' : 'MonoServer не запустился');
+        if (r.running) holdServer();
+        refresh(cb);
+        return;
+      }
+      luna('luna://com.webos.applicationManager/launch', {
+        id: APP_ID
+      }, 10000, function (l) {
+        setTimeout(function () {
+          st.starting = false;
+          if (l.returnValue === false) st.error = 'MonoServer не запускается: ' + (r.errorText || l.errorText || 'служба не ответила');
+          refresh(cb);
+        }, 4000);
+      });
+    });
+  }
+  function start() {
+    if (st.starting || st.downloading) return;
+    refresh(function () {
+      if (st.installed) {
+        startMono(stopOnExit() ? undefined : true);
+        return;
+      }
+      if (st.running) return;
+      checkOld(function () {
+        if (!old) return;
+        st.starting = true;
+        exec('sh ' + OLD_DIR + '/autostart.sh', function () {
+          setTimeout(function () {
+            st.starting = false;
+            refresh();
+          }, 5000);
+        });
+      });
     });
   }
   function replace() {
-    setKeepForeign(false);
-    var go = function () {
-      stopForeign(function () {
-        if (st.installed) startNow();else install();
-      });
-    };
-    if (!askAutostart(go)) go();
-  }
-  function start() {
-    whoRuns(function (r) {
-      if (r && r.own) {
-        ensureWatch();
-        refresh();
-        return;
-      }
-      if (r) {
-        if (r.noRoot || keepForeign() || st.ask) {
-          refresh();
-          return;
-        }
-        ask('На устройстве уже работает TorrServer ' + r.ver + (st.matrix ? ' из приложения torrserv.matrix.app' : '') + '. Остановить его и запустить встроенный?', 'Остановить и запустить встроенный', 'Нет, использовать его', replace, function () {
-          setKeepForeign(true);
-          refresh();
-        });
-        return;
-      }
-      if (askAutostart(startNow)) return;
-      startNow();
-    });
-  }
-  function startNow() {
-    echo(function (ver) {
-      if (ver) {
-        refresh();
-        return;
-      }
-      var run = ['#!/bin/sh', '# TorrStream: запуск TorrServer вне группы процессов службы', 'DIR=' + DIR, ': > $DIR/ts.log; exec >> $DIR/ts.log 2>&1 < /dev/null', 'CG=/sys/fs/cgroup', 'if [ -f $CG/cgroup.controllers ]; then echo $$ > $CG/cgroup.procs; else for f in $CG/*/cgroup.procs; do echo $$ > $f; done; fi 2>/dev/null', 'echo "[TorrStream] $(date "+%F %T") запуск: ${TS_LAUNCH:-nohup}; cgroup: $(head -n 1 /proc/$$/cgroup 2>/dev/null)"', 'cd $DIR || exit 0', '[ -f $DIR/watch.sh ] && sh $DIR/watch.sh > /dev/null 2>&1 < /dev/null &', 'export GODEBUG=madvdontneed=1', 'run() { echo $1 > $DIR/port; ./TorrServer -p $1 -d $DIR & echo $! > $DIR/pid; wait $!; }', 'PORT=8090', 'netstat -tln 2>/dev/null | grep -q ":8090 " && { echo "[TorrStream] порт 8090 занят — запускаю на 18090"; PORT=18090; }', 'run $PORT; CODE=$?', 'if [ $PORT = 8090 ] && grep -q "8090: bind" $DIR/ts.log; then echo "[TorrStream] порт 8090 занят — пробую 18090"; run 18090; CODE=$?; fi', 'echo "[TorrStream] $(date "+%F %T") TorrServer завершился, код $CODE"'];
-      var script = ['#!/bin/sh', '# TorrStream: встроенный TorrServer (автозапуск Homebrew Channel)', 'DIR=' + DIR, '[ -f $DIR/pid ] && kill -0 $(cat $DIR/pid) 2>/dev/null && exit 0', 'curl -sf -m 3 http://127.0.0.1:8090/echo > /dev/null 2>&1 && exit 0', 'cd $DIR || exit 0', 'if command -v systemd-run > /dev/null 2>&1; then systemctl reset-failed torrstream-torrserver > /dev/null 2>&1; systemd-run --unit=torrstream-torrserver --setenv=TS_LAUNCH=systemd-run /bin/sh $DIR/run.sh > $DIR/launch.log 2>&1 && exit 0; fi', '$(command -v setsid) nohup sh $DIR/run.sh > /dev/null 2>&1 < /dev/null &'];
-      var lines = function (list) {
-        return list.map(function (l) {
-          return "'" + l + "'";
-        }).join(' ');
-      };
-      var cmd = 'cd ' + DIR + ' && rm -f err && ' + stopOnExitCmd() + ' && ' + watchScriptCmd() + ' && ' + 'printf "%s\\n" ' + lines(run) + ' > run.sh && chmod +x run.sh && ' + 'printf "%s\\n" ' + lines(script) + ' > autostart.sh && chmod +x autostart.sh && ' + 'mkdir -p /var/lib/webosbrew/init.d && ' + 'ln -sf ' + DIR + '/autostart.sh ' + INIT + ' && sh ' + DIR + '/autostart.sh';
-      st.error = '';
-      st.starting = true;
-      exec(cmd, function (err) {
-        if (err) {
-          st.starting = false;
-          st.error = String(err);
-          setTimeout(refresh, 300);
-          return;
-        }
-        verifyStart(0);
-      });
-    });
-  }
-  var START_CHECKS = 10,
-    START_CHECK_MS = 1500;
-  function verifyStart(n) {
-    exec('cat ' + DIR + '/port 2>/dev/null; true', function (err, out) {
-      var port = String(out || '').trim() || '8090';
-      echo(function (ver) {
-        if (ver) {
-          st.starting = false;
-          st.port = port;
-          refresh();
-          return;
-        }
-        var dead = n >= 2 && !st.own;
-        if (n < START_CHECKS && !dead) {
-          setTimeout(function () {
-            verifyStart(n + 1);
-          }, START_CHECK_MS);
-          return;
-        }
-        diagnoseStart();
-      }, port);
-    });
-  }
-  function diagnoseStart() {
-    var cmd = 'cd ' + DIR + ' 2>/dev/null || exit 0; R=""; ' + '[ -f TorrServer ] || R="нет файла TorrServer — скачайте его заново"; ' + '[ -z "$R" ] && [ ! -x TorrServer ] && R="у файла TorrServer нет права на запуск"; ' + '[ -z "$R" ] && grep " /media/developer " /proc/mounts | grep -q noexec && R="раздел /media/developer подключён без права запуска (noexec)"; ' + 'if [ -f pid ] && kill -0 $(cat pid) 2>/dev/null; then S="процесс работает, но не отвечает на порту $(cat port 2>/dev/null || echo 8090)"; ' + 'else S="процесс сразу завершился"; fi; ' + 'K=""; grep -q "код 137" ts.log 2>/dev/null && K=" (его убила система — нехватка памяти или ограничения службы)"; ' + 'grep -q "код 0$" ts.log 2>/dev/null && K=" (его штатно остановили — сигнал завершения)"; ' + 'L=$(grep -v "^[[:space:]]*$" ts.log 2>/dev/null | tail -n 3 | cut -c1-160 | tr "\\n" "|" | sed "s/|$//; s/|/ | /g"); ' + 'F=$(grep -m 1 "TorrStream. запуск" ts.log 2>/dev/null | cut -c1-160); ' + 'echo "TorrServer не запустился: ${R:-$S}$K${L:+. Журнал: $L}${F:+. $F} (процессор $(uname -m))" > err';
-    exec(cmd, function () {
-      st.starting = false;
-      refresh();
-    });
+    if (st.installed) startMono(stopOnExit() ? undefined : true);else install();
   }
   function stop() {
-    exec('[ -f ' + DIR + '/pid ] && kill -0 $(cat ' + DIR + '/pid) 2>/dev/null && echo "[TorrStream] $(date "+%F %T") остановлен из приложения (кнопка «Остановить» или выключен переключатель)" >> ' + DIR + '/ts.log; ' + '[ -f ' + DIR + '/pid ] && kill $(cat ' + DIR + '/pid) 2>/dev/null; rm -f ' + DIR + '/pid ' + INIT + '; true', function () {
-      setTimeout(refresh, 800);
+    st.error = '';
+    if (hold) {
+      try {
+        hold.cancel();
+      } catch (e) {}
+      hold = null;
+    }
+    service('stop', {}, 30000, function (r) {
+      if (r.returnValue !== false && r.running) st.error = r.error || 'MonoServer не останавливается';
+      refresh();
+    });
+    exec('cd ' + OLD_DIR + ' 2>/dev/null && { ' + OLD_STOP + '; }; true', function () {});
+  }
+  function setStopOnExit(on) {
+    saveStopOnExit(on);
+    if (!on && hold) {
+      try {
+        hold.cancel();
+      } catch (e) {}
+      hold = null;
+    }
+    if (!st.own) return;
+    switching = true;
+    startMono(!on, function () {
+      switching = false;
+    });
+  }
+  function stopForExit(cb) {
+    if (!stopOnExit()) {
+      cb();
+      return;
+    }
+    exec('cd ' + OLD_DIR + ' 2>/dev/null && { ' + OLD_STOP + '; }; true', function () {});
+    service('stop', {
+      ifBy: 'torrstream',
+      keepAutostart: true
+    }, 10000, function () {
+      cb();
     });
   }
   function checkUpdate() {
-    st.latest = PINNED.tag;
+    if (!release) loadRelease(function () {
+      refresh();
+    });
   }
   return {
     enabled: enabled,
@@ -1299,26 +1293,15 @@ var WebOSTorrServer = function () {
     setStopOnExit: setStopOnExit,
     stopForExit: stopForExit,
     url: function () {
-      return 'http://localhost:' + (st.own ? st.port : '8090');
-    },
-    answerRemove: function () {
-      answer(true);
-    },
-    answerKeep: function () {
-      answer(false);
-    },
-    answerYes: function () {
-      answer(true);
-    },
-    answerNo: function () {
-      answer(false);
+      return 'http://localhost:' + savedPort();
     }
   };
 }();
 window.WebOSTorrServer = WebOSTorrServer;
 var TizenTorrServer = function () {
   var SERVICE_IDS = ['online.torrstream.torrserver', 'tv.torr.streaming.tizen'];
-  var PORT = 8090;
+  var PORTS = [8099, 8090];
+  var PORT_KEY = 'tsDeviceTizenPort';
   var PROBE_MS = 3000;
   var version = '';
   var base = '';
@@ -1341,45 +1324,70 @@ var TizenTorrServer = function () {
   function probe() {
     if (probing || Date.now() - probedAt < PROBE_MS) return;
     probing = true;
-    var x = new XMLHttpRequest(),
-      fin = false;
+    var fin = false;
     var finish = function (v) {
       if (fin) return;
       fin = true;
       probing = false;
       probedAt = Date.now();
       version = v;
-      if (v) {
-        starting = 0;
-        error = '';
+      if (!v) return;
+      starting = 0;
+      error = '';
+      deviceTorrServerPanel.syncUrl();
+    };
+    var next = function (i) {
+      if (i >= PORTS.length) {
+        finish('');
+        return;
       }
+      ask(PORTS[i], function (text, at) {
+        if (!text) {
+          next(i + 1);
+          return;
+        }
+        base = at;
+        try {
+          localStorage.setItem(PORT_KEY, String(PORTS[i]));
+        } catch (e) {}
+        finish(text);
+      });
+    };
+    next(0);
+  }
+  function ask(port, cb) {
+    var text = function (x) {
+      return x && x.status === 200 ? String(x.responseText || '').trim().slice(0, 60) : '';
     };
     if (typeof window.tizenServiceGet === 'function') {
-      tizenServiceGet(PORT, '/echo?_=' + Date.now(), 1500, function (err, xhr, at) {
-        if (!err && xhr && xhr.status === 200) base = at;
-        finish(!err && xhr && xhr.status === 200 ? String(xhr.responseText || '').trim().slice(0, 60) : '');
+      tizenServiceGet(port, '/echo?_=' + Date.now(), 1500, function (err, xhr, at) {
+        cb(err ? '' : text(xhr), at);
       });
       return;
     }
+    var x = new XMLHttpRequest();
     try {
-      x.open('GET', 'http://127.0.0.1:' + PORT + '/echo?_=' + Date.now(), true);
+      x.open('GET', 'http://127.0.0.1:' + port + '/echo?_=' + Date.now(), true);
       x.timeout = 1500;
       x.onload = function () {
-        if (x.status === 200) base = 'http://127.0.0.1:' + PORT;
-        finish(x.status === 200 ? String(x.responseText || '').trim().slice(0, 60) : '');
+        cb(text(x), 'http://127.0.0.1:' + port);
       };
       x.onerror = x.ontimeout = function () {
-        finish('');
+        cb('', '');
       };
       x.send();
     } catch (e) {
-      finish('');
+      cb('', '');
     }
   }
   function url() {
     if (base) return base;
     var ip = typeof window.detectTizenIp === 'function' ? detectTizenIp() : '';
-    return ip ? 'http://' + ip + ':' + PORT : '';
+    var port = 0;
+    try {
+      port = parseInt(localStorage.getItem(PORT_KEY), 10);
+    } catch (e) {}
+    return ip ? 'http://' + ip + ':' + (port || 8090) : '';
   }
   function status() {
     probe();
@@ -1563,25 +1571,23 @@ var deviceTorrServerPanel = function () {
     var mono = st.server === 'monoserver';
     var monoIdle = !!st.monoInstalled && !st.running && !st.downloading;
     var text;
-    if (st.ask) text = st.ask;else if (!st.supported && !st.monoInstalled) text = st.unsupportedText || 'Процессор этого устройства TorrServer не поддерживает';else if (st.downloading) text = 'Скачиваю TorrServer… ' + (st.progress || 0) + '%';else if (st.starting && !st.running) text = 'Запускаю ' + (mono ? 'MonoServer' : 'TorrServer') + '…';else if (st.running && st.own) text = 'Работает встроенный TorrServer ' + (st.version || '');else if (st.running && mono) text = 'На устройстве работает MonoServer ' + (st.runningVersion || '') + ' — используется он';else if (st.running) text = 'На устройстве уже работает TorrServer ' + (st.runningVersion || '') + ' — используется он';else if (monoIdle) text = 'MonoServer установлен, но не отвечает. «Запустить» откроет его приложение — сервер поднимется, и можно вернуться сюда';else if (st.installed) text = 'TorrServer ' + (st.version || '') + ' установлен, но не запущен';else if ('monoInstalled' in st) text = 'TorrServer на устройстве не найден. Можно скачать официальную сборку (около 65 МБ) ' + 'или поставить MonoServer — приложение с github.com/cash94/MonoServer (релизы), оно работает на порту 8099';else text = 'TorrServer на устройстве не найден. Можно скачать официальную сборку (около 65 МБ)';
+    if (!st.supported && !st.monoInstalled) text = st.unsupportedText || 'Процессор этого устройства TorrServer не поддерживает';else if (st.downloading) text = 'Скачиваю ' + (mono ? 'MonoServer' : 'TorrServer') + '… ' + (st.progress || 0) + '%';else if (st.starting && !st.running) text = 'Запускаю ' + (mono ? 'MonoServer' : 'TorrServer') + '…';else if (st.running && st.own) text = mono ? 'Работает MonoServer ' + (st.runningVersion || '') : 'Работает встроенный TorrServer ' + (st.version || '');else if (st.running && mono) text = 'На устройстве работает MonoServer ' + (st.runningVersion || '') + ' — используется он';else if (st.running) text = 'На устройстве уже работает TorrServer ' + (st.runningVersion || '') + ' — используется он';else if (monoIdle) text = 'MonoServer установлен, но не отвечает. «Запустить» откроет его приложение — сервер поднимется, и можно вернуться сюда';else if (st.installed) text = (mono ? 'MonoServer ' : 'TorrServer ') + (st.version || '') + ' установлен, но не запущен';else if ('monoInstalled' in st) text = 'TorrServer на устройстве не найден. Можно скачать официальную сборку (около 65 МБ) ' + 'или поставить MonoServer — приложение с github.com/cash94/MonoServer (релизы), оно работает на порту 8099';else if (mono) text = 'MonoServer на телевизоре не найден. Можно установить его отсюда (около 6 МБ)';else text = 'TorrServer на устройстве не найден. Можно скачать официальную сборку (около 65 МБ)';
     if (st.note && !st.downloading) text += '. ' + st.note;
     if (st.error && !st.downloading && !st.starting) text += '. Ошибка: ' + st.error;
     var status = getEl('ts-device-status');
     if (status) status.textContent = text;
-    var busy = st.downloading || !!st.ask || !!st.starting;
+    var busy = st.downloading || !!st.starting;
     var external = st.running && !st.own;
     show('ts-device-install', st.supported && !st.installed && !st.monoInstalled && !external && !busy);
     show('ts-device-start', (st.installed || monoIdle) && !st.running && !busy);
     show('ts-device-stop', st.own && !busy);
-    show('ts-device-update', st.installed && !monoIdle && !external && !busy && /^MatriX\./.test(st.latest || '') && st.latest !== st.version);
+    show('ts-device-update', st.installed && !monoIdle && !external && !busy && (mono ? !!st.canUpdate : /^MatriX\./.test(st.latest || '') && st.latest !== st.version));
     show('ts-device-replace', external && !!st.canReplace && !busy);
-    show('ts-device-autostart-off', !!st.ask);
-    show('ts-device-autostart-keep', !!st.ask);
-    if (st.ask) {
-      var yesBtn = getEl('ts-device-autostart-off'),
-        noBtn = getEl('ts-device-autostart-keep');
-      if (yesBtn && st.askYes && yesBtn.textContent !== st.askYes) yesBtn.textContent = st.askYes;
-      if (noBtn && st.askNo && noBtn.textContent !== st.askNo) noBtn.textContent = st.askNo;
+    if (st.labels) {
+      for (var key in st.labels) {
+        var lb = getEl('ts-device-' + key);
+        if (lb && lb.textContent !== st.labels[key]) lb.textContent = st.labels[key];
+      }
     }
     var upd = getEl('ts-device-update');
     if (upd && st.latest) upd.textContent = 'Обновить до ' + st.latest;
@@ -1634,8 +1640,6 @@ var deviceTorrServerPanel = function () {
     bind('ts-device-stop', 'stop');
     bind('ts-device-update', 'install');
     bind('ts-device-replace', 'replace');
-    bind('ts-device-autostart-off', 'answerRemove');
-    bind('ts-device-autostart-keep', 'answerKeep');
     var exitBox = getEl('ts-device-stop-on-exit');
     if (exitBox && WebOSTorrServer.enabled()) {
       show('ts-device-exit-row', true);
@@ -1661,10 +1665,17 @@ var deviceTorrServerPanel = function () {
     wasRunning = null;
     if (WebOSTorrServer.enabled()) {
       setTimeout(function () {
-        var s = readStatus();
-        if (s && s.supported && s.installed && !s.downloading && !s.ask) act('start');
-      }, atStartup ? 2500 : 1500);
+        act('start');
+      }, atStartup ? 1500 : 300);
     } else {
+      if (atStartup) [1500, 5000, 12000, 25000].forEach(function (ms) {
+        setTimeout(function () {
+          if (isDeviceTorrServer()) {
+            readStatus();
+            syncDeviceUrl();
+          }
+        }, ms);
+      });
       var st0 = readStatus();
       if (!atStartup && st0 && (st0.installed || st0.monoInstalled) && !st0.running) act('start');
     }
@@ -1673,6 +1684,7 @@ var deviceTorrServerPanel = function () {
   return {
     setup: setup,
     onToggle: onToggle,
+    syncUrl: syncDeviceUrl,
     status: function () {
       return lastStatus;
     }
