@@ -371,7 +371,9 @@ function setPreloadMedia(state, title) {
     var backdropPath = details.backdrop_path || item.backdrop_path;
     if (backdropPath) {
       els.backdrop.onload = function () {
-        if (current()) els.backdrop.classList.remove('hidden');
+        if (!current()) return;
+        els.backdrop.classList.remove('hidden');
+        if (activePlaybackPreload === state) preparePreloadGlass();
       };
       els.backdrop.onerror = function () {
         els.backdrop.classList.add('hidden');
@@ -429,11 +431,18 @@ function playbackPreloadTick(state) {
     schedulePlaybackPreloadTick(state, PRELOAD_POLL_MS);
   });
 }
-var PRELOAD_SNOW_FLAKES = 40;
+var PRELOAD_SNOW_GROUPS = 8;
+var PRELOAD_SNOW_PER_GROUP = 6;
 var PRELOAD_SNOWBALL_FLY_MS = 550;
-var PRELOAD_SNOWBALL_MS = 1450;
-var PRELOAD_SNOW_DEBRIS = 36;
-var PRELOAD_SNOW_CLUMPS = 16;
+var PRELOAD_CRACK_MS = 100;
+var PRELOAD_GLASS_MS = 1250;
+var PRELOAD_SNOWBALL_MS = 1950;
+var PRELOAD_GLASS_CLEAR_MS = 2500;
+var PRELOAD_GLASS_SPOKES = 7;
+var PRELOAD_GLASS_STEP_MS = 50;
+var PRELOAD_GLASS_NO_BACKDROP_MS = 1500;
+var PRELOAD_GLASS_WAIT_MS = 900;
+var preloadSnowThrows = 0;
 function preloadSnowRand(i, k) {
   var x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
   return x - Math.floor(x);
@@ -442,95 +451,365 @@ function buildPreloadSnow(root) {
   if (typeof isSeasonActive !== 'function' || !isSeasonActive('newyear')) return null;
   var layer = document.createElement('div');
   layer.className = 'preload-snow';
-  for (var i = 0; i < PRELOAD_SNOW_FLAKES; i++) {
-    var size = 0.5 + preloadSnowRand(i, 1) * 1.1;
-    var dur = 13 - size * 5 + preloadSnowRand(i, 2) * 3;
-    var flake = document.createElement('div');
-    flake.className = 'preload-flake' + (i % 2 ? ' preload-flake-left' : '');
-    flake.style.left = (preloadSnowRand(i, 3) * 100).toFixed(2) + '%';
-    flake.style.width = flake.style.height = size.toFixed(2) + 'vh';
-    flake.style.opacity = (0.45 + size * 0.35).toFixed(2);
-    flake.style.webkitAnimationDuration = flake.style.animationDuration = dur.toFixed(2) + 's';
-    flake.style.webkitAnimationDelay = flake.style.animationDelay = (-preloadSnowRand(i, 4) * dur).toFixed(2) + 's';
-    layer.appendChild(flake);
+  for (var g = 0; g < PRELOAD_SNOW_GROUPS; g++) {
+    var near = g % 2;
+    var dur = (near ? 8.5 : 12.5) + preloadSnowRand(g, 2) * 2;
+    var group = document.createElement('div');
+    group.className = 'preload-flakes' + (preloadSnowRand(g, 5) > 0.5 ? ' preload-flakes-left' : '');
+    group.style.left = (g * 100 / PRELOAD_SNOW_GROUPS - 3 + preloadSnowRand(g, 3) * 4).toFixed(1) + '%';
+    group.style.webkitAnimationDuration = group.style.animationDuration = dur.toFixed(2) + 's';
+    group.style.webkitAnimationDelay = group.style.animationDelay = (-((g * 0.618 + 0.1) % 1) * dur).toFixed(2) + 's';
+    for (var i = 0; i < PRELOAD_SNOW_PER_GROUP; i++) {
+      var n = g * PRELOAD_SNOW_PER_GROUP + i;
+      var size = (near ? 1.5 : 0.8) + preloadSnowRand(n, 1) * 0.9;
+      var flake = document.createElement('div');
+      flake.className = 'preload-flake';
+      flake.style.left = (preloadSnowRand(n, 3) * 94).toFixed(1) + '%';
+      flake.style.top = ((i + preloadSnowRand(n, 4) * 0.8) * 100 / PRELOAD_SNOW_PER_GROUP).toFixed(1) + '%';
+      flake.style.width = flake.style.height = size.toFixed(2) + 'vh';
+      flake.style.opacity = (near ? 0.95 : 0.7).toFixed(2);
+      group.appendChild(flake);
+    }
+    layer.appendChild(group);
   }
   root.insertBefore(layer, root.querySelector('.preload-mark'));
+  var glass = document.createElement('div');
+  glass.className = 'preload-glass';
+  glass.innerHTML = '<div class="preload-next"><div class="loading-spinner"></div></div><div class="preload-shards"></div>';
+  root.insertBefore(glass, root.querySelector('.preload-mark'));
   var hit = document.createElement('div');
   hit.className = 'preload-snowhit';
-  hit.innerHTML = '<div class="preload-mist"></div><div class="preload-splat"></div><div class="preload-snowball"></div>';
-  var moves = [];
-  var j, ang, dist, size2, el;
-  for (j = 0; j < PRELOAD_SNOW_DEBRIS; j++) {
-    ang = (j / PRELOAD_SNOW_DEBRIS + preloadSnowRand(j, 5) * 0.04) * Math.PI * 2;
-    dist = 35 + preloadSnowRand(j, 6) * 75;
-    size2 = 0.8 + preloadSnowRand(j, 7) * 2.8;
-    el = document.createElement('div');
-    el.className = 'preload-debris';
-    el.innerHTML = '<div class="preload-debris-fall"><div class="preload-debris-bit"></div></div>';
-    var bit = el.firstChild.firstChild;
-    bit.style.width = bit.style.height = size2.toFixed(2) + 'vh';
-    bit.style.marginLeft = bit.style.marginTop = (-size2 / 2).toFixed(2) + 'vh';
-    hit.appendChild(el);
-    moves.push({
-      el: el,
-      to: 'translate(' + (Math.cos(ang) * dist * 1.5).toFixed(1) + 'vh,' + (Math.sin(ang) * dist).toFixed(1) + 'vh)'
-    });
-    moves.push({
-      el: el.firstChild,
-      to: 'translateY(' + (12 + preloadSnowRand(j, 8) * 30).toFixed(1) + 'vh)'
-    });
-  }
-  for (j = 0; j < PRELOAD_SNOW_CLUMPS; j++) {
-    ang = (j / PRELOAD_SNOW_CLUMPS + preloadSnowRand(j, 9) * 0.05) * Math.PI * 2;
-    dist = 30 + preloadSnowRand(j, 10) * 50;
-    size2 = 3 + preloadSnowRand(j, 11) * 9;
-    el = document.createElement('div');
-    el.className = 'preload-clump';
-    el.style.width = size2.toFixed(2) + 'vh';
-    el.style.height = (size2 * 0.8).toFixed(2) + 'vh';
-    el.style.marginLeft = (-size2 / 2).toFixed(2) + 'vh';
-    el.style.marginTop = (-size2 * 0.4).toFixed(2) + 'vh';
-    hit.appendChild(el);
-    moves.push({
-      el: el,
-      to: 'translate(' + (Math.cos(ang) * dist * 1.6).toFixed(1) + 'vh,' + (Math.sin(ang) * dist).toFixed(1) + 'vh) rotate(' + Math.round(preloadSnowRand(j, 12) * 360) + 'deg)'
-    });
-  }
+  hit.innerHTML = '<div class="preload-mist"></div><div class="preload-impact"></div><div class="preload-snowball"></div>';
   root.appendChild(hit);
   return {
     layer: layer,
     hit: hit,
-    moves: moves,
-    timers: []
+    impact: hit.querySelector('.preload-impact'),
+    glass: glass.querySelector('.preload-shards'),
+    shards: [],
+    timers: [],
+    glassKey: '',
+    glassReady: false,
+    glassTimer: null
   };
+}
+function preloadSvgUrl(w, h, body) {
+  return 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w.toFixed(1) + ' ' + h.toFixed(1) + '">' + body + '</svg>').replace(/'/g, '%27') + '")';
+}
+function preloadSheet(className, image) {
+  var el = document.createElement('div');
+  el.className = 'preload-sheet ' + className;
+  el.style.backgroundImage = image;
+  return el;
+}
+function preloadBurstSvg(w, h, seed) {
+  var s = '';
+  for (var j = 0; j < 26; j++) {
+    var ang = (j + preloadSnowRand(j, seed) * 0.8) / 26 * Math.PI * 2;
+    var dist = h * (0.2 + preloadSnowRand(j, seed + 1) * 0.42);
+    var r = h * (0.006 + preloadSnowRand(j, seed + 2) * 0.02);
+    var x = (w / 2 + Math.cos(ang) * dist * 1.5).toFixed(1),
+      y = (h / 2 + Math.sin(ang) * dist).toFixed(1);
+    s += '<ellipse cx="' + x + '" cy="' + y + '" rx="' + (r * 1.3).toFixed(1) + '" ry="' + r.toFixed(1) + '" transform="rotate(' + Math.round(ang * 180 / Math.PI) + ' ' + x + ' ' + y + ')"/>';
+  }
+  return preloadSvgUrl(w, h, '<g fill="#f4f8ff">' + s + '</g>');
+}
+function preloadChunksSvg(w, h, seed, count, near, size) {
+  var d = 'M22 8C30 4 37 10 42 8C49 6 55 13 52 20C50 25 57 30 53 36C49 42 40 39 34 43C27 47 20 41 14 41C7 41 3 34 7 28C10 23 4 17 9 13C13 9 17 10 22 8Z';
+  var s = '';
+  for (var j = 0; j < count; j++) {
+    var ang = (j + preloadSnowRand(j, seed) * 0.8) / count * Math.PI * 2;
+    var dist = h * (near + preloadSnowRand(j, seed + 1) * 0.24);
+    var k = h * size * (0.4 + preloadSnowRand(j, seed + 2)) / 60;
+    var at = 'translate(' + (w / 2 + Math.cos(ang) * dist * 1.5).toFixed(1) + ' ' + (h / 2 + Math.sin(ang) * dist).toFixed(1) + ') rotate(' + Math.round(preloadSnowRand(j, seed + 3) * 360) + ') scale(' + k.toFixed(3) + ') translate(-30 -24)';
+    s += '<g transform="' + at + '"><path d="' + d + '" fill="#8798bd" opacity=".5" transform="translate(2 3)"/>' + '<path d="' + d + '" fill="#eef3fc"/></g>';
+  }
+  return preloadSvgUrl(w, h, s);
+}
+function preloadClipPoly(pts, w, h) {
+  var edges = [[0, 0, 1], [0, w, -1], [1, 0, 1], [1, h, -1]];
+  for (var e = 0; e < 4 && pts.length; e++) {
+    var ax = edges[e][0],
+      lim = edges[e][1],
+      sign = edges[e][2],
+      out = [];
+    for (var i = 0; i < pts.length; i++) {
+      var a = pts[i],
+        b = pts[(i + 1) % pts.length];
+      var da = (a[ax] - lim) * sign,
+        db = (b[ax] - lim) * sign;
+      if (da >= 0) out.push(a);
+      if (da >= 0 !== db >= 0) {
+        var t = da / (da - db);
+        var cut = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        cut[ax] = lim;
+        out.push(cut);
+      }
+    }
+    pts = out;
+  }
+  return pts;
+}
+function preloadCrackCells(w, h, seed) {
+  var n = PRELOAD_GLASS_SPOKES,
+    cx = w / 2,
+    cy = h / 2;
+  var far = Math.sqrt(w * w + h * h) * 0.75;
+  var unit = Math.min(h, w * 0.75);
+  var rings = [[], [], []],
+    radii = [unit * 0.2, unit * 0.47, far],
+    spread = [0.35, 0.3, 0];
+  var i, r;
+  for (i = 0; i < n; i++) {
+    var base = (i + preloadSnowRand(i, seed) * 0.6) / n * Math.PI * 2;
+    for (r = 0; r < 3; r++) {
+      var ang = base + (preloadSnowRand(i, seed + 3 + r) - 0.5) * 0.25;
+      var rad = radii[r] * (1 + (preloadSnowRand(i, seed + 7 + r) - 0.5) * 2 * spread[r]);
+      rings[r].push([cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad]);
+    }
+  }
+  var bend = function (a, b, k, i, key) {
+    var f = 0.35 + preloadSnowRand(i, seed + key) * 0.3,
+      off = (preloadSnowRand(i, seed + key + 1) - 0.5) * k;
+    return [a[0] + (b[0] - a[0]) * f - (b[1] - a[1]) * off, a[1] + (b[1] - a[1]) * f + (b[0] - a[0]) * off];
+  };
+  var arcs = [[], []],
+    rays = [];
+  for (i = 0; i < n; i++) {
+    for (r = 0; r < 2; r++) arcs[r].push(bend(rings[r][i], rings[r][(i + 1) % n], 0.5, i, 15 + r * 2));
+    rays.push(bend(rings[0][i], rings[1][i], 0.3, i, 21));
+  }
+  var twig = function (from, dir, key) {
+    var side = preloadSnowRand(i, seed + key) > 0.5 ? 1 : -1;
+    var len = unit * (0.1 + preloadSnowRand(i, seed + key + 1) * 0.14);
+    dir += side * (0.15 + preloadSnowRand(i, seed + key + 2) * 0.3);
+    var mid = [from[0] + Math.cos(dir) * len * 0.5, from[1] + Math.sin(dir) * len * 0.5];
+    dir -= side * 0.45;
+    return [from, mid, [mid[0] + Math.cos(dir) * len * 0.5, mid[1] + Math.sin(dir) * len * 0.5]];
+  };
+  var cells = [];
+  for (i = 0; i < n; i++) {
+    var j = (i + 1) % n;
+    var out = Math.atan2(arcs[1][i][1] - cy, arcs[1][i][0] - cx);
+    cells.push({
+      ring: 0,
+      pts: [[cx, cy], rings[0][i], arcs[0][i], rings[0][j]],
+      twigs: []
+    });
+    cells.push({
+      ring: 1,
+      pts: [rings[0][i], rays[i], rings[1][i], arcs[1][i], rings[1][j], rays[j], rings[0][j], arcs[0][i]],
+      twigs: [twig(arcs[0][i], Math.atan2(arcs[0][i][1] - cy, arcs[0][i][0] - cx), 24), twig(arcs[1][i], out + Math.PI, 27)]
+    });
+    cells.push({
+      ring: 2,
+      pts: [rings[1][i], rings[2][i], rings[2][j], rings[1][j], arcs[1][i]],
+      twigs: [twig(arcs[1][i], out, 30), twig(rings[1][i], Math.atan2(rings[1][i][1] - cy, rings[1][i][0] - cx) + 0.45, 33)]
+    });
+  }
+  return cells;
+}
+function preloadGlassSupported() {
+  var css = window.CSS;
+  if (!css || !css.supports) return false;
+  return css.supports('clip-path', 'polygon(0 0, 1px 0, 0 1px)') || css.supports('-webkit-clip-path', 'polygon(0 0, 1px 0, 0 1px)');
+}
+function buildPreloadShard(cell, index, seed, w, h, backdrop) {
+  var pts = preloadClipPoly(cell.pts, w, h);
+  if (pts.length < 3) return null;
+  var x0 = w,
+    y0 = h,
+    x1 = 0,
+    y1 = 0,
+    i;
+  for (i = 0; i < pts.length; i++) {
+    x0 = Math.min(x0, pts[i][0]);
+    x1 = Math.max(x1, pts[i][0]);
+    y0 = Math.min(y0, pts[i][1]);
+    y1 = Math.max(y1, pts[i][1]);
+  }
+  x0 = Math.floor(x0);
+  y0 = Math.floor(y0);
+  x1 = Math.ceil(x1);
+  y1 = Math.ceil(y1);
+  if (x1 - x0 < 2 || y1 - y0 < 2) return null;
+  var poly = [],
+    path = '';
+  for (i = 0; i < pts.length; i++) {
+    poly.push((pts[i][0] - x0).toFixed(1) + 'px ' + (pts[i][1] - y0).toFixed(1) + 'px');
+    var a = pts[i],
+      b = pts[(i + 1) % pts.length];
+    if (a[0] === b[0] && (a[0] === 0 || a[0] === w) || a[1] === b[1] && (a[1] === 0 || a[1] === h)) continue;
+    path += 'M' + a[0].toFixed(1) + ' ' + a[1].toFixed(1) + 'L' + b[0].toFixed(1) + ' ' + b[1].toFixed(1);
+  }
+  for (i = 0; i < cell.twigs.length; i++) {
+    for (var k = 0; k < 3; k++) path += (k ? 'L' : 'M') + cell.twigs[i][k][0].toFixed(1) + ' ' + cell.twigs[i][k][1].toFixed(1);
+  }
+  var shape = 'polygon(' + poly.join(',') + ')';
+  var lw = Math.max(1, h / 480);
+  var el = document.createElement('div');
+  el.className = 'preload-shard';
+  el.style.left = x0 + 'px';
+  el.style.top = y0 + 'px';
+  el.style.width = x1 - x0 + 'px';
+  el.style.height = y1 - y0 + 'px';
+  var full = 'left:' + -x0 + 'px;top:' + -y0 + 'px;width:' + w + 'px;height:' + h + 'px';
+  el.innerHTML = '<div class="preload-shard-clip"><div class="preload-film" style="' + full + '"></div>' + '<svg style="' + full + '" viewBox="0 0 ' + w + ' ' + h + '"><path d="' + path + '" fill="none" stroke="#f2f8ff" stroke-opacity="0.8" stroke-width="' + (lw * 1.6).toFixed(1) + '"/></svg></div>';
+  var clip = el.firstChild;
+  clip.style.webkitClipPath = shape;
+  clip.style.clipPath = shape;
+  if (backdrop) {
+    var img = backdrop.cloneNode(false);
+    img.className = 'preload-shard-img';
+    img.style.cssText = full;
+    clip.insertBefore(img, clip.firstChild);
+  }
+  var rnd = function (key) {
+    return preloadSnowRand(index, seed + key) - 0.5;
+  };
+  var dx = ((x0 + x1) / 2 - w / 2) / w,
+    dy = h - y0 + h * 0.3;
+  var pose = function (x, y, rx, ry, rz) {
+    return 'perspective(' + Math.round(h * 1.6) + 'px) translate3d(' + Math.round(x) + 'px,' + Math.round(y) + 'px,0) rotateX(' + Math.round(rx) + 'deg) rotateY(' + Math.round(ry) + 'deg) rotateZ(' + Math.round(rz) + 'deg)';
+  };
+  var shard = {
+    el: el,
+    ring: cell.ring,
+    rest: pose(0, 0, 0, 0, 0),
+    to: pose((dx * 0.35 + rnd(60) * 0.12) * w, dy, rnd(61) * 150, rnd(62) * 110, rnd(63) * 90),
+    dur: 0.85 * Math.sqrt(dy / (h * 1.3)),
+    delay: cell.ring * 0.06 + preloadSnowRand(index, seed + 64) * 0.1
+  };
+  setPreloadPose(shard, pose(0, h - y0 + 8, 0, 0, 0));
+  return shard;
+}
+function setPreloadPose(shard, pose) {
+  shard.el.style.webkitTransform = pose;
+  shard.el.style.transform = pose;
+}
+function preparePreloadGlass() {
+  var els = preloadPanelEls,
+    snow = els && els.snow;
+  if (!snow || !els.root.classList.contains('active')) return;
+  var w = els.root.clientWidth,
+    h = els.root.clientHeight;
+  if (!w || !h) return;
+  var backdrop = els.backdrop.getAttribute('src') && !els.backdrop.classList.contains('hidden') ? els.backdrop : null;
+  var key = w + 'x' + h + ' ' + (backdrop ? backdrop.src : '');
+  if (snow.glassKey === key) return;
+  clearPreloadGlass(snow);
+  snow.glassKey = key;
+  var seed = 20 + preloadSnowThrows++ % 7 * 17;
+  var cells = preloadGlassSupported() ? preloadCrackCells(w, h, seed) : [];
+  var sheets = [function () {
+    return preloadSheet('preload-clumps', preloadChunksSvg(w, h, seed, 12, 0.22, 0.06));
+  }, function () {
+    return preloadSheet('preload-burst', preloadBurstSvg(w, h, seed + 40));
+  }, function () {
+    return preloadSheet('preload-burst preload-burst-slow', preloadChunksSvg(w, h, seed + 50, 12, 0.24, 0.19));
+  }, function () {
+    var el = document.createElement('div');
+    el.className = 'preload-splat';
+    return el;
+  }];
+  var at = 0;
+  var step = function () {
+    if (at < cells.length) {
+      var shard = buildPreloadShard(cells[at], at, seed, w, h, backdrop);
+      if (shard) {
+        snow.glass.appendChild(shard.el);
+        snow.shards.push(shard);
+      }
+    } else {
+      snow.impact.appendChild(sheets[at - cells.length]());
+    }
+    at++;
+    if (at < cells.length + sheets.length) snow.glassTimer = setTimeout(step, PRELOAD_GLASS_STEP_MS);else snow.glassTimer = setTimeout(function () {
+      snow.glassTimer = null;
+      snow.glassReady = true;
+    }, PRELOAD_GLASS_STEP_MS * 3);
+  };
+  step();
+}
+function clearPreloadGlass(snow) {
+  clearTimeout(snow.glassTimer);
+  snow.glassTimer = null;
+  snow.glassReady = false;
+  snow.glassKey = '';
+  snow.impact.innerHTML = '';
+  snow.glass.innerHTML = '';
+  snow.shards = [];
 }
 function resetPreloadSnowball() {
   var snow = preloadPanelEls && preloadPanelEls.snow;
   if (!snow) return;
   for (var t = 0; t < snow.timers.length; t++) clearTimeout(snow.timers[t]);
   snow.timers = [];
+  clearPreloadGlass(snow);
+  preloadPanelEls.root.classList.remove('preload-hit', 'preload-covered', 'preload-shattered');
   snow.hit.className = 'preload-snowhit preload-snowhit-instant';
-  for (var i = 0; i < snow.moves.length; i++) {
-    snow.moves[i].el.style.webkitTransform = '';
-    snow.moves[i].el.style.transform = '';
-  }
   void snow.hit.offsetWidth;
   snow.hit.className = 'preload-snowhit';
 }
 function playPreloadSnowball(done) {
   var snow = preloadPanelEls && preloadPanelEls.snow;
   if (!snow) return false;
-  resetPreloadSnowball();
-  snow.hit.classList.add('preload-snowhit-fly');
-  snow.timers.push(setTimeout(function () {
-    snow.hit.classList.add('preload-snowhit-splat');
-    for (var i = 0; i < snow.moves.length; i++) {
-      snow.moves[i].el.style.webkitTransform = snow.moves[i].to;
-      snow.moves[i].el.style.transform = snow.moves[i].to;
-    }
-  }, PRELOAD_SNOWBALL_FLY_MS));
-  snow.timers.push(setTimeout(done, PRELOAD_SNOWBALL_MS));
+  var started = Date.now();
+  var wait = function () {
+    preparePreloadGlass();
+    if (snow.glassReady || Date.now() - started >= PRELOAD_GLASS_WAIT_MS) throwPreloadSnowball(snow, done);else snow.timers.push(setTimeout(wait, 50));
+  };
+  wait();
   return true;
+}
+function throwPreloadSnowball(snow, done) {
+  var root = preloadPanelEls.root;
+  var at = function (ms, fn) {
+    snow.timers.push(setTimeout(fn, ms));
+  };
+  var finished = false;
+  var finish = function () {
+    if (!finished) {
+      finished = true;
+      done();
+    }
+  };
+  var crack = function (ringFrom, ringTo) {
+    for (var i = 0; i < snow.shards.length; i++) {
+      var s = snow.shards[i];
+      if (s.ring >= ringFrom && s.ring <= ringTo) setPreloadPose(s, s.rest);
+    }
+  };
+  snow.hit.classList.add('preload-snowhit-fly');
+  at(PRELOAD_SNOWBALL_FLY_MS, function () {
+    crack(0, 1);
+    snow.hit.classList.add('preload-snowhit-splat');
+    root.classList.add('preload-hit');
+  });
+  at(PRELOAD_SNOWBALL_FLY_MS + PRELOAD_CRACK_MS, function () {
+    crack(2, 2);
+  });
+  at(PRELOAD_SNOWBALL_FLY_MS + PRELOAD_CRACK_MS * 2, function () {
+    if (snow.shards.length) root.classList.add('preload-covered');
+  });
+  at(PRELOAD_GLASS_MS, function () {
+    if (!snow.shards.length) {
+      finish();
+      return;
+    }
+    root.classList.add('preload-shattered');
+    for (var i = 0; i < snow.shards.length; i++) {
+      var s = snow.shards[i],
+        move = s.dur.toFixed(2) + 's cubic-bezier(0.35, 0, 0.75, 0.5) ' + s.delay.toFixed(2) + 's';
+      s.el.style.webkitTransition = '-webkit-transform ' + move;
+      s.el.style.transition = 'transform ' + move;
+      setPreloadPose(s, s.to);
+    }
+  });
+  at(PRELOAD_GLASS_CLEAR_MS, function () {
+    if (snow.shards.length) clearPreloadGlass(snow);
+  });
+  at(PRELOAD_SNOWBALL_MS, finish);
 }
 function finishPlaybackPreload(state, play) {
   if (activePlaybackPreload !== state) return;
@@ -739,6 +1018,9 @@ function runPlaybackPreload(hash, fileId, title, pos) {
     void els.fill.offsetWidth;
     els.fill.style.transition = '';
     els.root.classList.add('active');
+    setTimeout(function () {
+      if (activePlaybackPreload === state) preparePreloadGlass();
+    }, PRELOAD_GLASS_NO_BACKDROP_MS);
     if (typeof abortPendingPreload === 'function') abortPendingPreload();
     if (!state.waiting) startPreloadRequest(state);
     schedulePlaybackPreloadTick(state, 0);

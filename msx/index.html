@@ -127,7 +127,7 @@
       "css/flex-gap-fallback.css": "8acd2bbb",
       "css/inter.css": "4f905e88",
       "css/legacy.css": "100d5c5a",
-      "css/styles.css": "7f675eba",
+      "css/styles.css": "32f5d21b",
       "css/uicons-regular-rounded.css": "feee56fb",
       "css/uicons-thin-chubby.css": "1d6159cb",
       "css/uicons-thin-rounded.css": "365fbd61",
@@ -151,7 +151,7 @@
       "js/episode-picker.js": "06c66e2c",
       "js/extensions.js": "4bbab284",
       "js/favorites-db.js": "8772a3b7",
-      "js/home.js": "8f6119b7",
+      "js/home.js": "c6429237",
       "js/magnet-store.js": "804dc285",
       "js/nav.js": "02a98d5e",
       "js/osk.js": "a9e73b09",
@@ -173,7 +173,7 @@
       "js/torrents-worker-patch.js": "367f78ec",
       "js/torrents-worker.js": "f76474cd",
       "js/torrents.js": "0fa4b706",
-      "js/torrserverstats.js": "39ba5037",
+      "js/torrserverstats.js": "827a94a3",
       "js/ui-customizer.js": "2b59eff0",
       "js/wasm-audio-worker.js": "76a2f56d",
       "js/wasm-playback.js": "192f6059"
@@ -462,8 +462,7 @@
     }
 
     #module-loader .ml-glow,
-    #module-loader .ml-face,
-    #module-loader .ml-shine {
+    #module-loader .ml-face {
       position: absolute;
       left: 0;
       top: 1.5px;
@@ -474,33 +473,58 @@
       text-shadow: 0 0 17px rgba(176, 64, 255, 0.533);
     }
 
-    #module-loader .ml-face,
-    #module-loader .ml-shine {
+    #module-loader .ml-face {
       -webkit-background-clip: text;
       background-clip: text;
-    }
-
-    #module-loader .ml-face {
       background-image: linear-gradient(90deg, #F654EC, #B27CF4, #3CE8F6);
     }
 
-    /* Полоса блика — 30% ширины, едет от −0,5 до 1,5 ширины: при
-       background-size 30% это позиции −71,43% и 214,29% */
+    /* Блик: окно в 30% ширины надписи едет от −0,5 до 1,5 ширины, а белая
+       копия текста внутри — ровно навстречу, то есть стоит на месте. Мягкие
+       края окна даёт маска. Раньше ехал background-position у текста с
+       background-clip: text — это перерисовка надписи на каждом кадре в
+       главном потоке: на ТВ с MT9652 половина всей нагрузки заставки, и
+       вместе с круглой обрезкой неба кадр не укладывался в 16 мс. Здесь
+       только transform, поэтому всё остаётся на потоке композитора.
+       Проценты transform — от своей ширины: у окна 0,3 надписи, у текста 1. */
     #module-loader .ml-shine {
-      background-image: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.702), rgba(255, 255, 255, 0));
-      background-repeat: no-repeat;
-      background-size: 30% 100%;
-      background-position: -71.43% 0;
+      position: absolute;
+      left: 0;
+      top: 1.5px;
+      width: 30%;
+      height: 60px;
+      overflow: hidden;
+      -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0), #000, rgba(0, 0, 0, 0));
+      mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0), #000, rgba(0, 0, 0, 0));
+      -webkit-transform: translateX(-166.667%);
+      transform: translateX(-166.667%);
       -webkit-animation: ml-shine 2.4s cubic-bezier(0.37, 0, 0.63, 1) 0.3s infinite;
       animation: ml-shine 2.4s cubic-bezier(0.37, 0, 0.63, 1) 0.3s infinite;
+    }
+
+    #module-loader .ml-shine b {
+      display: block;
+      width: 333.333%;
+      height: 60px;
+      -webkit-box-sizing: border-box;
+      box-sizing: border-box;
+      padding: 0 8px;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.702);
+      -webkit-transform: translateX(50%);
+      transform: translateX(50%);
+      -webkit-animation: ml-shine-text 2.4s cubic-bezier(0.37, 0, 0.63, 1) 0.3s infinite;
+      animation: ml-shine-text 2.4s cubic-bezier(0.37, 0, 0.63, 1) 0.3s infinite;
     }
 
     @-webkit-keyframes ml-spin { from { -webkit-transform: rotate(0deg); } to { -webkit-transform: rotate(360deg); } }
     @keyframes ml-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
     @-webkit-keyframes ml-breathe { from { -webkit-transform: scale(0.94); } to { -webkit-transform: scale(1.06); } }
     @keyframes ml-breathe { from { transform: scale(0.94); } to { transform: scale(1.06); } }
-    @-webkit-keyframes ml-shine { from { background-position: -71.43% 0; } to { background-position: 214.29% 0; } }
-    @keyframes ml-shine { from { background-position: -71.43% 0; } to { background-position: 214.29% 0; } }
+    @-webkit-keyframes ml-shine { from { -webkit-transform: translateX(-166.667%); } to { -webkit-transform: translateX(500%); } }
+    @keyframes ml-shine { from { transform: translateX(-166.667%); } to { transform: translateX(500%); } }
+    @-webkit-keyframes ml-shine-text { from { -webkit-transform: translateX(50%); } to { -webkit-transform: translateX(-150%); } }
+    @keyframes ml-shine-text { from { transform: translateX(50%); } to { transform: translateX(-150%); } }
 
     /* Хэллоуин (класс season-halloween ставит скрипт в <head>): вместо знака —
        холодная полная луна с ельником внизу, по ней пролетает сгорбленная
@@ -658,7 +682,7 @@
         <!-- Небо с санями Деда Мороза — только в новогодний сезон (стили выше) -->
         <div class="ml-sky"><img class="ml-twinkle" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E %3Cg fill='%23fff'%3E %3Cpath d='M20 22L20.8 24.2L23 25L20.8 25.8L20 28L19.2 25.8L17 25L19.2 24.2Z'/%3E %3Cpath d='M44 34L44.6 35.6L46.2 36.2L44.6 36.8L44 38.4L43.4 36.8L41.8 36.2L43.4 35.6Z'/%3E %3Cpath d='M90 24L90.7 25.8L92.5 26.5L90.7 27.2L90 29L89.3 27.2L87.5 26.5L89.3 25.8Z'/%3E %3Cpath d='M8 40L8.6 41.4L10 42L8.6 42.6L8 44L7.4 42.6L6 42L7.4 41.4Z'/%3E %3Cpath d='M60 8L60.6 9.4L62 10L60.6 10.6L60 12L59.4 10.6L58 10L59.4 9.4Z'/%3E %3C/g%3E %3C/svg%3E"><img class="ml-star" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E %3Ccircle cx='20' cy='20' r='9' fill='%23fff3c4' opacity='.35'/%3E %3Cpath d='M20 2L22.6 17.4L38 20L22.6 22.6L20 38L17.4 22.6L2 20L17.4 17.4Z' fill='%23fffbe8'/%3E %3Cpath d='M20 10L21.2 18.8L30 20L21.2 21.2L20 30L18.8 21.2L10 20L18.8 18.8Z' fill='%23fff' transform='rotate(45 20 20)' opacity='.8'/%3E %3C/svg%3E"><img class="ml-sleigh" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 80'%3E %3Cg fill='%23fff6d8'%3E %3Ccircle cx='4' cy='68' r='1.1' opacity='.3'/%3E%3Ccircle cx='12' cy='61' r='1.5' opacity='.45'/%3E %3Ccircle cx='19' cy='68' r='1' opacity='.45'/%3E%3Ccircle cx='26' cy='59' r='2' opacity='.65'/%3E %3Ccircle cx='33' cy='65' r='1.3' opacity='.8'/%3E%3Ccircle cx='38' cy='58' r='1' opacity='.9'/%3E %3C/g%3E %3Cpath d='M38 64H86Q94 64 96 56' fill='none' stroke='%23ffd36b' stroke-width='2.6' stroke-linecap='round'/%3E %3Cpath d='M52 58V64M78 58V64' stroke='%23ffd36b' stroke-width='2'/%3E %3Ccircle cx='50' cy='35' r='8' fill='%239a6430'/%3E %3Cpath d='M46 28Q50 25 54 28' fill='none' stroke='%236f4520' stroke-width='1.4'/%3E %3Cellipse cx='63' cy='38' rx='7.5' ry='8.5' fill='%23e3262f'/%3E %3Ccircle cx='64' cy='26' r='4.6' fill='%23f6d2b4'/%3E %3Cellipse cx='65.5' cy='30.5' rx='4.2' ry='4.8' fill='%23fff'/%3E %3Cpath d='M59 24Q62 14 71 17L73 22Q67 20 66 24Z' fill='%23e3262f'/%3E %3Ccircle cx='73' cy='22' r='2' fill='%23fff'/%3E %3Crect x='58.5' y='22.5' width='10' height='3' rx='1.5' fill='%23fff'/%3E %3Cpath d='M42 40Q44 58 54 58H80Q88 58 90 46Q82 50 74 48L72 40Z' fill='%23c81e28' stroke='%23ffd36b' stroke-width='1.6' stroke-linejoin='round'/%3E %3Cpath d='M69 37L112 42M69 37L152 38' fill='none' stroke='%23ffd36b' stroke-width='.9'/%3E %3Cg fill='%23c98d55' stroke='%23c98d55' stroke-linecap='round'%3E %3Cellipse cx='116' cy='44' rx='11' ry='5.2' stroke='none'/%3E %3Cpath d='M108 46L99 52M110 47L103 56M123 46L132 51M121 47L127 55M105 42L101 39' fill='none' stroke-width='2.2'/%3E %3Cpath d='M123 42L129 34' fill='none' stroke-width='4'/%3E %3Cellipse cx='132' cy='32' rx='4.6' ry='2.8' stroke='none' transform='rotate(-12 132 32)'/%3E %3C/g%3E %3Cpath d='M129 30L126 23M127.3 26L123.5 24.5M131 29.5L133 22.5M132.3 25.5L136 23.5' fill='none' stroke='%23efdcb4' stroke-width='1.3' stroke-linecap='round'/%3E%3Ccircle cx='136.3' cy='31' r='1.3' fill='%233a2412'/%3E %3Cg transform='translate(40 -4)'%3E%3Cg fill='%23c98d55' stroke='%23c98d55' stroke-linecap='round'%3E %3Cellipse cx='116' cy='44' rx='11' ry='5.2' stroke='none'/%3E %3Cpath d='M108 46L99 52M110 47L103 56M123 46L132 51M121 47L127 55M105 42L101 39' fill='none' stroke-width='2.2'/%3E %3Cpath d='M123 42L129 34' fill='none' stroke-width='4'/%3E %3Cellipse cx='132' cy='32' rx='4.6' ry='2.8' stroke='none' transform='rotate(-12 132 32)'/%3E %3C/g%3E %3Cpath d='M129 30L126 23M127.3 26L123.5 24.5M131 29.5L133 22.5M132.3 25.5L136 23.5' fill='none' stroke='%23efdcb4' stroke-width='1.3' stroke-linecap='round'/%3E%3Ccircle cx='136.3' cy='31' r='4' fill='%23ff5a5a' opacity='.35'/%3E%3Ccircle cx='136.3' cy='31' r='1.9' fill='%23ff3030'/%3E%3C/g%3E %3C/svg%3E"></div>
       </div>
-      <div class="ml-title"><span class="ml-depth">TorrStream</span><span class="ml-glow">TorrStream</span><span class="ml-face">TorrStream</span><span class="ml-shine">TorrStream</span></div>
+      <div class="ml-title"><span class="ml-depth">TorrStream</span><span class="ml-glow">TorrStream</span><span class="ml-face">TorrStream</span><div class="ml-shine"><b>TorrStream</b></div></div>
     </div>
   </div>
 

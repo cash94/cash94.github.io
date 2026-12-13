@@ -6731,7 +6731,8 @@ html.home-volume #content-home #home-rows {
 
 /* Подсветка — от нижней кромки баннера (top ставит layoutHome) до низа экрана.
    У кромки — чёрный, как низ баннера, чтобы стык не читался, ниже — цвета
-   фильма. Две canvas сменяют друг друга прозрачностью. */
+   фильма (затемнение рисует home.js: paintAmbient). Две canvas: новая
+   проявляется поверх старой. */
 html.home-volume #home-ambient {
   display: block;
   position: absolute;
@@ -6742,6 +6743,11 @@ html.home-volume #home-ambient {
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
+  /* Свой слой: иначе подсветка попадает в один слой с рядами и
+     перерисовывается с каждым движением фокуса */
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
+  will-change: transform;
 }
 
 .home-ambient-cv {
@@ -6751,29 +6757,49 @@ html.home-volume #home-ambient {
   width: 100%;
   height: 100%;
   opacity: 0;
-  transition: opacity 0.8s ease;
+}
+
+.home-ambient-cv.home-ambient-under {
+  opacity: 1;
 }
 
 .home-ambient-cv.home-ambient-on {
-  opacity: 0.85;
+  z-index: 1;
+  opacity: 1;
+  transition: opacity 0.8s ease;
 }
 
-.home-ambient-shade {
+/* Баннер — карточка над подсветкой. Сверху он уходит под шапку, поэтому
+   скруглены только нижние углы. Скругление нарисовано: ::after закрашивает
+   углы чёрным (за баннером и так чёрная страница) и рисует светлую кромку.
+   border-radius у самого баннера выглядит так же, но вместе с overflow: hidden
+   заставлял GPU обрезать по кругу кадр и трейлер на каждом кадре — с подсветкой
+   это треть всех потерянных при листании кадров (замер на MT9652). */
+html.home-volume #content-home #home-hero {
+  margin-left: 0;
+  margin-right: 0;
+  box-shadow: 0 22px 44px rgba(0, 0, 0, 0.75);
+}
+
+html.home-volume #content-home #home-hero::after {
+  content: '';
   position: absolute;
   left: 0;
   top: 0;
   right: 0;
   bottom: 0;
-  background: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.6) 30%, rgba(0, 0, 0, 0.35) 70%, rgba(0, 0, 0, 0.55) 100%);
+  z-index: 2;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 0 0 22px 22px;
+  box-shadow: 0 0 0 24px #000;
+  pointer-events: none;
 }
 
-/* Баннер — карточка над подсветкой. Сверху он уходит под шапку, поэтому
-   скруглены только нижние углы */
-html.home-volume #content-home #home-hero {
-  margin-left: 0;
-  margin-right: 0;
-  border-radius: 0 0 22px 22px;
-  box-shadow: 0 22px 44px rgba(0, 0, 0, 0.75), 0 1px 0 rgba(255, 255, 255, 0.08);
+/* Кадр — до самой кромки карточки. Отступ в 4px (см. #home-hero-media) прячет
+   край кадра в чёрном низу плоской главной; здесь низ баннера не чёрный, и
+   отступ читался чёрной полосой под кадром */
+html.home-volume #content-home #home-hero-media {
+  bottom: 0;
 }
 
 /* Затемнение с виньеткой: края кадра темнее середины, слева мягкая подложка
@@ -11899,12 +11925,10 @@ html.apple-device {
   to { -webkit-transform: rotate(7deg); transform: rotate(7deg); }
 }
 
-/* Снег и снежок в новогодний сезон (torrserverstats.js: buildPreloadSnow,
-   playPreloadSnowball). Снежинки падают бесконечной анимацией transform,
-   половина с отклонением влево. Снежок летит из глубины слева сверху,
-   вращаясь (transition transform), и разбивается о экран: пятно, облачко
-   пыли, брызги по дуге (внешний слой — разлёт, внутренний — падение) и
-   комья, которые остаются на экране до его ухода. */
+/* Снег, снежок и осыпающееся стекло в новогодний сезон (torrserverstats.js:
+   buildPreloadSnow, playPreloadSnowball — там же, почему слоёв мало).
+   Движется группа снежинок, сами снежинки в ней стоят; половина групп с
+   отклонением влево. */
 .preload-snow {
   position: absolute;
   top: 0;
@@ -11916,36 +11940,42 @@ html.apple-device {
   pointer-events: none;
 }
 
-.preload-flake {
+.preload-flakes {
   position: absolute;
   top: 0;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 0.6vh rgba(255, 255, 255, 0.6);
+  width: 16%;
+  height: 46vh;
+  -webkit-transform: translate(0, -50vh);
+  transform: translate(0, -50vh);
   -webkit-animation: preloadSnowR 10s linear infinite;
   animation: preloadSnowR 10s linear infinite;
 }
 
-.preload-flake-left {
+.preload-flakes-left {
   -webkit-animation-name: preloadSnowL;
   animation-name: preloadSnowL;
 }
 
+.preload-flake {
+  position: absolute;
+  background: radial-gradient(circle closest-side, #fff 45%, rgba(255, 255, 255, 0) 100%);
+}
+
 @-webkit-keyframes preloadSnowR {
-  from { -webkit-transform: translate(0, -3vh); }
-  to { -webkit-transform: translate(6vh, 103vh); }
+  from { -webkit-transform: translate(0, -50vh); }
+  to { -webkit-transform: translate(7vh, 102vh); }
 }
 @keyframes preloadSnowR {
-  from { transform: translate(0, -3vh); }
-  to { transform: translate(6vh, 103vh); }
+  from { transform: translate(0, -50vh); }
+  to { transform: translate(7vh, 102vh); }
 }
 @-webkit-keyframes preloadSnowL {
-  from { -webkit-transform: translate(0, -3vh); }
-  to { -webkit-transform: translate(-5vh, 103vh); }
+  from { -webkit-transform: translate(0, -50vh); }
+  to { -webkit-transform: translate(-6vh, 102vh); }
 }
 @keyframes preloadSnowL {
-  from { transform: translate(0, -3vh); }
-  to { transform: translate(-5vh, 103vh); }
+  from { transform: translate(0, -50vh); }
+  to { transform: translate(-6vh, 102vh); }
 }
 
 .preload-snowhit {
@@ -11961,130 +11991,248 @@ html.apple-device {
 
 .preload-snowball,
 .preload-splat,
-.preload-mist,
-.preload-debris,
-.preload-clump {
+.preload-mist {
   position: absolute;
   left: 50%;
   top: 50%;
-  opacity: 0;
+  opacity: 0.01;
 }
 
+/* Снежок ждёт броска крошечным в стороне: рисуется заранее, а не на первом
+   кадре полёта */
 .preload-snowball {
-  width: 58vh;
-  height: 58vh;
-  margin: -29vh 0 0 -29vh;
+  width: 76vh;
+  height: 76vh;
+  margin: -38vh 0 0 -38vh;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E %3Cdefs%3E%3CradialGradient id='g' cx='.38' cy='.32' r='.72'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.45' stop-color='%23eef3fb'/%3E%3Cstop offset='.8' stop-color='%23bccbe4'/%3E%3Cstop offset='1' stop-color='%238ea2c6'/%3E%3C/radialGradient%3E%3C/defs%3E %3Cpath d='M50 3C62 2 70 8 79 13C88 19 95 28 97 40C99 51 97 62 92 72C86 83 76 92 63 96C52 99 40 98 30 93C19 88 10 79 6 67C2 56 3 44 7 33C12 22 21 12 32 7C38 4 44 3 50 3Z' fill='url(%23g)'/%3E %3Cellipse cx='34' cy='28' rx='11' ry='7' fill='%23fff' opacity='.75'/%3E %3Cellipse cx='57' cy='20' rx='8' ry='5' fill='%23fff' opacity='.55'/%3E %3Cellipse cx='24' cy='50' rx='6' ry='9' fill='%23c5d2ea' opacity='.4'/%3E %3Cellipse cx='58' cy='47' rx='8' ry='5' fill='%23c5d2ea' opacity='.45'/%3E %3Cellipse cx='44' cy='70' rx='10' ry='6' fill='%23b2c2df' opacity='.45'/%3E %3Cellipse cx='74' cy='66' rx='7' ry='9' fill='%239fb2d4' opacity='.5'/%3E %3Cellipse cx='80' cy='38' rx='5' ry='7' fill='%23c5d2ea' opacity='.45'/%3E %3Cellipse cx='42' cy='46' rx='7' ry='5' fill='%23fff' opacity='.45'/%3E %3Cg fill='%23fff'%3E%3Ccircle cx='20' cy='36' r='1.6'/%3E%3Ccircle cx='48' cy='12' r='1.3'/%3E%3Ccircle cx='66' cy='32' r='1.5'/%3E%3Ccircle cx='30' cy='62' r='1.2'/%3E%3Ccircle cx='62' cy='80' r='1.3' opacity='.7'/%3E%3C/g%3E %3Cpath d='M30 40Q38 44 44 40M60 60Q66 62 70 58M38 82Q46 84 52 80' fill='none' stroke='%239fb2d4' stroke-width='1.2' opacity='.5' stroke-linecap='round'/%3E %3C/svg%3E") no-repeat center;
   background-size: contain;
-  -webkit-transform: translate(-70vh, -45vh) scale(0.03) rotate(-300deg);
-  transform: translate(-70vh, -45vh) scale(0.03) rotate(-300deg);
+  -webkit-transform: translate(-70vh, -45vh) scale(0.023) rotate(-300deg);
+  transform: translate(-70vh, -45vh) scale(0.023) rotate(-300deg);
+  will-change: transform, opacity;
 }
 
 .preload-snowhit-fly .preload-snowball {
   opacity: 1;
-  -webkit-transform: none;
-  transform: none;
+  -webkit-transform: translate(0, 0) scale(0.76) rotate(0deg);
+  transform: translate(0, 0) scale(0.76) rotate(0deg);
   -webkit-transition: -webkit-transform 0.55s cubic-bezier(0.55, 0, 1, 0.45);
   transition: transform 0.55s cubic-bezier(0.55, 0, 1, 0.45);
 }
 
+/* Пятно меньше снежка на взрыве: вокруг должны читаться трещины */
 .preload-splat {
-  width: 105vh;
-  height: 84vh;
-  margin: -42vh 0 0 -52.5vh;
+  width: 66vh;
+  height: 53vh;
+  margin: -26.5vh 0 0 -33vh;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 160'%3E %3Cdefs%3E%3CradialGradient id='s' cx='.46' cy='.44' r='.6'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.6' stop-color='%23f1f5fd'/%3E%3Cstop offset='1' stop-color='%23d3def2'/%3E%3C/radialGradient%3E%3C/defs%3E %3Cg fill='%238798bd' opacity='.45' transform='translate(2.5 4)'%3E %3Cpath d='M96 24C104 20 109 31 117 30C126 29 130 17 140 21C147 24 143 35 150 40C158 46 170 40 174 49C177 57 164 61 166 69C168 78 183 80 181 90C179 99 166 96 161 104C156 112 163 124 154 129C145 133 139 121 130 124C121 127 122 139 112 140C102 141 100 130 91 128C81 126 76 137 66 133C57 129 63 117 56 111C49 105 36 112 33 102C30 92 44 90 44 82C44 74 29 70 33 61C37 53 49 59 55 52C61 45 55 33 64 30C73 27 77 38 85 35C91 33 90 27 96 24Z'/%3E %3C/g%3E %3Cg fill='url(%23s)'%3E %3Cpath d='M96 24C104 20 109 31 117 30C126 29 130 17 140 21C147 24 143 35 150 40C158 46 170 40 174 49C177 57 164 61 166 69C168 78 183 80 181 90C179 99 166 96 161 104C156 112 163 124 154 129C145 133 139 121 130 124C121 127 122 139 112 140C102 141 100 130 91 128C81 126 76 137 66 133C57 129 63 117 56 111C49 105 36 112 33 102C30 92 44 90 44 82C44 74 29 70 33 61C37 53 49 59 55 52C61 45 55 33 64 30C73 27 77 38 85 35C91 33 90 27 96 24Z'/%3E %3Ccircle cx='154.9' cy='48.1' r='6.0'/%3E%3Ccircle cx='167.1' cy='39.8' r='4.3'/%3E%3Ccircle cx='176.3' cy='33.5' r='3.1'/%3E%3Ccircle cx='183.5' cy='28.7' r='2.2'/%3E%3Ccircle cx='189.0' cy='24.9' r='1.6'/%3E%3Ccircle cx='177.8' cy='73.7' r='4.8'/%3E%3Ccircle cx='190.8' cy='72.2' r='3.5'/%3E%3Ccircle cx='166.2' cy='108.3' r='6.0'/%3E%3Ccircle cx='180.3' cy='114.4' r='4.3'/%3E%3Ccircle cx='190.9' cy='119.0' r='3.1'/%3E%3Ccircle cx='199.1' cy='122.5' r='2.2'/%3E%3Ccircle cx='133.6' cy='125.5' r='4.5'/%3E%3Ccircle cx='139.5' cy='134.5' r='3.2'/%3E%3Ccircle cx='144.0' cy='141.3' r='2.3'/%3E%3Ccircle cx='147.5' cy='146.7' r='1.7'/%3E%3Ccircle cx='150.3' cy='150.9' r='1.2'/%3E%3Ccircle cx='94.1' cy='132.2' r='5.4'/%3E%3Ccircle cx='91.5' cy='143.8' r='3.9'/%3E%3Ccircle cx='89.6' cy='152.7' r='2.8'/%3E%3Ccircle cx='88.1' cy='159.5' r='2.0'/%3E%3Ccircle cx='53.7' cy='114.4' r='6.0'/%3E%3Ccircle cx='41.1' cy='122.4' r='4.3'/%3E%3Ccircle cx='31.6' cy='128.4' r='3.1'/%3E%3Ccircle cx='24.3' cy='133.0' r='2.2'/%3E%3Ccircle cx='18.6' cy='136.7' r='1.6'/%3E%3Ccircle cx='37.8' cy='83.9' r='4.8'/%3E%3Ccircle cx='24.7' cy='84.3' r='3.5'/%3E%3Ccircle cx='14.6' cy='84.6' r='2.5'/%3E%3Ccircle cx='6.7' cy='84.8' r='1.8'/%3E%3Ccircle cx='0.5' cy='85.0' r='1.3'/%3E%3Ccircle cx='56.3' cy='55.4' r='5.4'/%3E%3Ccircle cx='44.2' cy='48.8' r='3.9'/%3E%3Ccircle cx='35.0' cy='43.8' r='2.8'/%3E%3Ccircle cx='27.9' cy='39.9' r='2.0'/%3E%3Ccircle cx='22.3' cy='36.8' r='1.5'/%3E%3Ccircle cx='84.9' cy='37.3' r='4.2'/%3E%3Ccircle cx='80.9' cy='28.3' r='3.0'/%3E%3Ccircle cx='77.7' cy='21.4' r='2.2'/%3E%3Ccircle cx='75.3' cy='16.0' r='1.6'/%3E%3Ccircle cx='125.1' cy='37.3' r='5.1'/%3E%3Ccircle cx='129.9' cy='26.7' r='3.7'/%3E%3Ccircle cx='133.5' cy='18.7' r='2.6'/%3E%3Ccircle cx='136.3' cy='12.4' r='1.9'/%3E%3Ccircle cx='138.5' cy='7.5' r='1.4'/%3E %3C/g%3E %3Cg fill='%23f1f5fd'%3E%3Ccircle cx='190' cy='6' r='3.5'/%3E%3Ccircle cx='196' cy='60' r='2.5'/%3E%3Ccircle cx='184' cy='156' r='3'/%3E%3Ccircle cx='12' cy='148' r='3.5'/%3E%3Ccircle cx='4' cy='66' r='2'/%3E%3Ccircle cx='34' cy='4' r='3'/%3E%3Ccircle cx='126' cy='4' r='2'/%3E%3Ccircle cx='170' cy='134' r='2'/%3E%3C/g%3E %3Cg fill='%23fff' opacity='.55'%3E%3Cellipse cx='90' cy='60' rx='22' ry='14'/%3E%3Cellipse cx='122' cy='84' rx='18' ry='12'/%3E%3Cellipse cx='84' cy='100' rx='16' ry='10'/%3E%3C/g%3E %3Cg fill='%23a8b9da' opacity='.35'%3E%3Ccircle cx='104' cy='76' r='3'/%3E%3Ccircle cx='76' cy='82' r='2.2'/%3E%3Ccircle cx='132' cy='104' r='2.6'/%3E%3Ccircle cx='112' cy='112' r='1.8'/%3E%3Ccircle cx='70' cy='60' r='1.6'/%3E%3Ccircle cx='140' cy='66' r='2'/%3E%3Ccircle cx='96' cy='46' r='1.5'/%3E%3Ccircle cx='58' cy='96' r='1.8'/%3E%3Ccircle cx='150' cy='92' r='1.4'/%3E%3Ccircle cx='118' cy='54' r='1.7'/%3E%3C/g%3E %3C/svg%3E") no-repeat center;
   background-size: contain;
-  -webkit-transform: scale(0.35);
-  transform: scale(0.35);
 }
 
 /* Снежная пыль от удара: расходится и тает */
 .preload-mist {
-  width: 70vh;
-  height: 70vh;
-  margin: -35vh 0 0 -35vh;
+  width: 150vh;
+  height: 150vh;
+  margin: -75vh 0 0 -75vh;
   border-radius: 50%;
   background: radial-gradient(circle, rgba(255, 255, 255, 0.85) 0, rgba(240, 246, 255, 0.5) 40%, rgba(240, 246, 255, 0) 70%);
-  -webkit-transform: scale(0.3);
-  transform: scale(0.3);
+  opacity: 1;
+  -webkit-transform: translateY(126vh);
+  transform: translateY(126vh);
+  will-change: transform, opacity;
 }
 
-.preload-debris,
-.preload-debris-fall {
-  width: 0;
-  height: 0;
-}
-
-.preload-debris-bit {
+/* Картинка во весь экран: брызги, куски снежка, комья. До удара она и пятно
+   стоят сразу под экраном: нарисованы заранее, а кадр не тратят */
+.preload-sheet {
   position: absolute;
-  border-radius: 45% 55% 50% 40%;
-  background: #f4f8ff;
-  box-shadow: 0 0.3vh 0.8vh rgba(0, 0, 0, 0.35);
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
 }
 
-.preload-clump {
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 48'%3E %3Cdefs%3E%3CradialGradient id='c' cx='.42' cy='.38' r='.65'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.65' stop-color='%23eef3fc'/%3E%3Cstop offset='1' stop-color='%23c8d5ec'/%3E%3C/radialGradient%3E%3C/defs%3E %3Cpath d='M22 8C30 4 37 10 42 8C49 6 55 13 52 20C50 25 57 30 53 36C49 42 40 39 34 43C27 47 20 41 14 41C7 41 3 34 7 28C10 23 4 17 9 13C13 9 17 10 22 8Z' fill='%238798bd' opacity='.45' transform='translate(1.5 2.5)'/%3E %3Cpath d='M22 8C30 4 37 10 42 8C49 6 55 13 52 20C50 25 57 30 53 36C49 42 40 39 34 43C27 47 20 41 14 41C7 41 3 34 7 28C10 23 4 17 9 13C13 9 17 10 22 8Z' fill='url(%23c)'/%3E %3Cpath d='M50 18L60 12L52 24Z' fill='%23eef3fc'/%3E %3Cg fill='%23a8b9da' opacity='.4'%3E%3Ccircle cx='26' cy='24' r='1.6'/%3E%3Ccircle cx='38' cy='30' r='1.2'/%3E%3Ccircle cx='18' cy='32' r='1.1'/%3E%3C/g%3E %3C/svg%3E") no-repeat center;
-  background-size: contain;
-  -webkit-transform: scale(0.2);
-  transform: scale(0.2);
+.preload-sheet,
+.preload-splat {
+  -webkit-transform: translateY(101vh);
+  transform: translateY(101vh);
+  will-change: transform, opacity;
 }
 
+.preload-splat {
+  opacity: 1;
+}
+
+/* Удар: снежок вспухает и тает — разлетается он кусками (.preload-burst-slow) */
 .preload-snowhit-splat .preload-snowball {
   opacity: 0;
+  -webkit-transform: translate(0, 0) scale(1) rotate(0deg);
+  transform: translate(0, 0) scale(1) rotate(0deg);
+  -webkit-transition: -webkit-transform 0.14s ease-out, opacity 0.14s ease-in;
+  transition: transform 0.14s ease-out, opacity 0.14s ease-in;
 }
 
-.preload-snowhit-splat .preload-splat {
-  opacity: 0.96;
-  -webkit-transform: none;
-  transform: none;
-  -webkit-transition: -webkit-transform 0.16s ease-out;
-  transition: transform 0.16s ease-out;
+.preload-snowhit-splat .preload-splat,
+.preload-snowhit-splat .preload-clumps {
+  -webkit-transform: translateY(0) rotate(0deg) scale(1);
+  transform: translateY(0) rotate(0deg) scale(1);
+  -webkit-animation: preloadSplat 0.18s ease-out;
+  animation: preloadSplat 0.18s ease-out;
 }
+
+.preload-snowhit-splat .preload-clumps {
+  -webkit-animation-duration: 0.28s;
+  animation-duration: 0.28s;
+}
+
+@-webkit-keyframes preloadSplat { from { -webkit-transform: translateY(0) rotate(0deg) scale(0.3); } }
+@keyframes preloadSplat { from { transform: translateY(0) rotate(0deg) scale(0.3); } }
 
 .preload-snowhit-splat .preload-mist {
   opacity: 0;
-  -webkit-transform: scale(2.4);
-  transform: scale(2.4);
-  -webkit-animation: preloadMist 0.7s ease-out;
-  animation: preloadMist 0.7s ease-out;
-  -webkit-transition: -webkit-transform 0.7s ease-out;
-  transition: transform 0.7s ease-out;
+  -webkit-animation: preloadMist 0.6s ease-out;
+  animation: preloadMist 0.6s ease-out;
 }
 
-@-webkit-keyframes preloadMist { from { opacity: 0.9; } to { opacity: 0; } }
-@keyframes preloadMist { from { opacity: 0.9; } to { opacity: 0; } }
+@-webkit-keyframes preloadMist {
+  from { opacity: 1; -webkit-transform: translateY(0) scale(0.15); }
+  to { opacity: 0; -webkit-transform: translateY(0) scale(1); }
+}
+@keyframes preloadMist {
+  from { opacity: 1; transform: translateY(0) scale(0.15); }
+  to { opacity: 0; transform: translateY(0) scale(1); }
+}
 
-.preload-snowhit-splat .preload-debris {
+/* Взрыв: картинка растёт от центра — куски и брызги разлетаются за края
+   экрана, к концу проваливаются вниз и тают */
+.preload-snowhit-splat .preload-burst {
   opacity: 0;
-  -webkit-transition: -webkit-transform 0.85s cubic-bezier(0.1, 0.75, 0.35, 1);
-  transition: transform 0.85s cubic-bezier(0.1, 0.75, 0.35, 1);
-  -webkit-animation: preloadDebris 0.85s linear;
-  animation: preloadDebris 0.85s linear;
+  -webkit-animation: preloadBurst 0.6s cubic-bezier(0.15, 0.7, 0.4, 1);
+  animation: preloadBurst 0.6s cubic-bezier(0.15, 0.7, 0.4, 1);
 }
 
-/* Брызги видны сразу и тают к концу полёта */
-@-webkit-keyframes preloadDebris { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes preloadDebris { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
-
-.preload-snowhit-splat .preload-debris-fall {
-  -webkit-transition: -webkit-transform 0.85s cubic-bezier(0.55, 0, 0.9, 0.5);
-  transition: transform 0.85s cubic-bezier(0.55, 0, 0.9, 0.5);
+.preload-snowhit-splat .preload-burst-slow {
+  -webkit-animation-duration: 0.75s;
+  animation-duration: 0.75s;
 }
 
-.preload-snowhit-splat .preload-clump {
-  opacity: 0.95;
-  -webkit-transition: -webkit-transform 0.24s cubic-bezier(0.15, 0.7, 0.3, 1);
-  transition: transform 0.24s cubic-bezier(0.15, 0.7, 0.3, 1);
+@-webkit-keyframes preloadBurst {
+  0% { opacity: 1; -webkit-transform: translateY(0) scale(0.13); }
+  60% { opacity: 1; -webkit-transform: translateY(3vh) scale(0.82); }
+  100% { opacity: 0; -webkit-transform: translateY(26vh) scale(1); }
+}
+@keyframes preloadBurst {
+  0% { opacity: 1; transform: translateY(0) scale(0.13); }
+  60% { opacity: 1; transform: translateY(3vh) scale(0.82); }
+  100% { opacity: 0; transform: translateY(26vh) scale(1); }
 }
 
-.preload-snowhit-instant .preload-snowball,
-.preload-snowhit-instant .preload-splat,
-.preload-snowhit-instant .preload-mist,
-.preload-snowhit-instant .preload-debris,
-.preload-snowhit-instant .preload-debris-fall,
-.preload-snowhit-instant .preload-clump {
-  -webkit-transition: none;
-  transition: none;
+/* Стекло — над кадром, под логотипом и плашкой */
+.preload-glass {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Осколки: место, поза и полёт — инлайном (buildPreloadShard) */
+.preload-shard {
+  position: absolute;
+  will-change: transform;
+}
+
+.preload-shard-clip {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #050508;
+}
+
+.preload-shard-img,
+.preload-film,
+.preload-shard-clip svg {
+  position: absolute;
+  max-width: none;
+}
+
+.preload-shard-img {
+  object-fit: cover;
+}
+
+/* Затемнение кадра — то же, что на экране (.preload-shade), поверх плёнки
+   вместо opacity: 0.58 у кадра: на вид так же, а рисуется за один проход */
+.preload-film {
+  background:
+    linear-gradient(180deg, rgba(4, 4, 8, 0.3) 0%, rgba(4, 4, 8, 0.58) 60%, rgba(4, 4, 8, 0.82) 100%),
+    linear-gradient(rgba(5, 5, 8, 0.42), rgba(5, 5, 8, 0.42));
+}
+
+/* С удара снег и подсказки не нужны */
+#preload-panel.preload-hit > .preload-snow,
+#preload-panel.preload-hit > .preload-hint {
+  display: none;
+}
+
+/* Осколки встали на места и закрыли кадр: под ними он не нужен */
+#preload-panel.preload-covered > .preload-backdrop,
+#preload-panel.preload-covered > .preload-shade {
+  visibility: hidden;
+}
+
+/* Осыпание: за осколками — чёрный фон и кольцо; логотип, плашка и снег со
+   стекла падают своими слоями */
+
+#preload-panel.preload-shattered .preload-splat,
+#preload-panel.preload-shattered .preload-clumps {
+  -webkit-transform: translateY(115vh) rotate(9deg) scale(1);
+  transform: translateY(115vh) rotate(9deg) scale(1);
+  -webkit-transition: -webkit-transform 0.75s cubic-bezier(0.35, 0, 0.75, 0.5);
+  transition: transform 0.75s cubic-bezier(0.35, 0, 0.75, 0.5);
+}
+
+#preload-panel.preload-shattered .preload-clumps {
+  -webkit-transform: translateY(125vh) rotate(-5deg) scale(1);
+  transform: translateY(125vh) rotate(-5deg) scale(1);
+  -webkit-transition-duration: 0.9s;
+  transition-duration: 0.9s;
+}
+
+#preload-panel.preload-shattered > .preload-mark {
+  -webkit-transform: translateY(90vh) rotate(-12deg);
+  transform: translateY(90vh) rotate(-12deg);
+  -webkit-transition: -webkit-transform 0.65s cubic-bezier(0.35, 0, 0.75, 0.5);
+  transition: transform 0.65s cubic-bezier(0.35, 0, 0.75, 0.5);
+}
+
+#preload-panel.preload-shattered > .preload-status {
+  visibility: hidden;
+}
+
+.preload-next {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+
+#preload-panel.preload-shattered .preload-next {
+  display: flex;
+}
+
+.preload-snowhit-instant,
+.preload-snowhit-instant * {
+  -webkit-transition: none !important;
+  transition: none !important;
 }
 
 /* Телефон в книжной ориентации: логотип во всю ширину, плашка мельче */
@@ -15535,6 +15683,7 @@ html.apple-tv-ui #search-overlay {
    Размеры — в --cu (1,852vh ≈ 20px на 1080), как в карточке и выдаче. */
 #loading-overlay,
 #detail-loading,
+.preload-next,
 #playback-overlay,
 #loading-player-overlay {
   --cu: 1.852vh;
@@ -15543,6 +15692,7 @@ html.apple-tv-ui #search-overlay {
 @media screen and (min-width: 1900px) and (min-height: 900px) and (max-height: 1079px) {
   html.apple-device #loading-overlay,
   html.apple-device #detail-loading,
+  html.apple-device .preload-next,
   html.apple-device #playback-overlay,
   html.apple-device #loading-player-overlay {
     --cu: 20px;
@@ -15551,6 +15701,7 @@ html.apple-tv-ui #search-overlay {
 
 html.apple-tv-ui #loading-overlay,
 html.apple-tv-ui #detail-loading,
+html.apple-tv-ui .preload-next,
 html.apple-tv-ui #playback-overlay,
 html.apple-tv-ui #loading-player-overlay {
   --cu: 20px;
@@ -15559,6 +15710,7 @@ html.apple-tv-ui #loading-player-overlay {
 @media (max-width: 768px) {
   #loading-overlay,
   #detail-loading,
+  .preload-next,
   #playback-overlay,
   #loading-player-overlay {
     --cu: 13px;
@@ -15567,6 +15719,7 @@ html.apple-tv-ui #loading-player-overlay {
 
 #loading-overlay .loading-spinner,
 #detail-loading .loading-spinner,
+.preload-next .loading-spinner,
 #playback-overlay .playback-spinner,
 #loading-player-overlay .loading-player-spinner {
   -webkit-box-sizing: border-box;
@@ -15588,6 +15741,7 @@ html.apple-tv-ui #loading-player-overlay {
 @supports ((-webkit-mask-image: url("")) or (mask-image: url(""))) {
   #loading-overlay .loading-spinner,
   #detail-loading .loading-spinner,
+  .preload-next .loading-spinner,
   #playback-overlay .playback-spinner,
   #loading-player-overlay .loading-player-spinner {
     border: 0;

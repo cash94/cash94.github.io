@@ -926,6 +926,7 @@
     box.classList.remove('home-hero-empty');
     heroFxBackdrop(img);
   }
+  var AMBIENT_REST_MS = 600;
   var heroAmbient = null;
   function homeVolumeOn() {
     return document.documentElement.classList.contains('home-volume');
@@ -943,9 +944,6 @@
       box.appendChild(c);
       cv.push(c);
     }
-    var shade = document.createElement('div');
-    shade.className = 'home-ambient-shade';
-    box.appendChild(shade);
     screen.insertBefore(box, screen.firstChild);
     var tmp = document.createElement('canvas');
     tmp.width = 128;
@@ -954,34 +952,55 @@
       box: box,
       cv: cv,
       cur: 0,
-      tmp: tmp
+      tmp: tmp,
+      timer: null
     };
   }
   function heroFxBackdrop(img) {
-    if (!heroAmbient || !homeVolumeOn() || !img.complete || !img.naturalWidth) return;
+    if (!heroAmbient || !homeVolumeOn()) return;
+    clearTimeout(heroAmbient.timer);
+    heroAmbient.timer = setTimeout(function () {
+      paintAmbient(img);
+    }, AMBIENT_REST_MS);
+  }
+  function paintAmbient(img) {
     var a = heroAmbient;
-    var next = a.cv[a.cur ^ 1];
+    if (!homeVolumeOn() || img && (!img.complete || !img.naturalWidth)) return;
+    var next = a.cv[a.cur ^ 1],
+      prev = a.cv[a.cur];
     try {
-      var t = a.tmp.getContext('2d');
-      t.drawImage(img, 0, 0, 128, 72);
-      next.getContext('2d').drawImage(a.tmp, 0, 0, 32, 18);
+      var c = next.getContext('2d');
+      c.globalAlpha = 1;
+      c.fillStyle = '#000';
+      c.fillRect(0, 0, 32, 18);
+      if (img) {
+        a.tmp.getContext('2d').drawImage(img, 0, 0, 128, 72);
+        c.globalAlpha = 0.85;
+        c.drawImage(a.tmp, 0, 0, 32, 18);
+        var g = c.createLinearGradient(0, 0, 0, 18);
+        g.addColorStop(0, '#000');
+        g.addColorStop(0.04, '#000');
+        g.addColorStop(0.16, 'rgba(0, 0, 0, 0.65)');
+        g.addColorStop(0.7, 'rgba(0, 0, 0, 0.35)');
+        g.addColorStop(1, 'rgba(0, 0, 0, 0.55)');
+        c.globalAlpha = 1;
+        c.fillStyle = g;
+        c.fillRect(0, 0, 32, 18);
+      }
     } catch (e) {
       return;
     }
-    next.classList.add('home-ambient-on');
-    a.cv[a.cur].classList.remove('home-ambient-on');
+    next.className = 'home-ambient-cv';
+    void next.offsetWidth;
+    prev.className = 'home-ambient-cv home-ambient-under';
+    next.className = 'home-ambient-cv home-ambient-on';
     a.cur ^= 1;
   }
   function heroFxClear() {
-    if (!heroAmbient) return;
-    heroAmbient.cv[0].classList.remove('home-ambient-on');
-    heroAmbient.cv[1].classList.remove('home-ambient-on');
+    heroFxBackdrop(null);
   }
   function syncHomeVolume() {
-    if (!homeVolumeOn()) {
-      heroFxClear();
-      return;
-    }
+    if (!homeVolumeOn()) return;
     var img = document.querySelector('#home-hero-backdrop > .home-hero-bd-img');
     if (img) heroFxBackdrop(img);
   }
@@ -2199,7 +2218,7 @@
     applyCardCss(tile);
     hero.style.marginTop = -heroTop + 'px';
     hero.style.height = heroH + heroTop + 'px';
-    if (heroAmbient) heroAmbient.box.style.top = heroH + 'px';
+    if (heroAmbient) heroAmbient.box.style.top = heroH + heroTop + 'px';
     if (homeState.hero.video) fitTrailerBox(homeState.hero.video);
   }
   function createHomeCard(item, key, index) {

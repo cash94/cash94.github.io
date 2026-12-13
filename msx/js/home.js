@@ -1200,7 +1200,14 @@
     // под рядами — подсветка цветами текущего фильма. Размытие подсветки
     // бесплатное: кадр рисуется в canvas 32×18, CSS растягивает его на экран.
     // Ни filter: blur, ни backdrop-filter — на слабых ТВ они дорогие.
-    var heroAmbient = null;     // { box, cv: [canvas, canvas], cur, tmp }
+    //
+    // Слой подсветки — почти весь экран, и пока он меняется, GPU смешивает его
+    // на каждом кадре. Поэтому: меняем, только когда фокус остановился
+    // (AMBIENT_REST_MS) — при листании каждый шаг запускал новую смену на
+    // 0,8 с, и она шла без перерыва; проявляем одну новую картинку поверх старой, а не гасим и
+    // проявляем две; затемнение запечено в картинку, третьего слоя нет.
+    var AMBIENT_REST_MS = 600;
+    var heroAmbient = null;     // { box, cv: [canvas, canvas], cur, tmp, timer }
 
     function homeVolumeOn() {
         return document.documentElement.classList.contains('home-volume');
@@ -1220,41 +1227,63 @@
             box.appendChild(c);
             cv.push(c);
         }
-        var shade = document.createElement('div');
-        shade.className = 'home-ambient-shade';
-        box.appendChild(shade);
         screen.insertBefore(box, screen.firstChild);
         var tmp = document.createElement('canvas');
         tmp.width = 128;
         tmp.height = 72;
-        heroAmbient = { box: box, cv: cv, cur: 0, tmp: tmp };
+        heroAmbient = { box: box, cv: cv, cur: 0, tmp: tmp, timer: null };
     }
 
+    /** Кадр баннера сменился: подсветка — следом, когда фокус остановится */
     function heroFxBackdrop(img) {
-        if (!heroAmbient || !homeVolumeOn() || !img.complete || !img.naturalWidth) return;
+        if (!heroAmbient || !homeVolumeOn()) return;
+        clearTimeout(heroAmbient.timer);
+        heroAmbient.timer = setTimeout(function () { paintAmbient(img); }, AMBIENT_REST_MS);
+    }
+
+    /** img — null: кадра нет, подсветка уходит в чёрное */
+    function paintAmbient(img) {
         var a = heroAmbient;
-        var next = a.cv[a.cur ^ 1];
+        if (!homeVolumeOn() || (img && (!img.complete || !img.naturalWidth))) return;
+        var next = a.cv[a.cur ^ 1], prev = a.cv[a.cur];
         try {
-            // В два шага: сразу в 32×18 браузер берёт лишь редкие пиксели кадра,
-            // и цвет выходил случайным; через 128×72 — честное среднее
-            var t = a.tmp.getContext('2d');
-            t.drawImage(img, 0, 0, 128, 72);
-            next.getContext('2d').drawImage(a.tmp, 0, 0, 32, 18);
+            var c = next.getContext('2d');
+            c.globalAlpha = 1;
+            c.fillStyle = '#000';
+            c.fillRect(0, 0, 32, 18);
+            if (img) {
+                // В два шага: сразу в 32×18 браузер берёт лишь редкие пиксели кадра,
+                // и цвет выходил случайным; через 128×72 — честное среднее
+                a.tmp.getContext('2d').drawImage(img, 0, 0, 128, 72);
+                c.globalAlpha = 0.85;
+                c.drawImage(a.tmp, 0, 0, 32, 18);
+                // Затемнение: у кромки баннера — чёрный, ниже — цвета фильма
+                var g = c.createLinearGradient(0, 0, 0, 18);
+                g.addColorStop(0, '#000');
+                g.addColorStop(0.04, '#000');
+                g.addColorStop(0.16, 'rgba(0, 0, 0, 0.65)');
+                g.addColorStop(0.7, 'rgba(0, 0, 0, 0.35)');
+                g.addColorStop(1, 'rgba(0, 0, 0, 0.55)');
+                c.globalAlpha = 1;
+                c.fillStyle = g;
+                c.fillRect(0, 0, 32, 18);
+            }
         } catch (e) { return; }
-        next.classList.add('home-ambient-on');
-        a.cv[a.cur].classList.remove('home-ambient-on');
+        // Старая остаётся непрозрачной внизу, новая проявляется поверх неё
+        next.className = 'home-ambient-cv';
+        void next.offsetWidth;
+        prev.className = 'home-ambient-cv home-ambient-under';
+        next.className = 'home-ambient-cv home-ambient-on';
         a.cur ^= 1;
     }
 
     function heroFxClear() {
-        if (!heroAmbient) return;
-        heroAmbient.cv[0].classList.remove('home-ambient-on');
-        heroAmbient.cv[1].classList.remove('home-ambient-on');
+        heroFxBackdrop(null);
     }
 
     /** Переключили «Объёмная / Плоская» на ходу: подсветка — от кадра на экране */
     function syncHomeVolume() {
-        if (!homeVolumeOn()) { heroFxClear(); return; }
+        if (!homeVolumeOn()) return;        // слой прячет CSS
         var img = document.querySelector('#home-hero-backdrop > .home-hero-bd-img');
         if (img) heroFxBackdrop(img);
     }
@@ -2835,8 +2864,9 @@
         applyCardCss(tile);
         hero.style.marginTop = (-heroTop) + 'px';
         hero.style.height = (heroH + heroTop) + 'px';
-        // Подсветка объёмной главной — от нижней кромки баннера
-        if (heroAmbient) heroAmbient.box.style.top = heroH + 'px';
+        // Подсветка объёмной главной — ровно от нижней кромки баннера: там она
+        // чёрная, и нарисованные углы карточки с ней сливаются
+        if (heroAmbient) heroAmbient.box.style.top = (heroH + heroTop) + 'px';
         // Высота баннера сменилась, а трейлер играет — вписываем кадр заново.
         // Чтение после записей, но только пока идёт трейлер: это редкость.
         if (homeState.hero.video) fitTrailerBox(homeState.hero.video);
