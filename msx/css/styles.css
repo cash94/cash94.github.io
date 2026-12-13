@@ -16409,6 +16409,10 @@ html.apple-device #detail-view.catalog-detail-mode.detail-cinema #catalog-detail
 #config-screen .ext-row-viewport {
   margin: 0 0 0 -8px;
   padding: 12px 8px 4px;
+  /* Пальцем ряд едет нативно: общий pan-y вьюпортов рассчитан на свайп шагами
+     фокуса (control.js), а в настройках его нет — на телефоне ряд стоял */
+  touch-action: pan-x pan-y;
+  -webkit-overflow-scrolling: touch;
 }
 
 #config-screen .ext-grid {

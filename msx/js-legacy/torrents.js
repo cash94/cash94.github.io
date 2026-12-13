@@ -4761,11 +4761,22 @@ function getJacredSearchHints() {
   return AppState.jacredSearchHints || null;
 }
 window.getJacredSearchHints = getJacredSearchHints;
-function getJacredHost() {
+function parseJacredAddress() {
   var jacred = getEl('jacred-url');
-  var host = jacred ? String(jacred.value || '').trim() : '';
-  if (host) return host;
-  return AppState.tizenApp ? '' : 'jac.red';
+  var raw = jacred ? String(jacred.value || '').trim() : '';
+  var m = /^(https?):\/*/i.exec(raw);
+  var host = (m ? raw.slice(m[0].length) : raw).replace(/^\/+|\/+$/g, '');
+  if (!host) return {
+    protocol: '',
+    host: AppState.tizenApp ? '' : 'jac.red'
+  };
+  return {
+    protocol: m ? m[1].toLowerCase() + ':' : '',
+    host: host
+  };
+}
+function getJacredHost() {
+  return parseJacredAddress().host;
 }
 window.getJacredHost = getJacredHost;
 function requireJacredHost() {
@@ -4778,8 +4789,9 @@ function requireJacredHost() {
 }
 window.requireJacredHost = requireJacredHost;
 function buildJacredSearchUrl(query, hints) {
-  var host = getJacredHost();
-  var url = AppState.protocol + '//' + host + '/api/v2.0/indexers/all/results' + '?Query=' + encodeURIComponent(query.trim());
+  var address = parseJacredAddress();
+  var host = address.host;
+  var url = (address.protocol || AppState.protocol) + '//' + host + '/api/v2.0/indexers/all/results' + '?Query=' + encodeURIComponent(query.trim());
   if (hints === undefined) hints = getJacredSearchHints();
   if (hints && hints.title) {
     url += '&title=' + encodeURIComponent(hints.title);
@@ -4805,7 +4817,7 @@ function buildJacredSearchUrl(query, hints) {
 window.buildJacredSearchUrl = buildJacredSearchUrl;
 var JACRED_SIGN_TIMEOUT_MS = 2000;
 function signJacredSearchUrl(url, host, query) {
-  var name = String(host || '').toLowerCase().replace(/:\d+$/, '');
+  var name = String(host || '').toLowerCase().replace(/[:\/].*$/, '');
   if (!/(^|\.)jac\.red$/.test(name)) return Promise.resolve(url);
   var ctrl = null;
   try {

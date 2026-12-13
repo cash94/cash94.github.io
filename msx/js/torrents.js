@@ -6084,14 +6084,24 @@ window.getJacredSearchHints = getJacredSearchHints;
  * каталога Apps2Samsung у приложения не должно быть источника контента по
  * умолчанию, адрес своего Jacred или Jackett человек вписывает сам.
  *
- * @returns {string} '' — искать негде (только Tizen); перед поиском —
- *          requireJacredHost
+ * Адрес можно писать и с протоколом (https://jac.red/), и без него (jac.red).
+ *
+ * @returns {{protocol: string, host: string}} protocol — 'http:' или 'https:'
+ *          из адреса, '' — не указан; host — без протокола и слэша в конце,
+ *          '' — искать негде (только Tizen)
  */
-function getJacredHost() {
+function parseJacredAddress() {
     var jacred = getEl('jacred-url');
-    var host = jacred ? String(jacred.value || '').trim() : '';
-    if (host) return host;
-    return AppState.tizenApp ? '' : 'jac.red';
+    var raw = jacred ? String(jacred.value || '').trim() : '';
+    var m = /^(https?):\/*/i.exec(raw);
+    var host = (m ? raw.slice(m[0].length) : raw).replace(/^\/+|\/+$/g, '');
+    if (!host) return { protocol: '', host: AppState.tizenApp ? '' : 'jac.red' };
+    return { protocol: m ? m[1].toLowerCase() + ':' : '', host: host };
+}
+
+/** Хост Jacred без протокола; '' — искать негде, перед поиском requireJacredHost */
+function getJacredHost() {
+    return parseJacredAddress().host;
 }
 window.getJacredHost = getJacredHost;
 
@@ -6128,10 +6138,11 @@ window.requireJacredHost = requireJacredHost;
  *          «Не отвечает ...».
  */
 function buildJacredSearchUrl(query, hints) {
-    var host = getJacredHost();
+    var address = parseJacredAddress();
+    var host = address.host;
 
-    // Новый API Jackett v2.0
-    var url = AppState.protocol + '//' + host + '/api/v2.0/indexers/all/results' +
+    // Новый API Jackett v2.0. Протокол не указан — тот же, что у страницы
+    var url = (address.protocol || AppState.protocol) + '//' + host + '/api/v2.0/indexers/all/results' +
         '?Query=' + encodeURIComponent(query.trim());
 
     if (hints === undefined) hints = getJacredSearchHints();
@@ -6179,7 +6190,7 @@ window.buildJacredSearchUrl = buildJacredSearchUrl;
 var JACRED_SIGN_TIMEOUT_MS = 2000;
 
 function signJacredSearchUrl(url, host, query) {
-    var name = String(host || '').toLowerCase().replace(/:\d+$/, '');
+    var name = String(host || '').toLowerCase().replace(/[:\/].*$/, '');
     if (!/(^|\.)jac\.red$/.test(name)) return Promise.resolve(url);
 
     var ctrl = null;

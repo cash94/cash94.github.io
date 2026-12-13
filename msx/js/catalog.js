@@ -7269,7 +7269,19 @@ function isDetailStillCurrent(item) {
     return item.id != null && String(cur.id) === String(item.id);
 }
 
+/**
+ * Карточка без media_type — фильм: так её и рисуют все места ниже. Но запись в
+ * историю, общий таймкод и поиск «Продолжить» берут поле как есть, и без него
+ * сервер отклоняет /api/history/add. Без типа приходили зимние подборки модуля
+ * halloween-collection до 1.2.1, а на телевизорах они лежат в IndexedDB до
+ * конца сезона — поэтому чиним здесь, а не только в модуле.
+ */
+function ensureItemMediaType(item) {
+    if (item && !item.media_type) item.media_type = 'movie';
+}
+
 async function showCatalogDetail(item, index, posterUrl) {
+    ensureItemMediaType(item);
     // Прямой режим через WASM (VIDAA ниже 9.5, браузер): воркер с libav.js
     // компилируется заранее, пока выбирают раздачу (wasm-playback.js: warm).
     // После анимации открытия — компиляция на ТВ занимает процессор
@@ -7799,6 +7811,8 @@ function buildJacredSearchHints(item, details) {
 }
 
 function showCatalogSearch(q, pu, item) {
+    // Сюда приходят и мимо карточки — «Смотреть» в баннере главной (home.js)
+    ensureItemMediaType(item);
     var st = getEl('tab-search'), tt = getEl('tab-torrents'), ct = getEl('tab-catalog'), so = getEl('search-overlay'), si = getEl('search-query');
     if (st && tt && ct && so) {
         st.classList.add('active');

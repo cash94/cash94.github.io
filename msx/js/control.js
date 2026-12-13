@@ -6462,6 +6462,8 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
     function findLane(target) {
         if (!target || !target.closest) return null;
         var lane = target.closest(H_SCROLL_SELECTOR);
+        // Плитки расширений в настройках палец прокручивает нативно (styles.css)
+        if (lane && lane.classList.contains('ext-row-viewport')) return null;
         if (lane && lane.classList.contains('catalog-row')) lane = lane.querySelector('.catalog-row-viewport');
         return lane || null;
     }

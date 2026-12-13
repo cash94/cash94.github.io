@@ -5738,11 +5738,15 @@ function isDetailStillCurrent(item) {
   if (cur === item) return true;
   return item.id != null && String(cur.id) === String(item.id);
 }
+function ensureItemMediaType(item) {
+  if (item && !item.media_type) item.media_type = 'movie';
+}
 function showCatalogDetail(_x40, _x41, _x42) {
   return _showCatalogDetail.apply(this, arguments);
 }
 function _showCatalogDetail() {
   _showCatalogDetail = _asyncToGenerator(function* (item, index, posterUrl) {
+    ensureItemMediaType(item);
     if (window.WasmPlayback && WasmPlayback.warm) setTimeout(WasmPlayback.warm, 1500);
     if (typeof Animations !== 'undefined' && typeof Animations.beginDetailSwap === 'function') {
       yield Animations.beginDetailSwap();
@@ -6062,6 +6066,7 @@ function buildJacredSearchHints(item, details) {
   };
 }
 function showCatalogSearch(q, pu, item) {
+  ensureItemMediaType(item);
   var st = getEl('tab-search'),
     tt = getEl('tab-torrents'),
     ct = getEl('tab-catalog'),

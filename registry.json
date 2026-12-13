@@ -30,10 +30,10 @@
     },
     "halloween-collection": {
       "name": "halloween-collection",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "description": "Сезонные подборки «Хэллоуин», «Новый год», «Рождество» и «Новогодняя классика». Зимние категории содержат по 100 разных фильмов и мультфильмов, ряды главной — до 20 карточек; показ с 1 декабря по 31 января.",
       "url": "https://cash94.github.io/torrstream-modules/halloween-collection/module.js",
-      "sha256": "9f77034b1eb57d24f21ac7deb65c9cc99f63b72775e311f1f280ab2b6c2e06a2"
+      "sha256": "ed76f4620a5ad37697a842f27187268c6af3658bd3c69191558fe8e86ece9382"
     },
     "smart-search": {
       "name": "smart-search",

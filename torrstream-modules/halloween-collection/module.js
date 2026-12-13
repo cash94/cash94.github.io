@@ -267,12 +267,18 @@ function ruDate(iso) {
     return m ? m[3] + '.' + m[2] + '.' + m[1] : null;
 }
 
+// _media ставит discover (fetchAllPages), в зимних списках тип лежит в media_type.
+// Без типа клиент не может записать просмотр в историю — сервер его требует
+function mediaTypeOf(raw) {
+    return (raw._media || raw.media_type) === 'tv' ? 'tv' : 'movie';
+}
+
 /** Элемент каталога — те же поля, что у /api/catalog/:name/items */
 function toCatalogItem(raw, index) {
     return {
         num_index: index,
         id: raw.id,
-        media_type: raw._media,
+        media_type: mediaTypeOf(raw),
         title: raw.title || raw.name || '',
         original_title: raw.original_title || raw.original_name || '',
         genre_ids: Array.isArray(raw.genre_ids) ? raw.genre_ids : [],
@@ -289,7 +295,7 @@ function toCatalogItem(raw, index) {
 function toHomeItem(raw) {
     return {
         id: raw.id,
-        media_type: raw._media,
+        media_type: mediaTypeOf(raw),
         title: raw.title || raw.name || '',
         poster_path: raw.poster_path,
         vote_average: typeof raw.vote_average === 'number' ? raw.vote_average : null,
@@ -431,7 +437,7 @@ function registerWinterRoutes(app, key, log) {
 
 module.exports = {
     name: 'halloween-collection',
-    version: '1.2.0',
+    version: '1.2.1',
 
     init: function (app, ctx) {
         var log = ctx.log;
