@@ -1,9 +1,9 @@
 {
   "paging": {
     "page": 1,
-    "count": 1,
+    "count": 2,
     "maxPage": 1,
-    "itemsTotal": 1,
+    "itemsTotal": 2,
     "prevUrl": null,
     "nextUrl": null
   },
@@ -15,16 +15,16 @@
       "manifestUrl": "https://cash94.github.io/webos/manifest.json",
       "manifest": {
         "id": "com.torrstream.app",
-        "version": "1.0.6",
+        "version": "1.0.7",
         "type": "web",
         "title": "TorrStream",
         "appDescription": "Фильмы и сериалы с торрентов через TorrServer: каталог, поиск, плеер с выбором дорожек и субтитров.",
         "iconUri": "https://cash94.github.io/webos/icon.png",
         "sourceUrl": "https://github.com/cash94/TorrStream-webOS",
         "rootRequired": false,
-        "ipkUrl": "https://github.com/cash94/TorrStream-webOS/releases/download/v1.0.6/com.torrstream.app_1.0.6_all.ipk",
+        "ipkUrl": "https://github.com/cash94/TorrStream-webOS/releases/latest/download/TorrStream-webOS.ipk",
         "ipkHash": {
-          "sha256": "2f494a2a8256c5b5d421c6cd29236f2bab0864f8fa3422b1d2a0388abd617aa7"
+          "sha256": "0f335e308cb07fe40ff41d0d942e1a6dfac1d009146e713b933e1526e5b9149b"
         },
         "ipkSize": 19648836
       },
@@ -32,6 +32,31 @@
       "category": "multimedia",
       "shortDescription": "Фильмы и сериалы с торрентов через TorrServer",
       "fullDescriptionUrl": "https://cash94.github.io/webos/full_description.html"
+    },
+    {
+      "id": "online.torrstream.monoserver",
+      "title": "MonoServer",
+      "iconUri": "https://cash94.github.io/webos/monoserver-icon.png",
+      "manifestUrl": "https://cash94.github.io/webos/monoserver.manifest.json",
+      "manifest": {
+        "id": "online.torrstream.monoserver",
+        "version": "2.0.6",
+        "type": "web",
+        "title": "MonoServer",
+        "appDescription": "TorrServer для телевизора: служба с API TorrServer MatriX на порту 8099, автозапуск, страница с адресом и состоянием.",
+        "iconUri": "https://cash94.github.io/webos/monoserver-icon.png",
+        "sourceUrl": "https://github.com/cash94/MonoServer",
+        "rootRequired": false,
+        "ipkUrl": "https://github.com/cash94/MonoServer/releases/latest/download/MonoServer-webOS.ipk",
+        "ipkHash": {
+          "sha256": "4985a6b03bf8cb4c7267efc6117f3deaf0f801846737d7241912b4a11de94110"
+        },
+        "ipkSize": 5418396
+      },
+      "pool": "main",
+      "category": "utility",
+      "shortDescription": "TorrServer на телевизоре, порт 8099",
+      "fullDescriptionUrl": "https://cash94.github.io/webos/monoserver_description.html"
     }
   ]
 }
