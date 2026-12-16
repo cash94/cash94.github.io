@@ -9938,6 +9938,17 @@ html.kbd-540 .voice-search-btn {
   margin-left: var(--safe-left, env(safe-area-inset-left, 0px));
 }
 
+/* Объёмная главная: баннер стоит вровень с рядами (margin 0), а в плоской
+   выходит на 16px за них (margin: 0 -16px) — все left выше подобраны под
+   плоскую. Без поправки лого, описание и кнопки уезжали на 16px вправо от
+   логотипа TorrStream и названий рядов — лесенкой. На телефоне в книжной
+   ориентации текст во всю ширину кадра — там отступ от кромки нужен */
+@media screen and (min-width: 601px), screen and (orientation: landscape) {
+  html.home-volume #content-home #home-hero-body {
+    margin-left: calc(var(--safe-left, env(safe-area-inset-left, 0px)) - 16px);
+  }
+}
+
 /* ── Главная: редизайн по макету в Figma («Главная — редизайн») ────────────
    Только то, что не стоит лишней работы слабому ТВ: ни теней, ни размытия,
    анимация — один transform у кнопки в фокусе. Числа ниже — под 1280×720
