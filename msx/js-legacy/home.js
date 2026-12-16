@@ -959,9 +959,52 @@
   function heroFxBackdrop(img) {
     if (!heroAmbient || !homeVolumeOn()) return;
     clearTimeout(heroAmbient.timer);
+    var gen = heroAmbient.gen = (heroAmbient.gen || 0) + 1;
     heroAmbient.timer = setTimeout(function () {
-      paintAmbient(img);
+      if (!img) {
+        paintAmbient(null);
+        return;
+      }
+      ambientSample(img, function (src) {
+        if (heroAmbient.gen === gen) paintAmbient(src);
+      });
     }, AMBIENT_REST_MS);
+  }
+  var AMBIENT_SAMPLE_KEEP = 4;
+  var ambientSamples = createImgStore(AMBIENT_SAMPLE_KEEP);
+  function ambientSampleUrl(src) {
+    var m = /^(.*\/t\/p\/)w1280(\/[^?#]+)/i.exec(src || '');
+    return m ? m[1] + 'w300' + m[2] : '';
+  }
+  function ambientSample(img, done) {
+    var url = ambientSampleUrl(img.currentSrc || img.src);
+    if (!url) {
+      done(img);
+      return;
+    }
+    var ready = ambientSamples.get(url);
+    if (ready) {
+      done(ready);
+      return;
+    }
+    var small = new Image();
+    var settled = false;
+    var finish = function (ok) {
+      if (settled) return;
+      settled = true;
+      if (ok && small.naturalWidth) {
+        ambientSamples.put(url, small);
+        done(small);
+      } else done(img);
+    };
+    small.onload = function () {
+      finish(true);
+    };
+    small.onerror = function () {
+      finish(false);
+    };
+    small.src = url;
+    if (small.complete) finish(true);
   }
   function paintAmbient(img) {
     var a = heroAmbient;

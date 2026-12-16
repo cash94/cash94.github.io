@@ -968,13 +968,30 @@ function throwPreloadSnowball(snow, done) {
   var at = function (ms, fn) { snow.timers.push(setTimeout(fn, ms)); };
   var finished = false;
   var finish = function () { if (!finished) { finished = true; done(); } };
-  // Осколки — на свои места: с кромками это и есть трещины
+  // Осколки — на свои места: с кромками это и есть трещины. На места они
+  // встают ещё на вылете снежка, но прозрачными (opacity 0 при will-change:
+  // opacity браузер всё равно растрирует), а на ударе только проявляются.
+  // Раньше их переносили из-под нижнего края в момент удара: там их никто не
+  // растрировал, и кадр фильма в осколках декодировался прямо на ударе —
+  // 120–160 мс без единого кадра на TCL P725.
+  for (var p = 0; p < snow.shards.length; p++) {
+    snow.shards[p].el.style.opacity = '0';
+    setPreloadPose(snow.shards[p], snow.shards[p].rest);
+  }
   var crack = function (ringFrom, ringTo) {
     for (var i = 0; i < snow.shards.length; i++) {
       var s = snow.shards[i];
-      if (s.ring >= ringFrom && s.ring <= ringTo) setPreloadPose(s, s.rest);
+      if (s.ring >= ringFrom && s.ring <= ringTo) s.el.style.opacity = '';
     }
   };
+  // Фильм запускаем, когда упал последний осколок: запуск плеера на Android
+  // занимает поток окна на полсекунды, и осколки, падавшие в это время,
+  // замирали в воздухе
+  var fallMs = 0;
+  for (var f = 0; f < snow.shards.length; f++) {
+    fallMs = Math.max(fallMs, (snow.shards[f].delay + snow.shards[f].dur) * 1000);
+  }
+  var finishMs = snow.shards.length ? Math.max(PRELOAD_SNOWBALL_MS, PRELOAD_GLASS_MS + Math.ceil(fallMs) + 50) : PRELOAD_SNOWBALL_MS;
   snow.hit.classList.add('preload-snowhit-fly');
   at(PRELOAD_SNOWBALL_FLY_MS, function () {
     crack(0, 1);
@@ -995,8 +1012,8 @@ function throwPreloadSnowball(snow, done) {
       setPreloadPose(s, s.to);
     }
   });
-  at(PRELOAD_GLASS_CLEAR_MS, function () { if (snow.shards.length) clearPreloadGlass(snow); });
-  at(PRELOAD_SNOWBALL_MS, finish);
+  at(Math.max(PRELOAD_GLASS_CLEAR_MS, finishMs), function () { if (snow.shards.length) clearPreloadGlass(snow); });
+  at(finishMs, finish);
 }
 
 /**

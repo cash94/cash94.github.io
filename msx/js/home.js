@@ -1238,7 +1238,47 @@
     function heroFxBackdrop(img) {
         if (!heroAmbient || !homeVolumeOn()) return;
         clearTimeout(heroAmbient.timer);
-        heroAmbient.timer = setTimeout(function () { paintAmbient(img); }, AMBIENT_REST_MS);
+        var gen = heroAmbient.gen = (heroAmbient.gen || 0) + 1;
+        heroAmbient.timer = setTimeout(function () {
+            if (!img) { paintAmbient(null); return; }
+            ambientSample(img, function (src) {
+                if (heroAmbient.gen === gen) paintAmbient(src);
+            });
+        }, AMBIENT_REST_MS);
+    }
+
+    // Цвет подсветки берём не из самого кадра баннера (w1280), а из того же
+    // кадра в w300. Холст подсветки маленький, и браузер рисует его без GPU:
+    // drawImage кадра 1280×720 декодировал его заново в главном потоке —
+    // на TCL P725 это 55–150 мс на каждую смену фильма, экран стоял. Кадр
+    // w300 декодируется в десятки раз быстрее, а после сжатия до 32×18
+    // цвета те же. Файл w300 обычно уже в кэше: его берут плитки рядов.
+    var AMBIENT_SAMPLE_KEEP = 4;
+    var ambientSamples = createImgStore(AMBIENT_SAMPLE_KEEP);
+
+    function ambientSampleUrl(src) {
+        var m = /^(.*\/t\/p\/)w1280(\/[^?#]+)/i.exec(src || '');
+        return m ? m[1] + 'w300' + m[2] : '';
+    }
+
+    /** done(картинка для замера цвета) — уменьшенная копия кадра, без неё — сам кадр */
+    function ambientSample(img, done) {
+        var url = ambientSampleUrl(img.currentSrc || img.src);
+        if (!url) { done(img); return; }
+        var ready = ambientSamples.get(url);
+        if (ready) { done(ready); return; }
+        var small = new Image();
+        var settled = false;
+        var finish = function (ok) {
+            if (settled) return;
+            settled = true;
+            if (ok && small.naturalWidth) { ambientSamples.put(url, small); done(small); }
+            else done(img);
+        };
+        small.onload = function () { finish(true); };
+        small.onerror = function () { finish(false); };
+        small.src = url;
+        if (small.complete) finish(true);
     }
 
     /** img — null: кадра нет, подсветка уходит в чёрное */

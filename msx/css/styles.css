@@ -562,6 +562,18 @@ textarea {
   z-index: 0;
 }
 
+/* Каждая раздача — своя единица отрисовки. Без этого любая перемена в списке
+   (фокус, окно видимости, сдвиг) заново записывала отрисовку всех живых
+   карточек разом: на TCL P725 это 15–25 мс по 3–4 раза на каждое нажатие.
+   Своя единица отрисовки (слой отрисовки, не композитный) — и браузер берёт
+   неизменившиеся карточки из кэша. Именно isolation, а не contain: карточки
+   стоят на дробных координатах, и contain: paint сдвигал текст на пиксель;
+   isolation рисует пиксель в пиксель так же (позиционированных элементов,
+   z-index и смешивания внутри карточки нет). */
+.search-results-list .search-result-item {
+  isolation: isolate;
+}
+
 /* Цветной «корешок» слева — левая рамка карточки. Под фокусом загорается
    выбранным цветом: --focus-color и --focus-color-soft задаёт
    js/ui-customizer.js, #ff8c00 — значение по умолчанию.
@@ -12144,10 +12156,12 @@ html.apple-device {
   pointer-events: none;
 }
 
-/* Осколки: место, поза и полёт — инлайном (buildPreloadShard) */
+/* Осколки: место, поза и полёт — инлайном (buildPreloadShard). opacity в
+   will-change — чтобы прозрачный осколок, вставший на место до удара, браузер
+   растрировал заранее (throwPreloadSnowball) */
 .preload-shard {
   position: absolute;
-  will-change: transform;
+  will-change: transform, opacity;
 }
 
 .preload-shard-clip {
