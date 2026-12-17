@@ -2928,6 +2928,7 @@ function openAndroidPlayer(playURL, playerData) {
   }
   var launch = function () {
     if (playerData && urlData) fillAndroidHeading(playerData, urlData.torrentHash);
+    showCardUnderAndroidPlayer();
     AndroidJS.openPlayer(playURL, JSON.stringify(playerData));
   };
   if (playerData && urlData && !playerData.title_logo && !playerData.title_name && !androidHeadingFields(urlData.torrentHash) && resolvePlayerTmdbRef(urlData.torrentHash)) {
@@ -3208,6 +3209,14 @@ function returnCardFromAndroidPlayer(hash) {
     androidReturnCardTimer = null;
     returnToCardFromSearch(hash);
   }, 0);
+}
+function showCardUnderAndroidPlayer() {
+  if (!(androidReturnSearch || AppState.playFromHash) || !searchOriginCard()) return;
+  var so = getEl('search-overlay');
+  if (!so || so.classList.contains('hidden')) return;
+  so.classList.add('hidden');
+  so.style.display = 'none';
+  if (typeof Animations !== 'undefined' && typeof Animations.ensureDetailVisible === 'function') Animations.ensureDetailVisible();else getEl('detail-view').style.display = 'block';
 }
 function returnToDetailCard() {
   var ctx = AppState.cardPlayback;
@@ -5030,6 +5039,7 @@ function cancelCurrentPlayback() {
 }
 function showDetailView(field = null) {
   var navUnder = window.Nav ? Nav.pop('player') || Nav.top() : null;
+  if (typeof releasePreloadScreen === 'function') releasePreloadScreen(true);
   if (!window.AndroidJS) {
     resetNativeSubtitles();
     currentSubtitleTrack = -1;
@@ -7528,6 +7538,7 @@ function updateClock() {
 updateClock();
 setInterval(updateClock, 60000);
 function updatePlayerTimeline(timelineData) {
+  if (typeof releasePreloadScreen === 'function') releasePreloadScreen(true);
   try {
     var data = typeof timelineData === 'string' ? JSON.parse(timelineData) : timelineData;
     var isCompleted = data.percent === 100;

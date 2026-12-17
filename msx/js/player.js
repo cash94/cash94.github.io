@@ -3359,6 +3359,7 @@ function openAndroidPlayer(playURL, playerData) {
   }
   var launch = function () {
     if (playerData && urlData) fillAndroidHeading(playerData, urlData.torrentHash);
+    showCardUnderAndroidPlayer();
     AndroidJS.openPlayer(playURL, JSON.stringify(playerData));
   };
   // Логотип и название TMDB для заголовка плеера. Не загружены — ждём их
@@ -3711,6 +3712,24 @@ function returnCardFromAndroidPlayer(hash) {
     androidReturnCardTimer = null;
     returnToCardFromSearch(hash);
   }, 0);
+}
+
+/**
+ * Нативный плеер открывается поверх выдачи поиска, открытого из карточки, и
+ * выйдет он в эту карточку (условие то же, что в updatePlayerTimeline). Выдачу
+ * подменяем карточкой уже сейчас, мгновенно: по возврату WebView сначала
+ * показывает то, что было под плеером, а таймлайн плеера приходит позже — и
+ * выдача мелькала, а потом гасла. Состояние поиска не трогаем: его закроет
+ * returnToCardFromSearch, затухания там не будет — оверлей уже спрятан.
+ */
+function showCardUnderAndroidPlayer() {
+  if (!(androidReturnSearch || AppState.playFromHash) || !searchOriginCard()) return;
+  var so = getEl('search-overlay');
+  if (!so || so.classList.contains('hidden')) return;
+  so.classList.add('hidden');
+  so.style.display = 'none';
+  if (typeof Animations !== 'undefined' && typeof Animations.ensureDetailVisible === 'function') Animations.ensureDetailVisible();
+  else getEl('detail-view').style.display = 'block';
 }
 
 /**
@@ -5606,6 +5625,10 @@ function showDetailView(field = null) {
   // мог и не подняться (ошибка до transitionToPlayerScreen) — тогда его записи
   // в стеке нет, и место возврата — то, что наверху сейчас.
   var navUnder = window.Nav ? (Nav.pop('player') || Nav.top()) : null;
+  // Окно предзагрузки, если вышли до первого кадра: его сторож (watch в
+  // torrserverstats.js) заметил бы уход только через 300 мс, и окно мелькало
+  // поверх экрана, куда вернулись
+  if (typeof releasePreloadScreen === 'function') releasePreloadScreen(true);
   if (!window.AndroidJS) {
     resetNativeSubtitles();
     currentSubtitleTrack = -1; stopTorrentStatsUpdates(); hideSkipButton(); skipIntro = 0; skipCredits = 0;
@@ -8009,6 +8032,11 @@ function updateClock() {
 updateClock(); setInterval(updateClock, 60000);
 
 function updatePlayerTimeline(timelineData) {
+  // Вернулись из нативного плеера — окно предзагрузки, которое ждало его
+  // (holdPreloadUntilHidden), больше не нужно. Само оно не уходило: таймеры
+  // WebView на паузе под плеером (pauseTimers), visibilitychange приходит уже
+  // видимой страницей, и окно висело до своего таймера, потом гасло
+  if (typeof releasePreloadScreen === 'function') releasePreloadScreen(true);
   try {
     var data = typeof timelineData === 'string' ? JSON.parse(timelineData) : timelineData;
     var isCompleted = data.percent === 100;

@@ -898,8 +898,8 @@ function holdPreloadUntilHidden(noPercent) {
   var els = getPreloadPanel();
   showPreloadFilled(els, noPercent);
   if (preloadHold) releasePreloadScreen(true);
-  var onHide = function (e) {
-    if (e.type === 'pagehide' || document.hidden) releasePreloadScreen(true);
+  var onHide = function () {
+    releasePreloadScreen(true);
   };
   preloadHold = {
     onHide: onHide,

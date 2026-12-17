@@ -1117,7 +1117,7 @@ function holdPreloadScreen(noPercent) {
  * открывается поверх страницы не сразу: между концом предзагрузки и его
  * появлением на долю секунды было видно то, что под экраном, — карточку
  * раздачи или выдачу поиска. Держим экран, пока страница не уйдёт на задний
- * план (visibilitychange → hidden, pagehide), и снимаем мгновенно — вернувшись
+ * план (visibilitychange, pagehide), и снимаем мгновенно — вернувшись
  * из плеера, его уже не увидеть. Плеер так и не открылся (закрыли окно выбора
  * плеера) — экран уходит сам через PRELOAD_EXTERNAL_HOLD_MS. Отсчёт идёт от
  * открытия плеера (armExternalPreloadHold из player.js), а не от конца
@@ -1131,9 +1131,10 @@ function holdPreloadUntilHidden(noPercent) {
   var els = getPreloadPanel();
   showPreloadFilled(els, noPercent);
   if (preloadHold) releasePreloadScreen(true);
-  var onHide = function (e) {
-    if (e.type === 'pagehide' || document.hidden) releasePreloadScreen(true);
-  };
+  // Любой visibilitychange, а не только hidden: Android под плеером ставит
+  // таймеры WebView на паузу, и событие ухода приходит уже по возврату, когда
+  // страница снова видима, — окно так и висело, пока не сработает таймер
+  var onHide = function () { releasePreloadScreen(true); };
   preloadHold = {
     onHide: onHide,
     timer: setTimeout(function () { releasePreloadScreen(false); }, PRELOAD_HOLD_MAX_MS)
