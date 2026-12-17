@@ -1,21 +1,30 @@
 // ==================== TorrStream WASM-звук для Lampa ====================
 //
-// Плагин для Lampa в браузере на ПК: файл с TorrServer, у которого звук
-// AC3 / E-AC3 / DTS / TrueHD (Chrome его не играет — видео идёт без звука),
-// разбирает WASM-воркер TorrStream (libav.js): видео как есть, звук — в то,
-// что браузер умеет, всё собирается в fMP4 и уходит в MediaSource плеера
-// Lampa. Остальные файлы играют как раньше, напрямую.
+// Файл с TorrServer, звук которого устройство само не играет, разбирает
+// WASM-воркер TorrStream (libav.js): видео как есть, звук — в то, что
+// устройство умеет, всё собирается в fMP4 и уходит в MediaSource плеера Lampa.
+// Когда включается — как в TorrStream (wasm-playback.js, player.js):
+//  - браузер на ПК — звук AC3 / E-AC3 / DTS / TrueHD (Chrome их не играет);
+//  - Tizen — DTS / TrueHD (Samsung с 2018 года их не декодирует), звук в
+//    Dolby Digital с теми же каналами до 5.1; остальное играет плеер Lampa;
+//  - webOS — так же, как Tizen;
+//  - VIDAA ниже 9.5 — все файлы (MKV телевизор сам не открывает или молчит);
+//    VIDAA 9.5+ играет файл сама — плагин не вмешивается;
+//  - iPhone / iPad / Apple TV со встроенным плеером Lampa — все файлы (Safari
+//    MKV не открывает);
+//  - Android со встроенным плеером Lampa — как ПК; Orsay, NetCast — не вмешивается.
 //
 // Подключение в Lampa: Настройки → Расширения → Добавить плагин →
 //   https://cash94.github.io/lampa/wasm.js
 //
-// Как устроен: свой <video> для ссылок /stream/ TorrServer через
-// Lampa.PlayerVideo.registerTube (так же подключён YouTube в Lampa). Ссылку,
-// которую Lampa ставит в src, перехватываем: дорожки спрашиваем у TorrServer
-// (/ffp/{hash}/{index}), нет ответа — ffprobe из данных раздачи, нет и его —
-// играем напрямую и через 4 с показа смотрим, декодирует ли браузер звук.
-// Склейка с воркером — msx/js/wasm-playback.js TorrStream без изменений;
-// ей нужны несколько глобальных функций TorrStream — подставляем их здесь.
+// Как устроен: решение принимается до запуска плеера (событие Player
+// 'create'): дорожки спрашиваем у TorrServer (/ffp/{hash}/{index}), нет
+// ответа — ffprobe из данных раздачи. Нужен WASM — свой <video> для этой
+// ссылки через Lampa.PlayerVideo.registerTube (так же подключён YouTube в
+// Lampa), иначе Lampa играет файл своим плеером, как без плагина. На ПК, если
+// дорожки не узнать, — свой <video> напрямую и через 4 с показа проверка,
+// декодирует ли браузер звук. Склейка с воркером — msx/js/wasm-playback.js
+// TorrStream без изменений; глобальные функции TorrStream подставляем здесь.
 
 (function () {
   'use strict';
@@ -24,22 +33,76 @@
   window.tsLampaWasm = true;
 
   var BASE = 'https://cash94.github.io/msx/js/';
-  // звук, который Chrome на ПК не играет
-  var NEED_WASM = /^(ac3|eac3|dts|dca|truehd|mlp)$/i;
   var PROBE_TIMEOUT = 10000;
-  // прямой показ без разбора: столько мс играет, а звук не декодируется — WASM
+  // прямой показ без разбора (ПК): столько мс играет, а звук не декодируется — WASM
   var SILENCE_MS = 4000;
+  // решение по файлу, дорожки которого не узнали, держим недолго
+  var GUESS_TTL = 60000;
+  // VIDAA OS, начиная с которой <video> сам играет файл с TorrServer
+  var VIDAA_DIRECT_PLAY_MIN = 9.5;
+
+  // звук, который браузер на ПК не играет
+  var PC_AUDIO = /^(ac3|eac3|dts|dca|truehd|mlp)$/i;
+  // звук, который Samsung / LG не декодируют (WASM_ONLY_AUDIO в player.js)
+  var TV_AUDIO = /^(dts|dca|truehd|mlp)$/i;
+
+  var rule = null;       // правило платформы (detectRule)
+  var decisions = {};    // 'hash:index' → { mode: 'wasm' | 'native' | 'watch', audio, at, guess }
+  var probing = {};      // 'hash:index' → [колбэки] — запрос дорожек уже идёт
 
   function log(msg) { console.log('TorrStream WASM', msg); }
 
-  function supported() {
-    if (!window.Lampa || !Lampa.PlayerVideo || typeof Lampa.PlayerVideo.registerTube !== 'function') return false;
-    if (typeof WebAssembly !== 'object' || typeof Worker !== 'function' || typeof window.MediaSource !== 'function') return false;
+  function hasMse() {
+    return (typeof window.MediaSource === 'function') || (typeof window.ManagedMediaSource === 'function');
+  }
+
+  /** Версия VIDAA OS: «U09.50» → 9.5; 0 — не узнали (как старый телевизор) */
+  function vidaaVersion() {
+    var os = '';
+    try { if (typeof window.Hisense_GetOSVersion === 'function') os = String(window.Hisense_GetOSVersion() || ''); } catch (e) { }
+    var m = os.match(/(\d+)\.(\d+)/);
+    return m ? parseInt(m[1], 10) + parseFloat('0.' + m[2]) : 0;
+  }
+
+  function isVidaa() {
+    return navigator.userAgent.toLowerCase().indexOf('vidaa') !== -1 || typeof window.Hisense_GetOSVersion === 'function';
+  }
+
+  /**
+   * Что делать на этой платформе. audio — звук, ради которого включаем WASM;
+   * always — WASM для всех файлов; watch — проверка звука при прямом показе;
+   * players — значения «Плеер для торрентов» (player_torrent), при которых
+   * играет плеер внутри Lampa; state — AppState для wasm-playback.js
+   */
+  function detectRule() {
+    if (!window.Lampa || !Lampa.PlayerVideo || typeof Lampa.PlayerVideo.registerTube !== 'function' || !Lampa.Platform) return null;
+    if (typeof WebAssembly !== 'object' || typeof Worker !== 'function' || !hasMse()) return null;
     var P = Lampa.Platform;
-    if (!P) return false;
-    // ТВ и телефоны с приложением играют файл сами / внешним плеером
-    if (P.is('android') || P.is('tizen') || P.is('webos') || P.is('orsay') || P.is('netcast') || P.is('apple') || P.is('apple_tv')) return false;
-    return true;
+    if (P.is('orsay') || P.is('netcast')) return null;
+    // Android (приложение Lampa) — как ПК, только со встроенным плеером Lampa:
+    // внешний плеер «Android» играет файл сам. 'android' в wasm-playback.js —
+    // без дежурного воркера (память ТВ-приставок)
+    if (P.is('android')) return { name: 'Android', audio: PC_AUDIO, watch: true, players: ['inner'], state: { platform: 'android' } };
+    // Apple TV — как iPhone, только с плеером Lampa («Встроенный»), не tvOS/VLC/Infuse
+    if (P.is('apple_tv')) return { name: 'Apple TV', always: true, players: ['inner'], state: { platform: 'ios', applePlatform: 'apple' } };
+    if (P.is('tizen')) return { name: 'Tizen', audio: TV_AUDIO, players: ['inner', 'tizen'], state: { platform: 'tizen' } };
+    // webOS — как Tizen (DTS в Dolby Digital): в wasm-playback.js это ветка 'tizen'.
+    // «WebOS» в настройках — внешнее приложение телевизора, его не подменяем
+    if (P.is('webos')) return { name: 'webOS', audio: TV_AUDIO, players: ['inner'], state: { platform: 'tizen' } };
+    if (P.is('apple')) return { name: 'Apple', always: true, players: ['inner'], state: { platform: 'ios', applePlatform: 'apple' } };
+    if (isVidaa()) {
+      var v = vidaaVersion();
+      if (v >= VIDAA_DIRECT_PLAY_MIN) { log('VIDAA ' + v + ' играет файл сама'); return null; }
+      return { name: 'VIDAA ' + (v || '?'), always: true, players: ['inner'], state: { platform: 'vidaa', vidaaDirectPlay: false } };
+    }
+    return { name: 'ПК', audio: PC_AUDIO, watch: true, players: ['inner', 'lampa'], state: { platform: 'desktop' } };
+  }
+
+  /** «Плеер для торрентов» — плеер внутри Lampa, а не внешнее приложение */
+  function innerPlayer() {
+    var p = '';
+    try { p = Lampa.Storage.field('player_torrent'); } catch (e) { }
+    return !p || rule.players.indexOf(p) !== -1;
   }
 
   // ---------- то, что wasm-playback.js берёт из TorrStream ----------
@@ -55,8 +118,8 @@
 
   function installShims() {
     if (typeof window.AppState === 'undefined') window.AppState = {};
-    // «браузер на ПК» в терминах TorrStream
-    if (!AppState.platform) AppState.platform = 'desktop';
+    for (var k in rule.state) AppState[k] = rule.state[k];
+    // прямой режим TorrStream: WASM работает только в нём
     AppState.transcodingFullOnOff = true;
     if (typeof window.tsLog !== 'function') window.tsLog = function (msg) { log(msg); };
     if (typeof window.getAuthHeaders !== 'function') {
@@ -79,7 +142,7 @@
 
   // ---------- ссылка TorrServer и дорожки файла ----------
 
-  /** http://сервер/stream/имя?link=hash&index=N&play → {base, hash, index} */
+  /** http://сервер/stream/имя?link=hash&index=N&play → {base, hash, index, key} */
   function parseStream(src) {
     if (typeof src !== 'string' || /\.m3u8/i.test(src)) return null;
     var m = /^(https?:\/\/[^?#]*?)\/stream\/[^?#]*\?(.*)$/i.exec(src);
@@ -88,7 +151,8 @@
     var hash = /(?:^|&)link=([0-9a-f]{40})(?:&|$)/i.exec(q);
     var index = /(?:^|&)index=(\d+)(?:&|$)/.exec(q);
     if (!hash || !index) return null;
-    return { base: m[1], hash: hash[1].toLowerCase(), index: index[1] };
+    var h = hash[1].toLowerCase();
+    return { base: m[1], hash: h, index: index[1], key: h + ':' + index[1] };
   }
 
   /** Номер основной аудиодорожки (default, иначе первая) и её кодек */
@@ -131,13 +195,75 @@
   }
 
   /** ffprobe из данных раздачи (парсер) — запасной вариант */
-  function probeFromPlaydata() {
+  function probeFromData(data) {
     try {
-      var pd = Lampa.Player.playdata();
-      var f = pd && pd.ffprobe;
+      var f = (data || Lampa.Player.playdata() || {}).ffprobe;
       if (f && f.streams) f = f.streams;
       return f && f.length ? f : null;
     } catch (e) { return null; }
+  }
+
+  function lookup(key) {
+    var d = decisions[key];
+    if (d && d.guess && Date.now() - d.at > GUESS_TTL) { delete decisions[key]; d = null; }
+    return d || null;
+  }
+
+  /** Решить, как играть файл: done({ mode, audio }) */
+  function decide(info, data, done) {
+    var d = lookup(info.key);
+    if (d) { done(d); return; }
+    if (rule.always) {
+      d = decisions[info.key] = { mode: 'wasm', audio: 0, at: Date.now() };
+      done(d);
+      return;
+    }
+    if (probing[info.key]) { probing[info.key].push(done); return; }
+    probing[info.key] = [done];
+    probeServer(info, function (streams) {
+      var from = 'TorrServer';
+      if (!streams) { streams = probeFromData(data); from = 'данных раздачи'; }
+      var a = mainAudio(streams);
+      if (!a) {
+        d = { mode: rule.watch ? 'watch' : 'native', audio: 0, at: Date.now(), guess: true };
+        log('дорожки не узнать — ' + (rule.watch ? 'напрямую, слежу за звуком' : 'плеер Lampa'));
+      } else {
+        d = { mode: rule.audio.test(a.codec) ? 'wasm' : 'native', audio: a.index, at: Date.now() };
+        log('звук ' + a.codec + ' (по ' + from + ') — ' + (d.mode === 'wasm' ? 'WASM' : 'плеер Lampa'));
+      }
+      decisions[info.key] = d;
+      var cbs = probing[info.key] || [];
+      delete probing[info.key];
+      for (var i = 0; i < cbs.length; i++) cbs[i](d);
+    });
+  }
+
+  /**
+   * Запуск плеера: пока не знаем, нужен ли WASM, — откладываем (abort) и
+   * спрашиваем дорожки, потом запускаем те же данные снова. Серии плейлиста
+   * Lampa переключает без 'create' — их спрашиваем заранее
+   */
+  function onPlayerCreate(e) {
+    var data = e && e.data;
+    if (!data || data.tsWasmChecked || data.iptv || !innerPlayer()) return;
+    var info = parseStream(data.url);
+    if (!info) return;
+    if (data.playlist && data.playlist.length) {
+      for (var i = 0; i < data.playlist.length; i++) {
+        var pi = parseStream(data.playlist[i] && data.playlist[i].url);
+        if (pi && pi.key !== info.key) decide(pi, data, function () { });
+      }
+    }
+    if (rule.always || lookup(info.key)) { decide(info, data, function () { }); return; }
+    e.abort();
+    data.tsWasmChecked = true;
+    var cancelled = false;
+    try { Lampa.Loading.start(function () { cancelled = true; Lampa.Loading.stop(); }); } catch (x) { }
+    decide(info, data, function () {
+      try { Lampa.Loading.stop(); } catch (x) { }
+      if (cancelled) return;
+      Lampa.Player.play(data);
+    });
   }
 
   // ---------- свой <video> для Lampa ----------
@@ -257,30 +383,21 @@
       if (typeof WasmPlayback !== 'undefined' && WasmPlayback.active()) WasmPlayback.detach();
     }
 
+    function apply(j, d) {
+      if (job !== j) return;
+      if (d.mode === 'wasm') startWasm(j, d.audio, 0);
+      else startNative(j, d.mode === 'watch');
+    }
+
     function begin(url) {
       stop();
       var info = parseStream(url);
       var j = { url: url, mode: 'probe', waiters: [] };
       job = j;
       if (!info) { startNative(j, false); return; }
-      probeServer(info, function (streams) {
-        if (job !== j) return;
-        var from = 'TorrServer';
-        if (!streams) { streams = probeFromPlaydata(); from = 'данных раздачи'; }
-        var a = mainAudio(streams);
-        if (!a) {
-          log('дорожки не узнать — играю напрямую, слежу за звуком');
-          startNative(j, true);
-          return;
-        }
-        if (NEED_WASM.test(a.codec)) {
-          log('звук ' + a.codec + ' (по ' + from + ') — WASM');
-          startWasm(j, a.index, 0);
-        } else {
-          log('звук ' + a.codec + ' (по ' + from + ') — напрямую');
-          startNative(j, false);
-        }
-      });
+      // обычно решено ещё при запуске плеера (onPlayerCreate); нет — серия
+      // плейлиста, которую не успели спросить
+      decide(info, null, function (d) { apply(j, d); });
     }
 
     Object.defineProperty(video, 'src', {
@@ -305,7 +422,7 @@
         return new Promise(function (resolve, reject) { j.waiters.push([resolve, reject]); });
       }
       // MediaSource ещё не открыт (запуск, перезапуск воркера) — play() без
-      // источника Chrome отвергает сразу; ждём заголовка потока
+      // источника браузер отвергает сразу; ждём заголовка потока
       if (j && j.mode === 'wasm' && video.readyState < 1) {
         return new Promise(function (resolve, reject) {
           function ready() {
@@ -355,20 +472,22 @@
 
   function register() {
     installShims();
+    if (Lampa.Player && Lampa.Player.listener) Lampa.Player.listener.follow('create', onPlayerCreate);
     Lampa.PlayerVideo.registerTube({
       name: 'TorrStream WASM',
       verify: function (src) {
-        if (!parseStream(src)) return false;
-        // выбран внешний плеер для торрентов — не мешаем
-        try {
-          var p = Lampa.Storage.field('player_torrent');
-          if (p && p !== 'inner' && p !== 'lampa') return false;
-        } catch (e) { }
-        return true;
+        var info = parseStream(src);
+        if (!info || !innerPlayer()) return false;
+        var d = lookup(info.key);
+        if (d) return d.mode !== 'native';
+        if (rule.always) return true;
+        // не решено (серия плейлиста без предзапроса): на ПК решим в своём
+        // <video>, на ТВ — плеер Lampa, как без плагина
+        return !!rule.watch;
       },
       create: createVideo
     });
-    log('подключён');
+    log('подключён: ' + rule.name);
   }
 
   function loadPlayback() {
@@ -381,7 +500,8 @@
   }
 
   function init() {
-    if (!supported()) { log('не для этой платформы'); return; }
+    rule = detectRule();
+    if (!rule) { log('не для этой платформы'); return; }
     loadPlayback();
   }
 
