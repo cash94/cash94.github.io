@@ -2655,14 +2655,16 @@ function setupClearHistoryButton() {
     var status = getEl('clear-history-status');
     if (!btn) return;
     var CLEAR_ARM_MS = 4000;
-    var LABEL = btn.textContent;
+    // Кнопка — пустая, на всю строку списка; подпись — в строке рядом
+    var label = getEl('clear-history-label') || btn;
+    var LABEL = label.textContent;
     var armTimer = null;
     var busy = false;
 
     function disarm() {
         if (armTimer) { clearTimeout(armTimer); armTimer = null; }
         btn.classList.remove('btn-armed');
-        btn.textContent = LABEL;
+        label.textContent = LABEL;
     }
     function showStatus(text) {
         if (!status) return;
@@ -2674,14 +2676,14 @@ function setupClearHistoryButton() {
         if (busy) return;
         if (!armTimer) {
             btn.classList.add('btn-armed');
-            btn.textContent = 'Нажмите ещё раз, чтобы очистить';
+            label.textContent = 'Нажмите ещё раз, чтобы очистить';
             showStatus('');
             armTimer = setTimeout(disarm, CLEAR_ARM_MS);
             return;
         }
         disarm();
         busy = true;
-        btn.textContent = 'Очищаю…';
+        label.textContent = 'Очищаю…';
         clearAllHistory().then(function () {
             showStatus('История очищена');
             if (typeof showToast === 'function') showToast('История просмотра очищена');
@@ -2690,7 +2692,7 @@ function setupClearHistoryButton() {
             showStatus('Не удалось очистить историю — сервер не ответил');
         }).then(function () {
             busy = false;
-            btn.textContent = LABEL;
+            label.textContent = LABEL;
         });
     });
 }

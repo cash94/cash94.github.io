@@ -961,13 +961,24 @@
             '.ui-option{background:rgba(255,255,255,0.06);color:#cfd4dc;border:1px solid rgba(255,255,255,0.1);border-radius:10px;margin:4px;padding:9px 18px;font-family:inherit;font-size:15px;cursor:pointer;transition:background .15s,color .15s;}',
             '.ui-option:hover{background:rgba(255,255,255,0.12);}',
             '.ui-option.active,.ui-option.active:hover{background:#fff;border-color:#fff;color:#000;font-weight:600;}',
-            // Палитра цвета фокуса
-            // Только кружок цвета, без названия: квадратная кнопка с кружком посередине
-            // Десять цветов — сетка 2 × 5 (grid в Chrome 66 есть, отступы — margin кнопок)
-            '.ui-customizer-options.ui-swatches{display:grid;grid-template-columns:repeat(5,auto);justify-content:start;}',
-            '.ui-swatch{display:inline-flex;align-items:center;justify-content:center;padding:8px;}',
-            // Тонкая тёмная обводка — чтобы «Белый» было видно на белой выбранной кнопке
-            '.ui-swatch-dot{flex:0 0 auto;width:24px;height:24px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35);}',
+            // Строки выбора — как строки списка настроек (#config-screen
+            // .settings-list / .clock-zone-row): общий блок, разделители,
+            // значение серым под названием, справа шеврон вниз
+            '.ui-choice-list{background:#141419;border:1px solid rgba(255,255,255,0.06);border-radius:14px;}',
+            '.ui-choice{position:relative;display:block;width:100%;min-height:62px;margin:0;padding:14px 64px 14px 20px;box-sizing:border-box;background:transparent;border:0;border-top:1px solid rgba(255,255,255,0.06);border-radius:0;color:#fff;font-family:inherit;text-align:left;cursor:pointer;}',
+            '.ui-choice:first-child{border-top:0;border-radius:14px 14px 0 0;}',
+            '.ui-choice:last-child{border-radius:0 0 14px 14px;}',
+            '.ui-choice:hover{background:rgba(255,255,255,0.03);}',
+            '.ui-choice.ui-focused{border-radius:14px;}',
+            '.ui-choice::after{content:"";position:absolute;top:50%;right:37px;width:9px;height:9px;margin-top:-7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;-webkit-transform:rotate(45deg);transform:rotate(45deg);}',
+            '.ui-choice-title{display:block;font-size:17px;line-height:1.35;}',
+            '.ui-choice-value{display:block;margin-top:3px;font-size:14px;color:#8a8a96;}',
+            // Окно выбора — поверх всплывающей панели (z-index 100000)
+            '.ui-choice-menu{z-index:100001;}',
+            '.ui-choice-menu-hint{padding:0 19px 10px;font-size:13px;line-height:1.4;color:#8a8a96;}',
+            '.ui-choice-opt{display:flex;align-items:center;}',
+            // Тонкая тёмная обводка — чтобы «Белый» было видно на светлом фоне
+            '.ui-choice-dot{flex:0 0 auto;width:18px;height:18px;margin-right:12px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35);}',
             // Ползунок: заливка — цветом фокуса, бегунок белый, как у переключателей
             '.ui-slider{display:flex;align-items:center;padding:10px 8px;border-radius:10px;user-select:none;-webkit-user-select:none;touch-action:pan-y;}',
             '.ui-slider>*+*{margin-left:18px;}',
@@ -1003,7 +1014,7 @@
             // Цвет перекрывает buildFocusCss() выбранным цветом фокуса.
             '.ui-customizer-panel .ui-focused{box-shadow:0 0 0 3px var(--focus-color,#ff8c00)!important;outline:none!important;}',
             // Строки (ползунок, переключатель) — кольцом внутрь, как строки настроек
-            '.ui-customizer-overlay .ui-customizer-panel .ui-checkbox.ui-focused,.ui-customizer-overlay .ui-customizer-panel .ui-slider.ui-focused,' +
+            '.ui-customizer-panel .ui-choice.ui-focused,.ui-customizer-overlay .ui-customizer-panel .ui-checkbox.ui-focused,.ui-customizer-overlay .ui-customizer-panel .ui-slider.ui-focused,' +
             '#appearance-tab-content .ui-customizer-panel .ui-checkbox.ui-focused,#appearance-tab-content .ui-customizer-panel .ui-slider.ui-focused{background:rgba(255,255,255,0.06);box-shadow:inset 0 0 0 2px var(--focus-color,#ff8c00)!important;}',
             // Встроенная в раздел «Внешний вид» настроек (embedPanel). Масштаб
             // уже даёт zoom самого экрана настроек — свой снимаем, иначе
@@ -1037,18 +1048,159 @@
         return html;
     }
 
-    // Образцы цветов фокуса — обычные .ui-option, поэтому сразу доступны с пульта
-    function swatchRow() {
-        var html = '';
-        for (var i = 0; i < FOCUS_COLORS.length; i++) {
-            var c = FOCUS_COLORS[i][0];
-            // Название цвета — только подсказкой мыши и для экранного диктора
-            html += '<button class="ui-option ui-swatch" data-setting="focusColor" data-value="' + c + '"' +
-                ' title="' + FOCUS_COLORS[i][1] + '" aria-label="' + FOCUS_COLORS[i][1] + '">' +
-                '<span class="ui-swatch-dot" style="background:' + c + '"></span>' +
-                '</button>';
+    // ==================== СТРОКИ ВЫБОРА ====================
+    //
+    // Как «Размер субтитров» в разделе «Плеер» (app.js: setupChoiceRow): строка
+    // с названием и текущим значением, OK — окно со списком вариантов. Окно —
+    // та же разметка и стили, что у control.js (.custom-filter-menu
+    // .clock-zone-dialog), но ведёт его эта панель: её обработчик клавиш стоит
+    // раньше control.js и иначе забрал бы стрелки себе. Подсказка группы — в
+    // окне под заголовком.
+    var CHOICES = [
+        { key: 'topbarStyle', title: 'Вид шапки', hint: 'Разделы подписями или иконками: главная — домик, настройки — шестерёнка. Иконки занимают меньше места.',
+            options: [['text', 'Текст'], ['icons', 'Иконки']] },
+        { key: 'catalogColumns', title: 'Количество колонок', hint: '«Авто» — колонки считаются из размера карточки.',
+            options: [['auto', 'Авто'], ['3', '3'], ['4', '4'], ['5', '5'], ['6', '6'], ['7', '7'], ['8', '8']] },
+        { key: 'borderRadius', title: 'Скругление углов',
+            options: [['none', 'Без'], ['small', 'Малое'], ['medium', 'Среднее'], ['large', 'Большое']] },
+        { key: 'density', title: 'Плотность интерфейса',
+            options: [['compact', 'Компактный'], ['comfortable', 'Комфортный'], ['spacious', 'Просторный']] },
+        { key: 'animations', title: 'Анимации',
+            options: [['none', 'Отключить'], ['reduced', 'Быстрые'], ['normal', 'Обычные']] },
+        { key: 'scrollAnim', title: 'Анимация прокрутки рядов', hint: 'Горизонтальное движение каруселей каталога и списков в карточке фильма. На слабых устройствах плавное движение может подтормаживать — выберите «Без анимации».',
+            options: [['none', 'Без анимации'], ['fast', 'Быстрая'], ['smooth', 'Плавная']] },
+        { key: 'posterBrightness', title: 'Яркость постеров',
+            options: [['dim', 'Приглушённая'], ['normal', 'Обычная'], ['bright', 'Яркая']] },
+        { key: 'focusColor', title: 'Цвет фокуса', hint: 'Цвет рамки вокруг выбранного элемента: карточки, кнопки, ряды, фильтры, плеер.',
+            options: FOCUS_COLORS, swatch: true },
+        { key: 'homeStyle', title: 'Главная страница', hint: 'Объёмная — баннер карточкой с тенью, под рядами мягкая подсветка цветами фильма. Плоская — ровный чёрный фон.',
+            options: [['volume', 'Объёмная'], ['flat', 'Плоская']] }
+    ];
+
+    function choiceDef(key) {
+        for (var i = 0; i < CHOICES.length; i++) if (CHOICES[i].key === key) return CHOICES[i];
+        return null;
+    }
+
+    // Индекс текущего значения; цвет сравниваем нормализованным (#FFF = #ffffff)
+    function choiceIndex(def) {
+        var cur = currentSettings[def.key];
+        cur = def.swatch ? normalizeColor(cur) : String(cur);
+        for (var i = 0; i < def.options.length; i++) {
+            if ((def.swatch ? normalizeColor(def.options[i][0]) : String(def.options[i][0])) === cur) return i;
         }
-        return html;
+        return -1;
+    }
+
+    function choiceList() {
+        var html = '';
+        for (var i = 0; i < CHOICES.length; i++) {
+            html += '<button type="button" class="ui-choice" data-choice="' + CHOICES[i].key + '">' +
+                '<span class="ui-choice-title">' + CHOICES[i].title + '</span>' +
+                '<span class="ui-choice-value"></span></button>';
+        }
+        return '<div class="ui-choice-list">' + html + '</div>';
+    }
+
+    function updateChoiceValues() {
+        var rows = document.querySelectorAll('#ui-customizer-panel .ui-choice');
+        for (var i = 0; i < rows.length; i++) {
+            var def = choiceDef(rows[i].getAttribute('data-choice'));
+            var val = rows[i].querySelector('.ui-choice-value');
+            if (!def || !val) continue;
+            var idx = choiceIndex(def);
+            val.textContent = idx === -1 ? String(currentSettings[def.key]) : def.options[idx][1];
+        }
+    }
+
+    var choiceMenu = null;   // { def, index, trigger }
+
+    function ensureChoiceMenu() {
+        var m = document.getElementById('ui-choice-menu');
+        if (m) return m;
+        m = document.createElement('div');
+        m.id = 'ui-choice-menu';
+        m.className = 'custom-filter-menu clock-zone-dialog ui-choice-menu hidden';
+        m.innerHTML = '<div class="custom-filter-menu-backdrop"></div>' +
+            '<div class="custom-filter-menu-panel">' +
+            '<div class="custom-filter-menu-title"></div>' +
+            '<div class="ui-choice-menu-hint"></div>' +
+            '<div class="custom-filter-menu-options"></div>' +
+            '<button type="button" class="clock-zone-dialog-close" aria-label="Закрыть">×</button>' +
+            '</div>';
+        document.body.appendChild(m);
+        m.addEventListener('click', function (e) {
+            var t = e.target;
+            if (t.classList.contains('custom-filter-menu-backdrop') || t.classList.contains('clock-zone-dialog-close')) {
+                closeChoiceMenu();
+                return;
+            }
+            var o = t.closest ? t.closest('.custom-filter-option') : null;
+            if (!o || !choiceMenu) return;
+            choiceMenu.index = parseInt(o.getAttribute('data-index'), 10) || 0;
+            applyChoiceMenu();
+        });
+        return m;
+    }
+
+    function renderChoiceMenu() {
+        var m = ensureChoiceMenu();
+        if (!choiceMenu) return;
+        var def = choiceMenu.def, cur = choiceIndex(def), html = '';
+        for (var i = 0; i < def.options.length; i++) {
+            var label = def.options[i][1];
+            if (def.swatch) label = '<span class="ui-choice-opt"><span class="ui-choice-dot" style="background:' + def.options[i][0] + '"></span>' + label + '</span>';
+            html += '<div class="custom-filter-option' + (i === choiceMenu.index ? ' active' : '') + '" data-index="' + i + '">' +
+                label + (i === cur ? '<span aria-hidden="true">✓</span>' : '') + '</div>';
+        }
+        m.querySelector('.custom-filter-menu-title').textContent = def.title;
+        var hint = m.querySelector('.ui-choice-menu-hint');
+        hint.textContent = def.hint || '';
+        hint.hidden = !def.hint;
+        var box = m.querySelector('.custom-filter-menu-options');
+        box.innerHTML = html;
+        var a = box.querySelector('.custom-filter-option.active');
+        if (a) {
+            if (a.offsetTop < box.scrollTop) box.scrollTop = a.offsetTop - 10;
+            else if (a.offsetTop + a.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = a.offsetTop + a.offsetHeight - box.clientHeight + 10;
+        }
+    }
+
+    function openChoiceMenu(row) {
+        var def = choiceDef(row.getAttribute('data-choice'));
+        if (!def) return;
+        flushSliderApply();
+        var idx = choiceIndex(def);
+        choiceMenu = { def: def, index: idx === -1 ? 0 : idx, trigger: row };
+        ensureChoiceMenu().classList.remove('hidden');
+        renderChoiceMenu();
+    }
+
+    function isChoiceMenuOpen() { return !!choiceMenu; }
+
+    function closeChoiceMenu() {
+        var m = document.getElementById('ui-choice-menu');
+        if (m) m.classList.add('hidden');
+        var trigger = choiceMenu && choiceMenu.trigger;
+        choiceMenu = null;
+        // Фокус — обратно на строку, если панелью водят с пульта
+        if (trigger && (isOpen() || embeddedEngaged)) setFocus(trigger, true);
+    }
+
+    function moveChoiceMenu(d) {
+        var n = choiceMenu.index + d;
+        if (n < 0 || n >= choiceMenu.def.options.length) return;
+        choiceMenu.index = n;
+        renderChoiceMenu();
+    }
+
+    function applyChoiceMenu() {
+        var def = choiceMenu.def;
+        currentSettings[def.key] = def.options[choiceMenu.index][0];
+        updateActiveButtons();
+        applySettings();
+        autoSave();
+        closeChoiceMenu();
     }
 
     function sliderRow(setting, minLabel, maxLabel) {
@@ -1135,12 +1287,6 @@
             sliderRow('topbarScale', SLIDERS.topbarScale.min + '%', SLIDERS.topbarScale.max + '%') +
             '</div>' +
 
-            '<div class="ui-customizer-group"><h3>Вид шапки</h3>' +
-            '<div class="ui-customizer-hint">Разделы подписями или иконками: главная — домик, настройки — шестерёнка. Иконки занимают меньше места.</div>' +
-            '<div class="ui-customizer-options">' +
-            optionRow('topbarStyle', [['text', 'Текст'], ['icons', 'Иконки']]) +
-            '</div></div>' +
-
             '<div class="ui-customizer-group"><h3>Экран «Настройки»</h3>' +
             '<div class="ui-customizer-hint">Размер всего экрана настроек — разделы, подписи, поля, переключатели, кнопки — и этой панели.</div>' +
             sliderRow('settingsScale', SLIDERS.settingsScale.min + '%', SLIDERS.settingsScale.max + '%') +
@@ -1149,13 +1295,6 @@
             '<div class="ui-customizer-group"><h3>Результаты поиска</h3>' +
             '<div class="ui-customizer-hint">Размер списка раздач в поиске по трекерам: название, трекер, размер, сиды, озвучки и отступы между ними.</div>' +
             sliderRow('searchScale', SLIDERS.searchScale.fmt(SLIDERS.searchScale.min), SLIDERS.searchScale.fmt(SLIDERS.searchScale.max)) +
-            '</div>' +
-
-            '<div class="ui-customizer-group"><h3>Количество колонок</h3>' +
-            '<div class="ui-customizer-hint">«Авто» — колонки считаются из размера карточки.</div>' +
-            '<div class="ui-customizer-options">' +
-            optionRow('catalogColumns', [['auto', 'Авто'], ['3', '3'], ['4', '4'], ['5', '5'], ['6', '6'], ['7', '7'], ['8', '8']]) +
-            '</div>' +
             '</div>' +
 
             '<div class="ui-customizer-group"><h3>Размер подписей карточки</h3>' +
@@ -1174,31 +1313,8 @@
             sliderRow('heroTextScale', SLIDERS.heroTextScale.min + '%', SLIDERS.heroTextScale.max + '%') +
             '</div>' +
 
-            '<div class="ui-customizer-group"><h3>Скругление углов</h3><div class="ui-customizer-options">' +
-            optionRow('borderRadius', [['none', 'Без'], ['small', 'Малое'], ['medium', 'Среднее'], ['large', 'Большое']]) +
-            '</div></div>' +
-
-            '<div class="ui-customizer-group"><h3>Плотность интерфейса</h3><div class="ui-customizer-options">' +
-            optionRow('density', [['compact', 'Компактный'], ['comfortable', 'Комфортный'], ['spacious', 'Просторный']]) +
-            '</div></div>' +
-
-            '<div class="ui-customizer-group"><h3>Анимации</h3><div class="ui-customizer-options">' +
-            optionRow('animations', [['none', 'Отключить'], ['reduced', 'Быстрые'], ['normal', 'Обычные']]) +
-            '</div></div>' +
-
-            '<div class="ui-customizer-group"><h3>Анимация прокрутки рядов</h3>' +
-            '<div class="ui-customizer-hint">Горизонтальное движение каруселей каталога и списков в карточке фильма. На слабых устройствах плавное движение может подтормаживать — выберите «Без анимации».</div>' +
-            '<div class="ui-customizer-options">' +
-            optionRow('scrollAnim', [['none', 'Без анимации'], ['fast', 'Быстрая'], ['smooth', 'Плавная']]) +
-            '</div></div>' +
-
-            '<div class="ui-customizer-group"><h3>Яркость постеров</h3><div class="ui-customizer-options">' +
-            optionRow('posterBrightness', [['dim', 'Приглушённая'], ['normal', 'Обычная'], ['bright', 'Яркая']]) +
-            '</div></div>' +
-
-            '<div class="ui-customizer-group"><h3>Цвет фокуса</h3>' +
-            '<div class="ui-customizer-hint">Цвет рамки вокруг выбранного элемента: карточки, кнопки, ряды, фильтры, плеер.</div>' +
-            '<div class="ui-customizer-options ui-swatches">' + swatchRow() + '</div>' +
+            '<div class="ui-customizer-group"><h3>Оформление</h3>' +
+            choiceList() +
             '</div>' +
 
             '<div class="ui-customizer-group"><h3>Отображение элементов</h3>' +
@@ -1206,12 +1322,6 @@
             '<label class="ui-checkbox" data-check="showYear"><input type="checkbox" id="ui-show-year"' + (currentSettings.showYear ? ' checked' : '') + '><span>Показывать год</span></label>' +
             '<label class="ui-checkbox" data-check="hideUserRatings"><input type="checkbox" id="ui-hide-user-ratings"' + (currentSettings.hideUserRatings ? ' checked' : '') + '><span>Убрать пользовательские оценки</span></label>' +
             '</div>' +
-
-            '<div class="ui-customizer-group"><h3>Главная страница</h3>' +
-            '<div class="ui-customizer-hint">Объёмная — баннер карточкой с тенью, под рядами мягкая подсветка цветами фильма. Плоская — ровный чёрный фон.</div>' +
-            '<div class="ui-customizer-options">' +
-            optionRow('homeStyle', [['volume', 'Объёмная'], ['flat', 'Плоская']]) +
-            '</div></div>' +
 
             '<div class="ui-customizer-group"><h3>Трейлеры на главной</h3>' +
             '<div class="ui-customizer-hint">Постояв на карточке 5 секунд, баннер главной сам включает её трейлер вместо картинки. Выключите, если это мешает или тормозит на слабом устройстве.</div>' +
@@ -1430,6 +1540,7 @@
         if (r) r.checked = !!currentSettings.showRatings;
         if (y) y.checked = !!currentSettings.showYear;
         if (t) t.checked = currentSettings.heroTrailers !== false;
+        updateChoiceValues();
         updateSliders();
     }
 
@@ -1445,6 +1556,12 @@
 
         // Опции (делегирование) — выбираем и сразу применяем (живой предпросмотр)
         panel.addEventListener('click', function (e) {
+            var choice = e.target.closest ? e.target.closest('.ui-choice') : null;
+            if (choice) {
+                setFocus(choice, true);
+                openChoiceMenu(choice);
+                return;
+            }
             var opt = e.target.closest ? e.target.closest('.ui-option') : null;
             if (opt && opt.dataset.setting === RESOLUTION_KEY) {
                 setResolution(opt.dataset.value);
@@ -1513,7 +1630,7 @@
         if (close) close.addEventListener('click', closeCustomizer);
 
         // Наведение мышью подсвечивает фокус (без автоскролла — иначе панель «убегает» под курсором)
-        var focusables = panel.querySelectorAll('.ui-option,.ui-checkbox,.ui-slider,.ui-cust-btn,.ui-customizer-close');
+        var focusables = panel.querySelectorAll('.ui-option,.ui-choice,.ui-checkbox,.ui-slider,.ui-cust-btn,.ui-customizer-close');
         for (var j = 0; j < focusables.length; j++) {
             focusables[j].addEventListener('mouseenter', function () { setFocus(this, true); });
         }
@@ -1571,6 +1688,7 @@
 
     /** Обратно в меню настроек, на пункт «Внешний вид» */
     function exitEmbedded() {
+        if (choiceMenu) closeChoiceMenu();
         flushSliderApply();
         embeddedEngaged = false;
         if (focusedEl) focusedEl.classList.remove('ui-focused');
@@ -1616,6 +1734,7 @@
     }
 
     function closeCustomizer() {
+        if (choiceMenu) closeChoiceMenu();
         flushSliderApply();
         var overlay = document.getElementById('ui-customizer-overlay');
         if (overlay) overlay.classList.add('hidden');
@@ -1651,7 +1770,7 @@
     // ==================== НАВИГАЦИЯ ПУЛЬТОМ (внутри панели) ====================
 
     var focusedEl = null;
-    var FOCUS_SELECTOR = '.ui-option,.ui-checkbox,.ui-slider,.ui-cust-btn,.ui-customizer-close';
+    var FOCUS_SELECTOR = '.ui-option,.ui-choice,.ui-checkbox,.ui-slider,.ui-cust-btn,.ui-customizer-close';
 
     // Панель поделена на три области. Фокус переходит между ними только
     // последовательно и только по вертикали: header <-> content <-> footer.
@@ -1974,6 +2093,16 @@
 
     window.addEventListener('keydown', function (e) {
         var kc = e.keyCode;
+
+        // --- Окно выбора значения (строки «Оформление») поверх панели ---
+        if (isChoiceMenuOpen()) {
+            e.preventDefault(); e.stopImmediatePropagation();
+            if (isBackKeyCode(kc)) { closeChoiceMenu(); return; }
+            if (isOkKeyCode(kc)) { applyChoiceMenu(); return; }
+            var cdir = arrowDirCode(kc);
+            if (cdir === 'up' || cdir === 'down') moveChoiceMenu(cdir === 'down' ? 1 : -1);
+            return;
+        }
 
         // --- Панель открыта: полностью перехватываем навигацию ---
         if (isOpen()) {

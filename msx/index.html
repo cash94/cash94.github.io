@@ -127,14 +127,14 @@
       "css/flex-gap-fallback.css": "8acd2bbb",
       "css/inter.css": "4f905e88",
       "css/legacy.css": "100d5c5a",
-      "css/styles.css": "dbcb038f",
+      "css/styles.css": "d267d841",
       "css/uicons-regular-rounded.css": "feee56fb",
       "css/uicons-thin-chubby.css": "1d6159cb",
       "css/uicons-thin-rounded.css": "365fbd61",
       "js-legacy/legacy-polyfills.js": "e0e9de38",
       "js/account.js": "65c22e09",
       "js/animations.js": "f5352ec9",
-      "js/app.js": "92bfd39e",
+      "js/app.js": "0dba13ab",
       "js/best-torrents-pick.js": "cd63487a",
       "js/best-torrents.js": "b0a98d04",
       "js/catalog-idb-patch.js": "69aa346b",
@@ -143,13 +143,13 @@
       "js/catalog-worker-posters-batch-patch.js": "36ae1c5c",
       "js/catalog-worker-posters-patch.js": "73a2970b",
       "js/catalog-worker.js": "38299765",
-      "js/catalog.js": "177bc40b",
+      "js/catalog.js": "2d59dae9",
       "js/category-banners.js": "10ce2ea1",
       "js/config.js": "b5adf269",
       "js/control.js": "dda61bd2",
       "js/donate.js": "3066627f",
       "js/episode-picker.js": "06c66e2c",
-      "js/extensions.js": "4bbab284",
+      "js/extensions.js": "7f93ab97",
       "js/favorites-db.js": "8772a3b7",
       "js/home.js": "c28aa5dc",
       "js/magnet-store.js": "804dc285",
@@ -163,7 +163,7 @@
       "js/poster-prefetch.js": "2a856e18",
       "js/screensaver.js": "01f61cc9",
       "js/smooth-scroll.js": "848c548e",
-      "js/speedtest.js": "de4c9116",
+      "js/speedtest.js": "d34582a2",
       "js/start-module.js": "554bcb4a",
       "js/sync.js": "4be11925",
       "js/tizen-avplay.js": "4ac09a79",
@@ -174,7 +174,7 @@
       "js/torrents-worker.js": "f76474cd",
       "js/torrents.js": "0fa4b706",
       "js/torrserverstats.js": "ce016dd5",
-      "js/ui-customizer.js": "2b59eff0",
+      "js/ui-customizer.js": "b42352b0",
       "js/wasm-audio-worker.js": "76a2f56d",
       "js/wasm-playback.js": "192f6059"
       // ASSET_V:end
@@ -918,18 +918,11 @@
                   <input type="checkbox" id="preload-before-play">
                   <span>Предзагрузка<small class="setting-desc">Перед запуском набрать 32 МБ буфера и показать скорость, пиры и сиды раздачи. «Назад» — отменить</small></span>
                 </div>
-              </div>
-
-              <div class="settings-subsection">
-                <div class="settings-subtitle">Скорость соединения</div>
-                <div class="action-row">
-                  <button class="btn btn-primary" id="speedtest-btn">Замерить скорость</button>
-                </div>
-                <div id="speedtest-results" class="settings-results" style="display: none;">
-                  <div class="settings-results-title">Результаты замера</div>
-                  <div id="speedtest-torrserver">TorrServer → TorrStream: -- Mbps</div>
-                  <div id="speedtest-client">TorrStream → Клиент: -- Mbps</div>
-                  <div id="speedtest-total" class="settings-results-total">Общая задержка: --</div>
+                <!-- Замер скорости (js/speedtest.js): ход и результаты — во
+                     всплывающем окне, «Назад» в нём прерывает замер -->
+                <div class="checkbox-container clock-zone-row">
+                  <button type="button" id="speedtest-btn" aria-labelledby="speedtest-label"></button>
+                  <span id="speedtest-label">Замерить скорость соединения<small class="setting-desc">Скорость от TorrServer до этого устройства: до 200 МБ тестовых данных, не дольше 20 секунд на этап</small></span>
                 </div>
               </div>
 
@@ -1181,7 +1174,7 @@
           <div id="other-tab-content" class="tab-content" style="display: none;">
             <div class="settings-section">
               <h2>Прочее</h2>
-              <p class="settings-lead">Ввод текста и другие настройки устройства.</p>
+              <p class="settings-lead">Ввод текста, поиск и другие настройки устройства. Сортировка, качество и тип видео — значения, с которыми открывается поиск торрентов; к ним же возвращает «Сбросить» в фильтрах.</p>
               <div class="settings-list">
                 <div class="checkbox-container clock-zone-row filter-group">
                   <button type="button" id="home-clock-zone-button" aria-labelledby="home-clock-zone-label home-clock-zone-value"></button>
@@ -1240,6 +1233,32 @@
                   <input type="checkbox" id="no-favorite-hold">
                   <span>Отключить добавление в избранное по удержанию<small class="setting-desc">Если карточка фильма не открывается по ОК, а вместо этого добавляется в избранное (так бывает на Apple TV), включите эту настройку: ОК будет сразу открывать карточку. Добавить в избранное можно кнопкой «Избранное» в самой карточке</small></span>
                 </div>
+                <!-- Фильтры поиска по умолчанию — строки выбора, как «Часовой пояс»:
+                     списки скрытых select строит setupSearchFilterDefaults (app.js)
+                     из списков torrents.js. Качество — несколько галочками -->
+                <div class="checkbox-container clock-zone-row filter-group">
+                  <button type="button" id="search-default-sort-btn" data-menu-title="Сортировка в поиске" aria-labelledby="search-default-sort-label search-default-sort-value"></button>
+                  <span><span class="filter-label" id="search-default-sort-label">Сортировка в поиске</span><small class="setting-desc" id="search-default-sort-value"></small></span>
+                  <select id="search-default-sort-select" hidden></select>
+                </div>
+                <div class="checkbox-container clock-zone-row filter-group">
+                  <button type="button" id="search-default-quality-btn" data-menu-title="Качество в поиске" aria-labelledby="search-default-quality-label search-default-quality-value"></button>
+                  <span><span class="filter-label" id="search-default-quality-label">Качество в поиске</span><small class="setting-desc" id="search-default-quality-value"></small></span>
+                  <select id="search-default-quality-select" multiple hidden></select>
+                </div>
+                <div class="checkbox-container clock-zone-row filter-group">
+                  <button type="button" id="search-default-videotype-btn" data-menu-title="Тип видео в поиске" aria-labelledby="search-default-videotype-label search-default-videotype-value"></button>
+                  <span><span class="filter-label" id="search-default-videotype-label">Тип видео в поиске</span><small class="setting-desc" id="search-default-videotype-value"></small></span>
+                  <select id="search-default-videotype-select" hidden></select>
+                </div>
+                <!-- Очистка всей истории просмотра (catalog.js: setupClearHistoryButton).
+                     Подтверждение — повторным нажатием: confirm() в Android-приложении
+                     молча отвечает «нет», а на телевизорах его бывает не видно.
+                     Подпись взведённой кнопки пишется в clear-history-label -->
+                <div class="checkbox-container clock-zone-row no-chevron">
+                  <button type="button" id="clear-history-settings-btn" aria-labelledby="clear-history-label"></button>
+                  <span><span id="clear-history-label">Очистить историю просмотра</span><small class="setting-desc">«Продолжить просмотр» на главной и «История» в каталоге. Позиции просмотра в фильмах и сериалах не удаляются</small><small class="setting-desc" id="clear-history-status" hidden></small></span>
+                </div>
               </div>
             </div>
 
@@ -1255,27 +1274,6 @@
                 <button class="btn" id="android-app-menu-btn">Меню приложения</button>
               </div>
             </div>
-
-            <!-- Фильтры поиска по умолчанию. Кнопки строит setupSearchFilterDefaults
-                 (app.js) из списков torrents.js; стрелки влево/вправо ходят внутри
-                 ряда, вверх/вниз — между рядами (handleConfigNavigation, control.js) -->
-            <div class="settings-section settings-group">
-              <h2 class="settings-group-title">Фильтры поиска по умолчанию</h2>
-              <p class="settings-lead settings-group-description">С этими значениями открывается поиск торрентов. К ним же возвращает кнопка «Сбросить» в фильтрах.</p>
-              <div id="search-filter-defaults"></div>
-            </div>
-
-            <!-- Очистка всей истории просмотра (catalog.js: setupClearHistoryButton).
-                 Подтверждение — повторным нажатием: confirm() в Android-приложении
-                 молча отвечает «нет», а на телевизорах его бывает не видно -->
-            <div class="settings-section settings-group">
-              <h2 class="settings-group-title">История просмотра</h2>
-              <p class="settings-lead settings-group-description">«Продолжить просмотр» на главной и «История» в каталоге. Позиции просмотра в фильмах и сериалах не удаляются.</p>
-              <div class="action-row">
-                <button class="btn" id="clear-history-settings-btn">Очистить историю</button>
-              </div>
-              <div id="clear-history-status" class="settings-status-text" hidden></div>
-            </div>
           </div>
 
           <!-- Расширения (js/extensions.js): плагины в изолированной песочнице.
@@ -1288,30 +1286,23 @@
                    расширения не действуют (extensions.js: suspendInSettings), поэтому
                    выключить их отсюда можно всегда, в том числе в приложениях ТВ, где
                    адресной строки для ?noext=1 нет -->
-              <div class="ext-safe-note">
-                <p><b>Что-то сломалось после установки?</b> В настройках расширения не действуют — выключите или удалите проблемное здесь. В браузере можно открыть TorrStream с <b>?noext=1</b> в адресе: расширения не запустятся вовсе.</p>
-                <div class="action-row">
-                  <button class="btn" id="extensions-disable-all">Выключить все расширения</button>
+              <div class="settings-list">
+                <div class="checkbox-container clock-zone-row no-chevron ext-row">
+                  <button type="button" id="extensions-disable-all" aria-labelledby="extensions-disable-all-label"></button>
+                  <span id="extensions-disable-all-label">Выключить все расширения<small class="setting-desc">Что-то сломалось после установки? В настройках расширения не действуют — выключите или удалите проблемное здесь. В браузере можно открыть TorrStream с ?noext=1 в адресе — расширения не запустятся вовсе</small></span>
                 </div>
               </div>
-              <!-- Ряды плиток прокручиваются как ряды главной: вьюпорт
-                   .catalog-row-viewport + scrollRowToCard (control.js). Плитки —
-                   .settings-chip в .settings-chips: пульт ходит по ним как по ряду
-                   вариантов (handleConfigNavigation, control.js) -->
-              <div class="catalog-row-viewport ext-row-viewport">
-                <div class="settings-chips ext-grid" id="extensions-installed"></div>
-              </div>
-              <div class="ext-hint">
-                <b>◄►▲▼</b> — перемещение · <b>OK</b> — открыть · <b>удержание OK</b> — удалить · <b>Назад</b> — отмена
-              </div>
+              <!-- Строки — как строки выбора в остальных разделах (.clock-zone-row):
+                   кнопка на всю строку, пульт ходит по ним вверх/вниз
+                   (getConfigContentItems). Строит renderSettings -->
+              <div class="settings-list" id="extensions-installed"></div>
+              <div class="ext-hint"><b>OK</b> — меню расширения · <b>удержание OK</b> — удалить</div>
               <div id="extensions-status" class="settings-status-text" hidden></div>
             </div>
             <div class="settings-section settings-group">
               <h2 class="settings-group-title">Каталог</h2>
               <p class="settings-lead settings-group-description">Проверенные расширения — установка одним нажатием.</p>
-              <div class="catalog-row-viewport ext-row-viewport">
-                <div class="settings-chips ext-grid" id="extensions-catalog"></div>
-              </div>
+              <div class="settings-list" id="extensions-catalog"></div>
             </div>
           </div>
 

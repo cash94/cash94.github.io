@@ -30,21 +30,13 @@ var SpeedTest = function () {
       tsLog('📡 Запрос серверного замера:', url);
       var authHeaders = getAuthHeaders();
       updateSpeedtestStatus('torrserver', '0%');
+      var simulated = 0;
       var progressInterval = setInterval(function () {
-        var statusEl = getEl('speedtest-status');
-        if (statusEl && statusEl.innerHTML.indexOf('TorrServer') !== -1) {
-          var currentText = statusEl.innerHTML;
-          var match = currentText.match(/(\d+)%/);
-          if (match) {
-            var newProgress = parseInt(match[1]) + 10;
-            if (newProgress <= 90) {
-              updateSpeedtestStatus('torrserver', newProgress + '%');
-            }
-          } else {
-            updateSpeedtestStatus('torrserver', '10%');
-          }
-        }
+        if (simulated >= 90) return;
+        simulated += 10;
+        updateSpeedtestStatus('torrserver', simulated + '%');
       }, 2000);
+      abortController = new AbortController();
       try {
         var response = yield fetch(url, {
           method: 'GET',
@@ -192,101 +184,128 @@ var SpeedTest = function () {
     });
     return _measureDownload.apply(this, arguments);
   }
-  function revealResults() {
-    var el = getEl('speedtest-results');
-    if (!el || el.style.display === 'none') return;
-    var sc = el.parentElement;
-    while (sc && sc !== document.body) {
-      var oy = getComputedStyle(sc).overflowY;
-      if ((oy === 'auto' || oy === 'scroll') && sc.scrollHeight > sc.clientHeight) break;
-      sc = sc.parentElement;
-    }
-    var useWindow = !sc || sc === document.body;
-    var viewTop = useWindow ? 0 : sc.getBoundingClientRect().top;
-    var viewBottom = useWindow ? window.innerHeight : sc.getBoundingClientRect().bottom;
-    var MARGIN = 24;
-    var need = el.getBoundingClientRect().bottom + MARGIN - viewBottom;
-    if (need <= 0) return;
-    var btn = getEl('speedtest-btn');
-    var room = btn ? btn.getBoundingClientRect().top - viewTop - MARGIN : need;
-    var shift = Math.min(need, Math.max(0, room));
-    if (shift <= 0) return;
-    if (useWindow) {
-      window.scrollBy(0, shift);
-    } else {
-      if (typeof Animations !== 'undefined' && Animations.stopScrollTween) Animations.stopScrollTween(sc);
-      sc.scrollTop += shift;
-    }
+  var dialog = null;
+  var dialogActs = [];
+  var dialogFocus = 0;
+  var dialogOpenedAt = 0;
+  var cancelled = false;
+  var lastUrl = '';
+  function dlgEl(cls) {
+    return dialog ? dialog.querySelector('.' + cls) : null;
   }
-  function setButtonProgress(type, status) {
-    var btn = getEl('speedtest-btn');
-    if (!btn || !btn.disabled) return;
-    var stage = type === 'torrserver' ? ' 1/2' : type === 'client' ? ' 2/2' : '';
-    btn.innerHTML = 'Замер' + stage + '… ' + status;
-  }
-  function updateSpeedtestStatus(type, status) {
-    setButtonProgress(type, status);
-    var statusEl = getEl('speedtest-status');
-    if (statusEl) {
-      if (type === 'torrserver') {
-        statusEl.innerHTML = 'Замер TorrServer → TorrStream: ' + status;
-      } else if (type === 'client') {
-        statusEl.innerHTML = 'Замер TorrStream → Клиент: ' + status;
-      } else if (type === 'direct') {
-        statusEl.innerHTML = 'Замер TorrServer → Клиент: ' + status;
+  function ensureDialog() {
+    if (dialog) return dialog;
+    dialog = document.createElement('div');
+    dialog.id = 'speedtest-dialog';
+    dialog.className = 'custom-filter-menu clock-zone-dialog speedtest-dialog hidden';
+    dialog.innerHTML = '<div class="custom-filter-menu-backdrop"></div>' + '<div class="custom-filter-menu-panel" role="dialog" aria-label="Скорость соединения">' + '<div class="custom-filter-menu-title">Скорость соединения</div>' + '<div class="speedtest-lines">' + '<div class="speedtest-line speedtest-line-1"><span class="speedtest-name"></span><span class="speedtest-val"></span></div>' + '<div class="speedtest-line speedtest-line-2"><span class="speedtest-name">TorrStream → Клиент</span><span class="speedtest-val"></span></div>' + '</div>' + '<div class="speedtest-note"></div>' + '<div class="speedtest-actions"></div>' + '<button type="button" class="clock-zone-dialog-close" aria-label="Закрыть">×</button>' + '</div>';
+    document.body.appendChild(dialog);
+    dialog.addEventListener('click', function (e) {
+      var t = e.target;
+      if (t.classList.contains('custom-filter-menu-backdrop') || t.classList.contains('clock-zone-dialog-close')) {
+        closeDialog();
+        return;
       }
+      var b = t.closest ? t.closest('.speedtest-act') : null;
+      if (b) runAct(b.getAttribute('data-act'));
+    });
+    window.addEventListener('keydown', onDialogKey, true);
+    return dialog;
+  }
+  function isDialogOpen() {
+    return !!(dialog && !dialog.classList.contains('hidden'));
+  }
+  function key(name, kc) {
+    return typeof isKeyPressed === 'function' && isKeyPressed(name, kc);
+  }
+  function onDialogKey(e) {
+    if (!isDialogOpen()) return;
+    var kc = e.keyCode || e.which;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (kc === 27 || key('BACK', kc) || key('EXIT', kc)) {
+      closeDialog();
+      return;
     }
+    if (kc === 13 || key('OK', kc)) {
+      if (e.repeat || Date.now() - dialogOpenedAt < 400) return;
+      if (dialogActs[dialogFocus]) runAct(dialogActs[dialogFocus]);
+      return;
+    }
+    var d = kc === 37 || key('LEFT', kc) ? -1 : kc === 39 || key('RIGHT', kc) ? 1 : 0;
+    if (d && dialogActs[dialogFocus + d]) {
+      dialogFocus += d;
+      renderActs();
+    }
+  }
+  function runAct(act) {
+    if (act === 'again') runSpeedTest(lastUrl);else closeDialog();
+  }
+  function setActs(acts) {
+    dialogActs = acts;
+    dialogFocus = 0;
+    renderActs();
+  }
+  function renderActs() {
+    var box = dlgEl('speedtest-actions');
+    if (!box) return;
+    var names = {
+      again: 'Повторить',
+      close: 'Закрыть',
+      cancel: 'Отменить'
+    };
+    var html = '';
+    for (var i = 0; i < dialogActs.length; i++) {
+      html += '<button type="button" class="speedtest-act' + (i === dialogFocus ? ' active' : '') + '" data-act="' + dialogActs[i] + '">' + names[dialogActs[i]] + '</button>';
+    }
+    box.innerHTML = html;
+  }
+  function openDialog() {
+    ensureDialog().classList.remove('hidden');
+    dialogOpenedAt = Date.now();
+  }
+  function closeDialog() {
+    if (dialog) dialog.classList.add('hidden');
+    if (isRunning) {
+      cancelled = true;
+      if (abortController) abortController.abort();
+    }
+  }
+  function setLine(n, name, value) {
+    var line = dlgEl('speedtest-line-' + n);
+    if (!line) return;
+    if (name !== null) line.querySelector('.speedtest-name').textContent = name;
+    line.querySelector('.speedtest-val').textContent = value;
+  }
+  function setNote(text, isError) {
+    var note = dlgEl('speedtest-note');
+    if (!note) return;
+    note.textContent = text;
+    note.classList.toggle('is-error', !!isError);
   }
   function setClientLineVisible(visible) {
-    var clientEl = getEl('speedtest-client');
-    if (clientEl) clientEl.style.display = visible ? '' : 'none';
+    var line = dlgEl('speedtest-line-2');
+    if (line) line.style.display = visible ? '' : 'none';
+  }
+  function updateSpeedtestStatus(type, status) {
+    if (type === 'client') setLine(2, null, status);else setLine(1, null, status);
+    if (isRunning) setNote(type === 'client' ? 'Этап 2 из 2' : type === 'torrserver' ? 'Этап 1 из 2' : 'Идёт замер');
   }
   function showDirectResult(result, totalTime) {
-    var resultsDiv = getEl('speedtest-results');
-    var torrEl = getEl('speedtest-torrserver');
-    var totalEl = getEl('speedtest-total');
-    if (resultsDiv) resultsDiv.style.display = 'block';
-    setClientLineVisible(false);
-    if (torrEl) torrEl.innerHTML = 'TorrServer → Клиент: ' + result.speedMbps;
-    if (totalEl) {
-      var mb = (result.bytesReceived / (1024 * 1024)).toFixed(0);
-      totalEl.innerHTML = 'Общее время: ' + formatTime(totalTime) + ' | Получено: ' + mb + ' из 200 MB' + (result.timeoutReached ? ' (остановлено по таймауту 20 с)' : '');
-    }
-    var statusEl = getEl('speedtest-status');
-    if (statusEl) statusEl.style.display = 'none';
-    setTimeout(revealResults, 0);
+    setLine(1, 'TorrServer → Клиент', result.speedMbps);
+    var mb = (result.bytesReceived / (1024 * 1024)).toFixed(0);
+    setNote('Общее время: ' + formatTime(totalTime) + ' · получено ' + mb + ' из 200 MB' + (result.timeoutReached ? ' (остановлено по таймауту 20 с)' : ''));
   }
   function showResults(torrResult, clientResult, totalTime) {
-    var resultsDiv = getEl('speedtest-results');
-    var torrEl = getEl('speedtest-torrserver');
-    var clientEl = getEl('speedtest-client');
-    var totalEl = getEl('speedtest-total');
-    if (resultsDiv) resultsDiv.style.display = 'block';
-    setClientLineVisible(true);
-    if (torrEl) torrEl.innerHTML = 'TorrServer → TorrStream: ' + torrResult.speedMbps;
-    if (clientEl) clientEl.innerHTML = 'TorrStream → Клиент: ' + clientResult.speedMbps;
-    if (totalEl) totalEl.innerHTML = 'Общее время: ' + formatTime(totalTime) + ' | Тест: 200 MB';
-    var statusEl = getEl('speedtest-status');
-    if (statusEl) statusEl.style.display = 'none';
-    setTimeout(revealResults, 0);
+    setLine(1, 'TorrServer → TorrStream', torrResult.speedMbps);
+    setLine(2, null, clientResult.speedMbps);
+    setNote('Общее время: ' + formatTime(totalTime) + ' · тест 200 MB');
   }
   function showError(error) {
-    var resultsDiv = getEl('speedtest-results');
-    var torrEl = getEl('speedtest-torrserver');
-    var clientEl = getEl('speedtest-client');
-    var totalEl = getEl('speedtest-total');
-    if (resultsDiv) resultsDiv.style.display = 'block';
     setClientLineVisible(!runningDirect);
-    if (torrEl) torrEl.innerHTML = error.message;
-    if (clientEl) clientEl.innerHTML = '--';
-    if (totalEl) totalEl.innerHTML = 'Ошибка замера';
-    var statusEl = getEl('speedtest-status');
-    if (statusEl) statusEl.style.display = 'none';
-    if (resultsDiv) resultsDiv.style.borderColor = '#ff4e4e';
-    setTimeout(revealResults, 0);
-    setTimeout(function () {
-      if (resultsDiv) resultsDiv.style.borderColor = '#4a9eff';
-    }, 3000);
+    setLine(1, null, '—');
+    setLine(2, null, '—');
+    setNote(error.message, true);
   }
   function runSpeedTest(_x6) {
     return _runSpeedTest.apply(this, arguments);
@@ -297,46 +316,27 @@ var SpeedTest = function () {
         tsLog('Тест уже выполняется');
         return false;
       }
+      lastUrl = torrServerUrl || '';
+      cancelled = false;
+      runningDirect = isDirectMode();
+      openDialog();
+      setClientLineVisible(!runningDirect);
+      setLine(1, runningDirect ? 'TorrServer → Клиент' : 'TorrServer → TorrStream', '—');
+      setLine(2, null, '—');
       if (!torrServerUrl || torrServerUrl.trim() === '') {
-        showError(new Error('URL TorrServer не задан'));
+        showError(new Error('Укажите адрес TorrServer'));
+        setActs(['close']);
         return false;
       }
       torrServerUrl = torrServerUrl.trim().replace(/\/$/, '');
       isRunning = true;
-      runningDirect = isDirectMode();
       var startTotalTime = performance.now();
-      var resultsDiv = getEl('speedtest-results');
-      var statusEl = getEl('speedtest-status');
-      if (resultsDiv) {
-        resultsDiv.style.display = 'block';
-        resultsDiv.style.borderColor = '#4a9eff';
-        var torrEl = getEl('speedtest-torrserver');
-        var clientEl = getEl('speedtest-client');
-        setClientLineVisible(!runningDirect);
-        if (torrEl) torrEl.innerHTML = runningDirect ? 'TorrServer → Клиент: -- Mbps' : 'TorrServer → TorrStream: -- Mbps';
-        if (clientEl) clientEl.innerHTML = 'TorrStream → Клиент: -- Mbps';
-      }
-      if (!statusEl) {
-        statusEl = document.createElement('div');
-        statusEl.id = 'speedtest-status';
-        statusEl.style.cssText = 'margin-top: 10px; font-size: 12px; color: #ffd966;';
-        if (resultsDiv && resultsDiv.parentNode) {
-          resultsDiv.parentNode.insertBefore(statusEl, resultsDiv.nextSibling);
-        }
-      }
-      statusEl.style.display = 'none';
-      statusEl.innerHTML = runningDirect ? 'Замер TorrServer → Клиент: 0%' : 'Замер TorrServer → TorrStream: 0%';
-      var btn = getEl('speedtest-btn');
-      var originalBtnText = btn ? btn.innerHTML : '';
-      if (btn) {
-        btn.innerHTML = runningDirect ? 'Замер… 0%' : 'Замер 1/2… 0%';
-        btn.disabled = true;
-        btn.style.opacity = '0.6';
-      }
-      revealResults();
+      setActs(['cancel']);
+      updateSpeedtestStatus(runningDirect ? 'direct' : 'torrserver', '0%');
       try {
         if (runningDirect) {
           var directResult = yield measureTorrServerToClient(torrServerUrl);
+          if (cancelled) throw new Error('Тест прерван');
           var directTime = performance.now() - startTotalTime;
           if (!(directResult.bytesReceived > 0)) throw new Error('Не удалось загрузить тестовый файл');
           showDirectResult(directResult, directTime);
@@ -348,12 +348,13 @@ var SpeedTest = function () {
           return true;
         }
         var torrResult = yield measureTorrServerToServer(torrServerUrl);
-        if (!isRunning) {
+        if (cancelled) {
           throw new Error('Тест прерван');
         }
-        statusEl.innerHTML = 'Замер TorrStream → Клиент: 0%';
-        setButtonProgress('client', '0%');
+        setLine(1, null, torrResult.speedMbps);
+        updateSpeedtestStatus('client', '0%');
         var clientResult = yield measureServerToClient();
+        if (cancelled) throw new Error('Тест прерван');
         var totalTime = performance.now() - startTotalTime;
         showResults(torrResult, clientResult, totalTime);
         tsLog('SpeedTest завершен:', {
@@ -363,19 +364,17 @@ var SpeedTest = function () {
         });
         return true;
       } catch (error) {
+        if (cancelled) {
+          tsLog('SpeedTest прерван');
+          return false;
+        }
         console.error('❌ SpeedTest ошибка:', error);
         showError(error);
         return false;
       } finally {
         isRunning = false;
-        if (btn) {
-          btn.innerHTML = originalBtnText || 'Замерить скорость';
-          btn.disabled = false;
-          btn.style.opacity = '1';
-        }
-        var statusFinal = getEl('speedtest-status');
-        if (statusFinal) statusFinal.style.display = 'none';
         abortController = null;
+        setActs(['again', 'close']);
       }
     });
     return _runSpeedTest.apply(this, arguments);

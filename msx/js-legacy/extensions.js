@@ -2608,33 +2608,27 @@
     el.textContent = text || '';
     el.classList.toggle('is-error', !!isError);
   }
-  var TILE_COLORS = ['#2b7fff', '#ff4d5e', '#8e5cf7', '#16a37a', '#f08a24', '#e0447c', '#1fa0c4', '#6b7a8f'];
-  function tileColor(name) {
-    var h = 0;
-    name = String(name || '');
-    for (var i = 0; i < name.length; i++) h = h * 31 + name.charCodeAt(i) >>> 0;
-    return TILE_COLORS[h % TILE_COLORS.length];
-  }
   function tileIcon(name) {
     var letter = String(name || '?').replace(/^[^0-9A-Za-zА-Яа-яЁё]+/, '').charAt(0).toUpperCase() || '?';
-    return '<span class="ext-tile-icon" style="background-color:' + tileColor(name) + '">' + esc(letter) + '</span>';
+    return '<span class="ext-tile-icon">' + esc(letter) + '</span>';
   }
   function pluginTitle(p) {
     return p.name || nameFromUrl(p.url);
   }
-  function tileName(name) {
-    return '<span class="ext-tile-name marquee-text"><span>' + esc(name) + '</span></span>';
+  function extRow(attrs, cls, title, desc, holdable) {
+    return '<div class="checkbox-container clock-zone-row ext-row' + cls + '">' + '<button type="button" class="ext-row-btn" ' + attrs + ' aria-label="' + esc(title) + '"></button>' + '<span>' + esc(title) + (desc ? '<small class="setting-desc">' + esc(desc) + '</small>' : '') + '</span>' + (holdable ? '<span class="ext-holdbar"><i></i></span>' : '') + '</div>';
   }
   function renderSettings() {
     var box = document.getElementById('extensions-installed');
     if (!box) return;
     var f = document.querySelector('.focused');
     var focusId = f && box.contains(f) ? f.getAttribute('data-ext-id') || 'add' : '';
-    var html = '<button class="settings-chip ext-tile add" data-ext-add="1">' + '<span class="ext-tile-box"><span class="ext-plus">+</span></span>' + tileName('Добавить') + '</button>';
+    var html = extRow('data-ext-add="1"', '', 'Добавить расширение', 'По ссылке на файл .js', false);
     for (var i = 0; i < plugins.length; i++) {
       var p = plugins[i];
-      var sub = p.error ? '⚠ Ошибка' : p.enabled ? p.version ? 'Версия ' + p.version : 'Включено' : 'Выключено';
-      html += '<button class="settings-chip ext-tile' + (p.enabled ? '' : ' is-off') + (p.error ? ' has-error' : '') + '" data-ext-id="' + esc(p.id) + '" title="' + esc(p.description || p.url) + '">' + '<span class="ext-tile-box">' + tileIcon(pluginTitle(p)) + '<span class="ext-tile-sub">' + esc(sub) + '</span>' + '<span class="ext-holdbar"><i></i></span></span>' + tileName(pluginTitle(p)) + '</button>';
+      var sub = p.error ? '⚠ Ошибка' : p.enabled ? p.version ? 'Включено · версия ' + p.version : 'Включено' : 'Выключено';
+      if (p.description) sub += ' · ' + p.description;
+      html += extRow('data-ext-id="' + esc(p.id) + '"', (p.enabled ? '' : ' is-off') + (p.error ? ' has-error' : ''), pluginTitle(p), sub, true);
     }
     box.innerHTML = html;
     renderCatalog();
@@ -2644,15 +2638,18 @@
       window.focusEl(again || box.querySelector('[data-ext-add]'));
     }
   }
+  function catalogMessage(box, text) {
+    box.innerHTML = '<div class="checkbox-container ext-row ext-row-note"><span>' + text + '</span></div>';
+  }
   function renderCatalog() {
     var box = document.getElementById('extensions-catalog');
     if (!box) return;
     if (!catalogCache) {
-      box.innerHTML = '<p class="settings-lead">Загрузка…</p>';
+      catalogMessage(box, 'Загрузка…');
       return;
     }
     if (!catalogCache.length) {
-      box.innerHTML = '<p class="settings-lead">Каталог недоступен.</p>';
+      catalogMessage(box, 'Каталог недоступен.');
       return;
     }
     var f = document.querySelector('.focused');
@@ -2661,7 +2658,7 @@
     for (var i = 0; i < catalogCache.length; i++) {
       var c = catalogCache[i];
       var installed = !!findPlugin(pluginIdFor(c.url));
-      html += '<button class="settings-chip ext-tile' + (installed ? ' is-installed' : '') + '" data-ext-catalog="' + i + '" title="' + esc(c.description) + '">' + '<span class="ext-tile-box">' + tileIcon(c.name) + '<span class="ext-tile-sub">' + (installed ? '✓ Установлено' : 'Установить') + '</span></span>' + tileName(c.name) + '</button>';
+      html += extRow('data-ext-catalog="' + i + '"', installed ? ' is-installed' : '', c.name, (installed ? '✓ Установлено' : 'Установить') + (c.description ? ' · ' + c.description : ''), false);
     }
     box.innerHTML = html;
     if (focusIdx !== null && typeof window.focusEl === 'function') {
@@ -2756,7 +2753,7 @@
     }
     saveList();
     renderSettings();
-    setStatus(n ? 'Выключено расширений: ' + n + '. Включить — ОК на плитке' : 'Включённых расширений нет');
+    setStatus(n ? 'Выключено расширений: ' + n + '. Включить — ОК на строке расширения' : 'Включённых расширений нет');
   }
   var suspended = null;
   function suspendInSettings(on) {
@@ -3008,7 +3005,7 @@
     }
     if (currentScreen() !== 'config') return false;
     var f = document.querySelector('.focused');
-    if (!f || !f.classList.contains('ext-tile') || !f.hasAttribute('data-ext-id')) return false;
+    if (!f || !f.classList.contains('ext-row-btn') || !f.hasAttribute('data-ext-id')) return false;
     if (typeof isAppleRemote === 'function' && isAppleRemote()) return false;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -3070,32 +3067,11 @@
       if (err) setStatus(err, true);
     }
   }
-  function keepTileVisible(tile) {
-    if (typeof window.scrollRowToCard === 'function') window.scrollRowToCard(tile);
-  }
-  function watchTileFocus(row) {
-    if (!row || !window.MutationObserver) return;
-    new MutationObserver(function (list) {
-      for (var i = 0; i < list.length; i++) {
-        var t = list[i].target;
-        if (t.parentNode === row && t.classList.contains('focused')) {
-          keepTileVisible(t);
-          return;
-        }
-      }
-    }).observe(row, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['class']
-    });
-  }
   function setupSettings() {
     var tab = document.getElementById('extensions-tab-content');
     if (!tab) return;
-    watchTileFocus(document.getElementById('extensions-installed'));
     var offAll = document.getElementById('extensions-disable-all');
     if (offAll) offAll.addEventListener('click', disableAll);
-    watchTileFocus(document.getElementById('extensions-catalog'));
     tab.addEventListener('click', onSettingsClick);
     window.addEventListener('keyup', onKeyUp, true);
     if (noExtensions()) setStatus('Расширения отключены: в адресе страницы ?noext=1', true);

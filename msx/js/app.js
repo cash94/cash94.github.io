@@ -2238,61 +2238,83 @@ function setupAutoFullscreen() {
 
 // ==================== ФИЛЬТРЫ ПОИСКА ПО УМОЛЧАНИЮ ====================
 /**
- * Раздел «Прочее → Фильтры поиска по умолчанию»: три ряда кнопок — сортировка,
- * качество (можно несколько), тип видео. Списки значений — те же, что у панели
- * фильтров (torrents.js), чтобы настройка не разошлась с самими фильтрами.
+ * «Прочее»: фильтры поиска по умолчанию — три строки выбора, как «Часовой
+ * пояс» (setupChoiceRow): сортировка, качество (можно несколько — select
+ * multiple, как языки онлайн-субтитров), тип видео. Списки значений — те же,
+ * что у панели фильтров (torrents.js), чтобы настройка не разошлась с самими
+ * фильтрами.
  *
  * Новое значение по умолчанию сразу становится и текущим фильтром: иначе,
  * выбрав здесь «1080p», человек увидел бы в поиске всё подряд до первого
  * нажатия «Сбросить».
  */
 function setupSearchFilterDefaults() {
-  var box = getEl('search-filter-defaults');
-  if (!box || typeof window.getSearchFilterDefaults !== 'function') return;
+  if (typeof window.getSearchFilterDefaults !== 'function') return;
 
   var groups = [
-    { key: 'sort', title: 'Сортировка', options: window.SORT_OPTIONS },
-    { key: 'quality', title: 'Качество', hint: 'можно выбрать несколько', options: window.QUALITY_OPTIONS },
-    { key: 'videotype', title: 'Тип видео', options: window.VIDEOTYPE_OPTIONS }
+    { key: 'sort', options: window.SORT_OPTIONS },
+    { key: 'quality', options: window.QUALITY_OPTIONS },
+    { key: 'videotype', options: window.VIDEOTYPE_OPTIONS }
   ];
-
-  var html = '';
-  for (var g = 0; g < groups.length; g++) {
-    var grp = groups[g];
-    html += '<div class="settings-field">' +
-      '<div class="field-label">' + grp.title + (grp.hint ? ' <span class="field-hint">— ' + grp.hint + '</span>' : '') + '</div>' +
-      '<div class="settings-chips" data-group="' + grp.key + '">';
-    for (var i = 0; i < grp.options.length; i++) {
-      var o = grp.options[i];
-      html += '<button class="settings-chip" data-group="' + grp.key + '" data-value="' + o.value + '">' + o.label + '</button>';
-    }
-    html += '</div></div>';
-  }
-  box.innerHTML = html;
+  var rows = [];
 
   function render() {
     var d = window.getSearchFilterDefaults();
     var qualityList = window.parseQualityFilter(d.quality);
-    var chips = box.querySelectorAll('.settings-chip');
-    for (var i = 0; i < chips.length; i++) {
-      var c = chips[i], grp = c.dataset.group, val = c.dataset.value, on;
-      if (grp === 'quality') on = (val === 'all') ? !qualityList.length : qualityList.indexOf(val) !== -1;
-      else on = d[grp] === val;
-      c.classList.toggle('active', on);
+    for (var r = 0; r < rows.length; r++) {
+      var key = rows[r].key, select = rows[r].select, label = '';
+      for (var i = 0; i < select.options.length; i++) {
+        var o = select.options[i], on;
+        if (key === 'quality') on = (o.value === 'all') ? !qualityList.length : qualityList.indexOf(o.value) !== -1;
+        else on = d[key] === o.value;
+        o.selected = on;
+        if (on && key !== 'quality') label = o.textContent;
+      }
+      if (key === 'quality') label = window.qualityFilterLabel(d.quality);
+      if (rows[r].value) rows[r].value.textContent = label;
     }
   }
 
-  box.addEventListener('click', function (e) {
-    var chip = e.target.closest ? e.target.closest('.settings-chip') : null;
-    if (!chip) return;
-    var grp = chip.dataset.group, val = chip.dataset.value;
-    var d = window.getSearchFilterDefaults();
-    if (grp === 'quality') d.quality = window.toggleQualityFilterValue(d.quality, val);
-    else d[grp] = val;
-    window.saveSearchFilterDefaults(d);
-    window.applySearchFilterDefaults(grp);
-    if (typeof syncSearchFilterButtons === 'function') syncSearchFilterButtons();
-    render();
+  // Какое значение качества переключили: окно (control.js:
+  // toggleCustomFilterMenuOption) меняет одну галочку и шлёт change.
+  // Считаем через toggleQualityFilterValue — «Все» снимает остальные, все
+  // качества разом становятся «Все»; render() возвращает галочки как надо
+  function toggledQuality(select, d) {
+    var list = window.parseQualityFilter(d.quality);
+    for (var i = 0; i < select.options.length; i++) {
+      var o = select.options[i];
+      var was = (o.value === 'all') ? !list.length : list.indexOf(o.value) !== -1;
+      if (was !== o.selected) return o.value;
+    }
+    return null;
+  }
+
+  groups.forEach(function (grp) {
+    var btn = getEl('search-default-' + grp.key + '-btn');
+    var select = getEl('search-default-' + grp.key + '-select');
+    if (!btn || !select || !grp.options) return;
+    grp.options.forEach(function (o) {
+      var opt = document.createElement('option');
+      opt.value = o.value;
+      opt.textContent = o.label;
+      select.appendChild(opt);
+    });
+    rows.push({ key: grp.key, select: select, value: getEl('search-default-' + grp.key + '-value') });
+    select.addEventListener('change', function () {
+      var d = window.getSearchFilterDefaults();
+      if (grp.key === 'quality') {
+        var v = toggledQuality(select, d);
+        if (v === null) return;
+        d.quality = window.toggleQualityFilterValue(d.quality, v);
+      } else {
+        d[grp.key] = select.value;
+      }
+      window.saveSearchFilterDefaults(d);
+      window.applySearchFilterDefaults(grp.key);
+      if (typeof syncSearchFilterButtons === 'function') syncSearchFilterButtons();
+      render();
+    });
+    setupChoiceRow(btn, select);
   });
 
   render();
@@ -3382,28 +3404,11 @@ function setupSpeedTest() {
       ? window.torrServerUrlFromField()
       : (torrserverUrlInput ? torrserverUrlInput.value.trim() : '');
 
-    if (!torrServerUrl) {
-      var resultsDiv = getEl('speedtest-results');
-      var torrEl = getEl('speedtest-torrserver');
-      if (resultsDiv) resultsDiv.style.display = 'block';
-      if (torrEl) torrEl.innerHTML = '❌ Укажите URL TorrServer';
-      setTimeout(function () {
-        if (torrEl && torrEl.innerHTML === '❌ Укажите URL TorrServer') {
-          torrEl.innerHTML = 'TorrServer → Сервер: -- Mbps';
-        }
-      }, 3000);
-      return;
-    }
-
+    // Окно замера (speedtest.js) показывает и пустой адрес, и ошибки
     if (typeof SpeedTest !== 'undefined' && SpeedTest.run) {
       await SpeedTest.run(torrServerUrl);
     } else {
       console.error('❌ Модуль SpeedTest не загружен');
-      var resultsDiv = getEl('speedtest-results');
-      if (resultsDiv) {
-        resultsDiv.style.display = 'block';
-        resultsDiv.innerHTML = '<div style="color: #ff4e4e;">❌ Модуль замера скорости не загружен. Обновите страницу.</div>';
-      }
     }
   });
 }
