@@ -10625,7 +10625,7 @@ html.apple-device {
    клики насквозь (pointer-events: none). Пульт фокусирует этот input, и его
    .focused — это подсветка всей строки. */
 #config-screen .checkbox-container input,
-#config-screen #home-clock-zone-button {
+#config-screen .clock-zone-row > button {
   position: absolute;
   top: 0;
   left: 0;
@@ -10644,14 +10644,14 @@ html.apple-device {
 }
 
 #config-screen .checkbox-container input:hover,
-#config-screen #home-clock-zone-button:hover {
+#config-screen .clock-zone-row > button:hover {
   background: rgba(255, 255, 255, 0.03);
 }
 
 /* Кольцо внутрь, а не наружу: снаружи оно легло бы на соседние строки */
 #config-screen .checkbox-container input.focused,
-#config-screen #home-clock-zone-button.focused,
-#config-screen #home-clock-zone-button:focus {
+#config-screen .clock-zone-row > button.focused,
+#config-screen .clock-zone-row > button:focus {
   background: rgba(255, 255, 255, 0.06);
   box-shadow: inset 0 0 0 2px var(--focus-color, #ff8c00) !important;
 }

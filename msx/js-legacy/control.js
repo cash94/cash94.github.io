@@ -2099,7 +2099,7 @@ var ScreenStrategies = {
     },
     onOk: function (f) {
       if (!belongsToScreen(f, 'config')) return this.ensureFocus(true);
-      if (f.id === 'home-clock-zone-button') {
+      if (isChoiceRowButton(f)) {
         f.click();
         return true;
       }
@@ -4632,7 +4632,7 @@ function renderCustomFilterMenu() {
   for (var i = 0; i < opts.length; i++) {
     var o = opts[i],
       cls = i === customFilterMenuState.index ? 'custom-filter-option active' : 'custom-filter-option',
-      sel = String(o.value) === String(customFilterMenuState.value) ? ' ✓' : '';
+      sel = (customFilterMenuState.multi ? customFilterMenuState.selectEl.options[i].selected : String(o.value) === String(customFilterMenuState.value)) ? ' ✓' : '';
     if (sel && customFilterMenuState.trigger) sel = '<span aria-hidden="true">✓</span>';
     html.push('<div class="' + cls + '" data-index="' + i + '">' + o.label + sel + '</div>');
   }
@@ -4673,6 +4673,7 @@ function applyCustomFilterMenuSelection() {
     c = o[i],
     trigger = customFilterMenuState.trigger;
   if (!c) return false;
+  if (customFilterMenuState.multi) return toggleCustomFilterMenuOption(s, i);
   s.value = String(c.value);
   try {
     var e = document.createEvent('Event');
@@ -4684,6 +4685,21 @@ function applyCustomFilterMenuSelection() {
   try {
     focusEl(trigger || s);
   } catch (e) {}
+  return true;
+}
+function toggleCustomFilterMenuOption(s, i) {
+  var opt = s.options[i],
+    count = 0;
+  if (!opt) return false;
+  for (var k = 0; k < s.options.length; k++) if (s.options[k].selected) count++;
+  if (opt.selected && count <= 1) return true;
+  opt.selected = !opt.selected;
+  try {
+    var e = document.createEvent('Event');
+    e.initEvent('change', true, true);
+    s.dispatchEvent(e);
+  } catch (e) {}
+  renderCustomFilterMenu();
   return true;
 }
 function isBestTorrentsOpen() {
@@ -4720,7 +4736,8 @@ function openNativeSearchControl(el, trigger) {
     customFilterMenuState = {
       selectEl: el,
       trigger: trigger,
-      title: trigger ? 'Часовой пояс' : t,
+      multi: !!el.multiple,
+      title: trigger ? trigger.getAttribute('data-menu-title') || 'Часовой пояс' : t,
       options: o,
       index: idx,
       value: el.value
@@ -4745,6 +4762,9 @@ function openNativeSearchControl(el, trigger) {
     el.click();
   } catch (e) {}
   return true;
+}
+function isChoiceRowButton(el) {
+  return !!(el && el.tagName === 'BUTTON' && el.parentNode && el.parentNode.classList && el.parentNode.classList.contains('clock-zone-row'));
 }
 function addClockZoneDialogClose(menu) {
   if (menu.querySelector('.clock-zone-dialog-close')) return;
@@ -4852,7 +4872,7 @@ function setupFocusRescue() {
         if (a && a.classList.contains('clock-zone-dialog-close')) a.click();else applyCustomFilterMenuSelection();
         return;
       }
-      if (s === 'config' && a && a.id === 'home-clock-zone-button') {
+      if (s === 'config' && isChoiceRowButton(a)) {
         if (!okRepeat) a.click();
         return;
       }

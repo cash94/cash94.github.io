@@ -2354,7 +2354,7 @@ var ScreenStrategies = {
         },
         onOk: function (f) {
             if (!belongsToScreen(f, 'config')) return this.ensureFocus(true);
-            if (f.id === 'home-clock-zone-button') {
+            if (isChoiceRowButton(f)) {
                 f.click();
                 return true;
             }
@@ -5579,7 +5579,7 @@ function renderCustomFilterMenu() {
     te.textContent = customFilterMenuState.title || 'Выбор';
     var html = [], opts = customFilterMenuState.options;
     for (var i = 0; i < opts.length; i++) {
-        var o = opts[i], cls = (i === customFilterMenuState.index) ? 'custom-filter-option active' : 'custom-filter-option', sel = (String(o.value) === String(customFilterMenuState.value)) ? ' ✓' : '';
+        var o = opts[i], cls = (i === customFilterMenuState.index) ? 'custom-filter-option active' : 'custom-filter-option', sel = (customFilterMenuState.multi ? customFilterMenuState.selectEl.options[i].selected : String(o.value) === String(customFilterMenuState.value)) ? ' ✓' : '';
         if (sel && customFilterMenuState.trigger) sel = '<span aria-hidden="true">✓</span>';
         html.push('<div class="' + cls + '" data-index="' + i + '">' + o.label + sel + '</div>');
     }
@@ -5589,7 +5589,19 @@ function renderCustomFilterMenu() {
 function closeCustomFilterMenu() { var m = getEl('custom-filter-menu'); if (m) m.classList.add('hidden'); customFilterMenuState = null; return true; }
 function scrollToActiveFilterOption() { var ao = document.querySelector('.custom-filter-option.active'), oc = getEl('custom-filter-menu-options'); if (!ao || !oc) return; var cr = oc.getBoundingClientRect(), or = ao.getBoundingClientRect(), st = oc.scrollTop, ot = or.top - cr.top; if (ot < 0) oc.scrollTop = st + ot - 10; else if (ot + or.height > cr.height) oc.scrollTop = st + (ot + or.height - cr.height) + 10; }
 function moveCustomFilterMenu(d) { if (!customFilterMenuState || !customFilterMenuState.options.length) return true; var l = customFilterMenuState.options.length, n = customFilterMenuState.index + d; if (n < 0 || n >= l) return true; customFilterMenuState.index = n; renderCustomFilterMenu(); setTimeout(scrollToActiveFilterOption, 10); return true; }
-function applyCustomFilterMenuSelection() { if (!customFilterMenuState || !customFilterMenuState.selectEl) return false; var s = customFilterMenuState.selectEl, o = customFilterMenuState.options, i = customFilterMenuState.index, c = o[i], trigger = customFilterMenuState.trigger; if (!c) return false; s.value = String(c.value); try { var e = document.createEvent('Event'); e.initEvent('change', true, true); s.dispatchEvent(e); } catch (e) { } if (!trigger && typeof window.getCurrentSearchMode === 'function') window.getCurrentSearchMode(); closeCustomFilterMenu(); try { focusEl(trigger || s); } catch (e) { } return true; }
+function applyCustomFilterMenuSelection() { if (!customFilterMenuState || !customFilterMenuState.selectEl) return false; var s = customFilterMenuState.selectEl, o = customFilterMenuState.options, i = customFilterMenuState.index, c = o[i], trigger = customFilterMenuState.trigger; if (!c) return false; if (customFilterMenuState.multi) return toggleCustomFilterMenuOption(s, i); s.value = String(c.value); try { var e = document.createEvent('Event'); e.initEvent('change', true, true); s.dispatchEvent(e); } catch (e) { } if (!trigger && typeof window.getCurrentSearchMode === 'function') window.getCurrentSearchMode(); closeCustomFilterMenu(); try { focusEl(trigger || s); } catch (e) { } return true; }
+/* select multiple (языки онлайн-субтитров): OK ставит или снимает галочку, окно
+   остаётся открытым — закрыть «Назад» или крестиком. Последнюю галочку не снять */
+function toggleCustomFilterMenuOption(s, i) {
+    var opt = s.options[i], count = 0;
+    if (!opt) return false;
+    for (var k = 0; k < s.options.length; k++) if (s.options[k].selected) count++;
+    if (opt.selected && count <= 1) return true;
+    opt.selected = !opt.selected;
+    try { var e = document.createEvent('Event'); e.initEvent('change', true, true); s.dispatchEvent(e); } catch (e) { }
+    renderCustomFilterMenu();
+    return true;
+}
 function isBestTorrentsOpen() { return !!(window.BestTorrents && BestTorrents.isOpen()); }
 function isEpisodePickerOpen() { return !!(window.EpisodePicker && EpisodePicker.isOpen()); }
 // Стрелки в окне серий — через тот же пропускник шагов, что у остальных лент
@@ -5604,7 +5616,7 @@ function openNativeSearchControl(el, trigger) {
         var fg = el.closest('.filter-group'), tl = fg ? fg.querySelector('.filter-label') : null, t = (tl && tl.textContent ? tl.textContent.trim() : 'Выбор'), o = [];
         for (var i = 0; i < el.options.length; i++) o.push({ value: el.options[i].value, label: el.options[i].textContent || el.options[i].label || el.options[i].value });
         var idx = 0; for (var j = 0; j < o.length; j++) if (String(o[j].value) === String(el.value)) { idx = j; break; } if (idx < 0) idx = 0;
-        customFilterMenuState = { selectEl: el, trigger: trigger, title: trigger ? 'Часовой пояс' : t, options: o, index: idx, value: el.value };
+        customFilterMenuState = { selectEl: el, trigger: trigger, multi: !!el.multiple, title: trigger ? (trigger.getAttribute('data-menu-title') || 'Часовой пояс') : t, options: o, index: idx, value: el.value };
         var m = ensureCustomFilterMenu();
         m.classList.toggle('clock-zone-dialog', !!trigger);
         m.classList.remove('hidden');
@@ -5616,6 +5628,12 @@ function openNativeSearchControl(el, trigger) {
         return true;
     }
     focusEl(el, { nativeFocus: true }); try { el.focus(); } catch (e) { } try { el.click(); } catch (e) { } return true;
+}
+
+/** Кнопка строки выбора в настройках (часовой пояс, размер и язык субтитров) */
+function isChoiceRowButton(el) {
+    return !!(el && el.tagName === 'BUTTON' && el.parentNode && el.parentNode.classList &&
+        el.parentNode.classList.contains('clock-zone-row'));
 }
 
 function addClockZoneDialogClose(menu) {
@@ -5704,7 +5722,7 @@ function setupFocusRescue() {
                 else applyCustomFilterMenuSelection();
                 return;
             }
-            if (s === 'config' && a && a.id === 'home-clock-zone-button') {
+            if (s === 'config' && isChoiceRowButton(a)) {
                 if (!okRepeat) a.click();
                 return;
             }

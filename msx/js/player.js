@@ -7268,8 +7268,10 @@ function toggleSubtitlesPanel() { return togglePlayerPanel('subtitles'); }
 var ONLINE_SUBS_LANGS = [
   { code: 'ru', os: 'rus', label: 'Русские' },
   { code: 'uk', os: 'ukr', label: 'Украинские' },
+  { code: 'bg', os: 'bul', label: 'Болгарские' },
   { code: 'en', os: 'eng', label: 'Английские' }
 ];
+var ONLINE_SUBS_LANG_KEY = 'onlineSubsLang';  // языки из «Настройки → Плеер» через запятую, по умолчанию русские
 var ONLINE_SUBS_PER_LANG = 15;        // строк списка на язык
 var ONLINE_SUBS_STEP_SEC = 0.5;       // шаг «раньше / позже»
 var ONLINE_SUBS_TICK_MS = 200;
@@ -7289,6 +7291,27 @@ function onlineSubsLang(code) {
   }
   return null;
 }
+
+/** Языки онлайн-субтитров из настроек: элементы ONLINE_SUBS_LANGS в их порядке, хотя бы один */
+function getOnlineSubsLangs() {
+  var saved = '';
+  try { saved = localStorage.getItem(ONLINE_SUBS_LANG_KEY) || ''; } catch (e) { }
+  var codes = saved.split(',');
+  var out = ONLINE_SUBS_LANGS.filter(function (l) { return codes.indexOf(l.code) !== -1; });
+  return out.length ? out : [ONLINE_SUBS_LANGS[0]];
+}
+
+/** codes — массив кодов; пустой не сохраняем (без языка искать нечего) */
+function setOnlineSubsLangs(codes) {
+  var langs = ONLINE_SUBS_LANGS.filter(function (l) { return codes.indexOf(l.code) !== -1; });
+  if (!langs.length) return;
+  try { localStorage.setItem(ONLINE_SUBS_LANG_KEY, langs.map(function (l) { return l.code; }).join(',')); } catch (e) { }
+  // Найденный список был на прежних языках — при следующем открытии искать заново
+  if (!OnlineSubs.searching) OnlineSubs.list = null;
+}
+window.ONLINE_SUBS_LANGS = ONLINE_SUBS_LANGS;
+window.getOnlineSubsLangs = getOnlineSubsLangs;
+window.setOnlineSubsLangs = setOnlineSubsLangs;
 
 /**
  * Что искать для файла: {tmdbId, type: 'movie'|'tv', season, episode} или null.
@@ -7315,10 +7338,10 @@ function getOnlineSubsTarget(hash, fileId) {
 }
 window.getOnlineSubsTarget = getOnlineSubsTarget;
 
-/** Для встроенного плеера Android: {tmdb_id, type, season, episode} или null */
+/** Для встроенного плеера Android: {tmdb_id, type, season, episode, langs} или null */
 function onlineSubsPayload(hash, fileId) {
   var t = getOnlineSubsTarget(hash, fileId);
-  return t ? { tmdb_id: t.tmdbId, type: t.type, season: t.season, episode: t.episode } : null;
+  return t ? { tmdb_id: t.tmdbId, type: t.type, season: t.season, episode: t.episode, langs: getOnlineSubsLangs().map(function (l) { return l.code; }) } : null;
 }
 
 var ONLINE_SUBS_PROXY_TIMEOUT_MS = 8000;
@@ -7396,8 +7419,9 @@ function tsdbItems(data, lang) {
   return out;
 }
 
-/** Список субтитров: [{lang, url, format, encoding, name, hi, source}] по языкам ONLINE_SUBS_LANGS */
+/** Список субтитров: [{lang, url, format, encoding, name, hi, source}] на языках из настроек */
 function searchOnlineSubs(t) {
+  var langs = getOnlineSubsLangs();
   var base = TSDB_API + 'by-tmdb/' + t.type + '/' + t.tmdbId;
   var head = t.type === 'tv' ? onlineSubsFetchJson(base + '?limit=1') : Promise.resolve(null);
   return head.then(function (info) {
@@ -7412,7 +7436,7 @@ function searchOnlineSubs(t) {
         }
       }
     } else tsdbPath = base;
-    var perLang = ONLINE_SUBS_LANGS.map(function (l) {
+    var perLang = langs.map(function (l) {
       if (!tsdbPath) return Promise.resolve({ lang: l.code, data: null });
       return onlineSubsFetchJson(tsdbPath + '?lang=' + l.code + '&limit=' + ONLINE_SUBS_PER_LANG)
         .then(function (data) { return { lang: l.code, data: data }; });
@@ -7427,8 +7451,8 @@ function searchOnlineSubs(t) {
           if (seen[s.url]) return;
           seen[s.url] = 1; list.push(s);
         };
-        for (var a = 0; a < ONLINE_SUBS_LANGS.length; a++) {
-          var lang = ONLINE_SUBS_LANGS[a], count = 0;
+        for (var a = 0; a < langs.length; a++) {
+          var lang = langs[a], count = 0;
           var own = tsdbItems(res[a].data, lang.code);
           for (var b = 0; b < own.length && count < ONLINE_SUBS_PER_LANG; b++, count++) add(own[b]);
           var subs = (osData && osData.subtitles) || [];

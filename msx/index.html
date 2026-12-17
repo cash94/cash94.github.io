@@ -127,14 +127,14 @@
       "css/flex-gap-fallback.css": "8acd2bbb",
       "css/inter.css": "4f905e88",
       "css/legacy.css": "100d5c5a",
-      "css/styles.css": "5884528f",
+      "css/styles.css": "dbcb038f",
       "css/uicons-regular-rounded.css": "feee56fb",
       "css/uicons-thin-chubby.css": "1d6159cb",
       "css/uicons-thin-rounded.css": "365fbd61",
       "js-legacy/legacy-polyfills.js": "e0e9de38",
       "js/account.js": "65c22e09",
       "js/animations.js": "f5352ec9",
-      "js/app.js": "f2b242b1",
+      "js/app.js": "92bfd39e",
       "js/best-torrents-pick.js": "cd63487a",
       "js/best-torrents.js": "b0a98d04",
       "js/catalog-idb-patch.js": "69aa346b",
@@ -146,7 +146,7 @@
       "js/catalog.js": "177bc40b",
       "js/category-banners.js": "10ce2ea1",
       "js/config.js": "b5adf269",
-      "js/control.js": "b3dbc6c3",
+      "js/control.js": "dda61bd2",
       "js/donate.js": "3066627f",
       "js/episode-picker.js": "06c66e2c",
       "js/extensions.js": "4bbab284",
@@ -158,7 +158,7 @@
       "js/perf-probe.js": "7143cc61",
       "js/player-diag.js": "e6d141e0",
       "js/player-memory-fix.js": "7888d16b",
-      "js/player.js": "bced2eeb",
+      "js/player.js": "fc198db4",
       "js/poster-db.js": "5133286b",
       "js/poster-prefetch.js": "2a856e18",
       "js/screensaver.js": "01f61cc9",
@@ -1032,12 +1032,25 @@
                   <input type="checkbox" id="auto-switch-episodes">
                   <span>Переключать серии автоматически</span>
                 </div>
-              </div>
-              <!-- Размер субтитров (player.js: SUBTITLE_SIZES, app.js:
-                   setupSubtitleSizeSetting): кнопка открывает список размеров.
-                   На Android прячется — там субтитры рисует нативный плеер -->
-              <div class="action-row" id="subtitle-size-container">
-                <button class="btn btn-primary" id="subtitle-size-btn">Размер субтитров</button>
+                <!-- Строки выбора — как «Часовой пояс» в «Прочем» (clock-zone-row):
+                     кнопка на всю строку открывает окно со списком скрытого select.
+                     Размер субтитров (player.js: SUBTITLE_SIZES, app.js:
+                     setupSubtitleSizeSetting) на Android прячется — там субтитры
+                     рисует нативный плеер -->
+                <div class="checkbox-container clock-zone-row filter-group" id="subtitle-size-container">
+                  <button type="button" id="subtitle-size-btn" data-menu-title="Размер субтитров" aria-labelledby="subtitle-size-label subtitle-size-value"></button>
+                  <span><span class="filter-label" id="subtitle-size-label">Размер субтитров</span><small class="setting-desc" id="subtitle-size-value"></small></span>
+                  <select id="subtitle-size-select" hidden></select>
+                </div>
+                <!-- Языки онлайн-субтитров (player.js: ONLINE_SUBS_LANGS, app.js:
+                     setupOnlineSubsLangSetting): несколько галочками (select multiple),
+                     ищутся только на них, в том числе во встроенном плеере Android
+                     (online_subs.langs) -->
+                <div class="checkbox-container clock-zone-row filter-group" id="online-subs-lang-container">
+                  <button type="button" id="online-subs-lang-btn" data-menu-title="Язык онлайн-субтитров" aria-labelledby="online-subs-lang-label online-subs-lang-value"></button>
+                  <span><span class="filter-label" id="online-subs-lang-label">Язык онлайн-субтитров</span><small class="setting-desc" id="online-subs-lang-value"></small></span>
+                  <select id="online-subs-lang-select" multiple hidden></select>
+                </div>
               </div>
               <div class="action-row" id="choose-player-container" hidden>
                 <button class="btn btn-primary" id="choose-player-btn">Выбрать плеер по умолчанию</button>

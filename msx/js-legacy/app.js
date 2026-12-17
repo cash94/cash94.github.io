@@ -2064,6 +2064,7 @@ function setupCheckboxes() {
   setupCheckboxWithStorage('auto-switch-episodes', 'autoSwitchEpisodes', 'autoSwitchEpisodes');
   setupApplePlayerChoice();
   setupSubtitleSizeSetting();
+  setupOnlineSubsLangSetting();
   setupAndroidAppSettings();
   if (window.AndroidJS) {
     var choosePlayerContainer = getEl('choose-player-container');
@@ -2143,20 +2144,69 @@ function setupApplePlayerChoice() {
   label();
   if (typeof window.invalidateFocusCache === 'function') window.invalidateFocusCache();
 }
+function setupOnlineSubsLangSetting() {
+  var row = getEl('online-subs-lang-container');
+  var btn = getEl('online-subs-lang-btn');
+  var select = getEl('online-subs-lang-select');
+  var value = getEl('online-subs-lang-value');
+  var langs = window.ONLINE_SUBS_LANGS;
+  if (!row || !btn || !select) return;
+  if (!langs || typeof window.setOnlineSubsLangs !== 'function') {
+    row.hidden = true;
+    return;
+  }
+  function label() {
+    var chosen = window.getOnlineSubsLangs();
+    var codes = chosen.map(function (l) {
+      return l.code;
+    });
+    for (var i = 0; i < select.options.length; i++) select.options[i].selected = codes.indexOf(select.options[i].value) !== -1;
+    if (value) value.textContent = chosen.map(function (l) {
+      return l.label;
+    }).join(', ');
+  }
+  langs.forEach(function (l) {
+    var o = document.createElement('option');
+    o.value = l.code;
+    o.textContent = l.label;
+    select.appendChild(o);
+  });
+  select.addEventListener('change', function () {
+    var codes = [];
+    for (var i = 0; i < select.options.length; i++) if (select.options[i].selected) codes.push(select.options[i].value);
+    window.setOnlineSubsLangs(codes);
+    label();
+  });
+  setupChoiceRow(btn, select);
+  label();
+}
+function setupChoiceRow(btn, select) {
+  btn.addEventListener('focus', function () {
+    if (typeof focusEl === 'function') focusEl(btn);
+  });
+  btn.addEventListener('click', function () {
+    if (typeof openNativeSearchControl !== 'function') return;
+    if (typeof focusEl === 'function') focusEl(btn);
+    openNativeSearchControl(select, btn);
+  });
+}
 function setupSubtitleSizeSetting() {
   var row = getEl('subtitle-size-container');
   var btn = getEl('subtitle-size-btn');
+  var select = getEl('subtitle-size-select');
+  var value = getEl('subtitle-size-value');
   var sizes = window.SUBTITLE_SIZES;
-  if (!row || !btn) return;
+  if (!row || !btn || !select) return;
   if (window.AndroidJS || !sizes || typeof window.setSubtitleSize !== 'function') {
     row.hidden = true;
     return;
   }
   function label() {
-    btn.textContent = 'Размер субтитров: ' + sizes[window.getSubtitleSize()].label;
+    var i = window.getSubtitleSize();
+    select.value = String(i);
+    if (value) value.textContent = sizes[i].label;
   }
   window.updateSubtitleSizeSetting = label;
-  var select = document.createElement('select');
   sizes.forEach(function (s, i) {
     var o = document.createElement('option');
     o.value = String(i);
@@ -2165,31 +2215,9 @@ function setupSubtitleSizeSetting() {
   });
   select.addEventListener('change', function () {
     window.setSubtitleSize(select.value);
-    showToast('Размер субтитров: ' + sizes[window.getSubtitleSize()].label);
-    setTimeout(function () {
-      if (typeof focusEl === 'function') focusEl(btn);
-    }, 0);
+    label();
   });
-  btn.addEventListener('click', function () {
-    if (typeof ensureCustomFilterMenu !== 'function' || typeof renderCustomFilterMenu !== 'function') return;
-    var index = window.getSubtitleSize();
-    var options = sizes.map(function (s, i) {
-      return {
-        value: String(i),
-        label: s.label
-      };
-    });
-    select.value = String(index);
-    customFilterMenuState = {
-      selectEl: select,
-      title: 'Размер субтитров',
-      options: options,
-      index: index,
-      value: select.value
-    };
-    ensureCustomFilterMenu().classList.remove('hidden');
-    renderCustomFilterMenu();
-  });
+  setupChoiceRow(btn, select);
   label();
 }
 function setupExternalPlayerCheckbox() {
