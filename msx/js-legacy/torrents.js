@@ -3622,6 +3622,7 @@ function _showDetail() {
       detailViewDiv: detailViewDiv,
       detailSubtitle: detailSubtitle
     });
+    var detailWaits = [tmdbPromise];
     tmdbPromise.then(function (tmdbData) {
       if (!tmdbData || !isOpenTorrentDetail(torrent)) return;
       detailMetaState.isTvSeries = !!tmdbData.isTvSeries;
@@ -3676,7 +3677,7 @@ function _showDetail() {
         if (addedItems.length > 0) {
           loadProgressForFileItems(addedItems, torrent.hash);
         }
-        addProgressToDetail(torrent, files).then(function (lastField) {
+        detailWaits.push(addProgressToDetail(torrent, files).then(function (lastField) {
           if (!isOpenTorrentDetail(torrent)) return;
           if (typeof updateFocusableElements === 'function') updateFocusableElements();
           if (detailAutoFocusEl && document.querySelector('.focused') === detailAutoFocusEl) {
@@ -3686,7 +3687,7 @@ function _showDetail() {
           if (playBtn && playBtn.dataset.hash) {
             preloadDetailFile(playBtn.dataset.hash, playBtn.dataset.fileId);
           }
-        });
+        }));
         tmdbPromise.then(function (tmdbData) {
           if (!tmdbData || !isOpenTorrentDetail(torrent)) return;
           if (tmdbData.cleanTitle && tmdbData.cleanTitle !== 'Без названия') titleEl.textContent = tmdbData.cleanTitle;
@@ -3699,15 +3700,35 @@ function _showDetail() {
       console.error('Ошибка:', e);
       showFilesListMessage('❌ Ошибка загрузки файлов: ' + escapeHtml(e.message), 'files-list-msg-compact files-list-msg-error');
     }
-    setTimeout(function () {
-      focusTorrentDetailStart();
+    setTimeout(focusTorrentDetailStart, 200);
+    waitTorrentDetailSettled(torrent, detailWaits).then(function () {
+      if (!isOpenTorrentDetail(torrent)) return;
       if (typeof Animations !== 'undefined' && typeof Animations.detailContentReady === 'function') {
         Animations.detailContentReady();
       }
-    }, 200);
+    });
     AppState.mediaType = '';
   });
   return _showDetail.apply(this, arguments);
+}
+function waitTorrentDetailSettled(torrent, waits) {
+  var started = Date.now();
+  var dataDone = false;
+  var done = function () {
+    dataDone = true;
+  };
+  Promise.all(waits).then(done, done);
+  return new Promise(function (resolve) {
+    (function check() {
+      var title = getEl('detail-title-text');
+      var titleHeld = !!(title && title.style.visibility === 'hidden');
+      if (dataDone && !titleHeld || Date.now() - started >= TORRENT_LOGO_WAIT_MS || !isOpenTorrentDetail(torrent)) {
+        resolve();
+        return;
+      }
+      setTimeout(check, 50);
+    })();
+  });
 }
 function loadAllTmdbDataForTorrent(_x17, _x18) {
   return _loadAllTmdbDataForTorrent.apply(this, arguments);

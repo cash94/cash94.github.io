@@ -4198,6 +4198,8 @@ async function showDetail(torrent) {
     // === ПАРАЛЛЕЛЬНЫЙ ЗАПУСК: файлы + TMDB ===
     var filesPromise = getTorrentFilesWithCache(torrent, false);
     var tmdbPromise = loadAllTmdbDataForTorrent(torrent, { titleEl: titleEl, detailViewDiv: detailViewDiv, detailSubtitle: detailSubtitle });
+    // Чего ждёт проявление содержимого карточки (см. конец функции)
+    var detailWaits = [tmdbPromise];
 
     // Актёры и метаданные не зависят от списка файлов — рисуем отдельной ветвью,
     // иначе при пустом/ошибочном списке файлов ряд актёров вообще не появится.
@@ -4274,7 +4276,9 @@ async function showDetail(torrent) {
             }
 
             // === ПРОГРЕСС АСИНХРОННО (передаём файлы, чтобы не запрашивать повторно) ===
-            addProgressToDetail(torrent, files).then(function (lastField) {
+            // Кнопку «Играть/Продолжить» карточка тоже ждёт: появившись позже,
+            // она сдвигала ряд кнопок (waitTorrentDetailSettled)
+            detailWaits.push(addProgressToDetail(torrent, files).then(function (lastField) {
                 if (!isOpenTorrentDetail(torrent)) return;
                 if (typeof updateFocusableElements === 'function') updateFocusableElements();
                 // Кнопка появилась позже первой плитки: если фокус всё ещё там,
@@ -4288,7 +4292,7 @@ async function showDetail(torrent) {
                 if (playBtn && playBtn.dataset.hash) {
                     preloadDetailFile(playBtn.dataset.hash, playBtn.dataset.fileId);
                 }
-            });
+            }));
 
             // === TMDB-данные применяем когда готовы ===
             tmdbPromise.then(function (tmdbData) {
@@ -4304,14 +4308,40 @@ async function showDetail(torrent) {
         console.error('Ошибка:', e);
         showFilesListMessage('❌ Ошибка загрузки файлов: ' + escapeHtml(e.message), 'files-list-msg-compact files-list-msg-error');
     }
-    setTimeout(function () {
-        focusTorrentDetailStart();
-        // Всё отрисовано и фокус на месте — снимаем индикатор «Загрузка…»
+    setTimeout(focusTorrentDetailStart, 200);
+    // Содержимое прозрачно (detail-entering, styles.css), пока не соберётся
+    // целиком, и проявляется одним движением — снимаем и «Загрузка…»
+    waitTorrentDetailSettled(torrent, detailWaits).then(function () {
+        if (!isOpenTorrentDetail(torrent)) return;
         if (typeof Animations !== 'undefined' && typeof Animations.detailContentReady === 'function') {
             Animations.detailContentReady();
         }
-    }, 200);
+    });
     AppState.mediaType = '';
+}
+
+/**
+ * Карточка раздачи собрана: пришли данные TMDB (описание, актёры) и кнопка
+ * «Играть», а название не ждёт логотипа (renderTorrentTitleLogo держит текст
+ * невидимым). Дольше TORRENT_LOGO_WAIT_MS не ждём — столько же логотип держит
+ * название: медленный ответ не должен оставлять пустой экран.
+ */
+function waitTorrentDetailSettled(torrent, waits) {
+    var started = Date.now();
+    var dataDone = false;
+    var done = function () { dataDone = true; };
+    Promise.all(waits).then(done, done);
+    return new Promise(function (resolve) {
+        (function check() {
+            var title = getEl('detail-title-text');
+            var titleHeld = !!(title && title.style.visibility === 'hidden');
+            if ((dataDone && !titleHeld) || Date.now() - started >= TORRENT_LOGO_WAIT_MS || !isOpenTorrentDetail(torrent)) {
+                resolve();
+                return;
+            }
+            setTimeout(check, 50);
+        })();
+    });
 }
 
 async function loadAllTmdbDataForTorrent(torrent, elements) {

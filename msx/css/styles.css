@@ -15145,6 +15145,31 @@ html.apple-device #detail-view.catalog-detail-mode.detail-cinema #catalog-detail
   opacity: 1;
 }
 
+/* Карточка раздачи («Мои торренты»): то же самое. Без этого она собиралась на
+   глазах — плитка файла в углу, потом описание и актёры, потом логотип и
+   «Играть», сдвигающие всё вниз, — и выглядела так, будто грузится дважды.
+   Готовность объявляет showDetail (torrents.js), когда всё это на месте */
+#detail-view.torrent-detail-mode.detail-entering .detail-header,
+#detail-view.torrent-detail-mode.detail-entering .catalog-detail-panel,
+#detail-view.torrent-detail-mode.detail-entering #catalog-detail-actors-wrap,
+#detail-view.torrent-detail-mode.detail-entering #files-list-title,
+#detail-view.torrent-detail-mode.detail-entering #files-list {
+  opacity: 0;
+}
+
+#detail-view.torrent-detail-mode.detail-enter .detail-header,
+#detail-view.torrent-detail-mode.detail-enter .catalog-detail-panel {
+  -webkit-animation: detailFadeIn 0.55s ease-in-out both, detailRiseIn 0.6s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation: detailFadeIn 0.55s ease-in-out both, detailRiseIn 0.6s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+#detail-view.torrent-detail-mode.detail-enter #catalog-detail-actors-wrap,
+#detail-view.torrent-detail-mode.detail-enter #files-list-title,
+#detail-view.torrent-detail-mode.detail-enter #files-list {
+  -webkit-animation: detailFadeIn 0.5s ease-in-out 0.1s both;
+  animation: detailFadeIn 0.5s ease-in-out 0.1s both;
+}
+
 /* ===== Вход содержимого экрана (Animations.beginContentEnter / playContentEnter) =====
    Сетка категории, открытой с главной (openCategory в home.js): пока рисуется —
    прозрачна, нарисовалась — поднимается и проявляется, как содержимое
