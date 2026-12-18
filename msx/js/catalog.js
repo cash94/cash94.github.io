@@ -5808,14 +5808,21 @@ function renderDetailHeader(item, posterUrl, details) {
 // ==================== ФОНОВОЕ ВОСПРОИЗВЕДЕНИЕ ТРЕЙЛЕРА ====================
 
 /**
- * Создаёт/показывает фоновое видео без звука
+ * Создаёт/показывает фоновое видео без звука.
+ * webOnly — только <video> в странице: плеер Android ролик не открыл (cardNativeFailed)
  */
-function startTrailerBackground(url) {
+function startTrailerBackground(url, webOnly) {
     if (!url) return;
     stopTrailerBackground();
 
     var dv = getEl('detail-view');
     if (!dv) return;
+
+    var nativeApi = webOnly ? null : cardNativeApi();
+    if (nativeApi) {
+        startCardNativeTrailer(nativeApi, url, dv);
+        return;
+    }
 
     var video = document.createElement('video');
     video.id = 'trailer-bg-video';
@@ -5837,9 +5844,6 @@ function startTrailerBackground(url) {
     video.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;opacity:0;visibility:hidden;pointer-events:none;transition:opacity 10s ease;';
 
     var backdrop = getEl('catalog-detail-backdrop');
-    var cde = getEl('catalog-detail-extra');
-    var sub = getEl('detail-subtitle');          // ★ подзаголовок
-    var bb = getEl('back-from-detail');          // ★ кнопка «Назад»
     if (AppState) {
         AppState.trailerPlay = true;
     }
@@ -5855,18 +5859,7 @@ function startTrailerBackground(url) {
     dv.classList.add('hide-before');
 
     // ★ Плавное угасание cde / subtitle / back-btn за 10 секунд
-    var fadeOutEls = [cde, sub, bb];
-    for (var i = 0; i < fadeOutEls.length; i++) {
-        (function (el) {
-            if (!el) return;
-            el.style.transition = 'opacity 10s ease';
-            requestAnimationFrame(function () {
-                requestAnimationFrame(function () {
-                    el.style.opacity = '0';
-                });
-            });
-        })(fadeOutEls[i]);
-    }
+    fadeCardTrailerChrome(false);
 
     rutubeTrailerState.bgVideo = video;
 
@@ -5935,7 +5928,9 @@ function stopTrailerBackground() {
     if (AppState) {
         AppState.trailerPlay = false;
     }
-    if (video) {
+    if (video && video._nativeTrailer) {
+        stopCardNativeTrailer(video);
+    } else if (video) {
         if (video._volumeTimer) {
             clearInterval(video._volumeTimer);
             video._volumeTimer = null;
@@ -5952,29 +5947,239 @@ function stopTrailerBackground() {
     rutubeTrailerState.bgVideo = null;
 
     var backdrop = getEl('catalog-detail-backdrop');
-    var cde = getEl('catalog-detail-extra');
-    var sub = getEl('detail-subtitle');          // ★ подзаголовок
-    var bb = getEl('back-from-detail');          // ★ кнопка «Назад»
 
-    // ★ Плавное возвращение cde / subtitle / back-btn за 3 секунды
-    var fadeInEls = [cde, sub, bb];
-    for (var i = 0; i < fadeInEls.length; i++) {
-        (function (el) {
-            if (!el) return;
-            el.style.transition = 'opacity 1.5s ease';
-            requestAnimationFrame(function () {
-                requestAnimationFrame(function () {
-                    el.style.opacity = '1';
-                });
-            });
-        })(fadeInEls[i]);
-    }
+    // ★ Плавное возвращение cde / subtitle / back-btn за 1,5 секунды
+    fadeCardTrailerChrome(true);
 
     if (backdrop) backdrop.classList.remove('hidden');
     var dv = getEl('detail-view');
     if (dv) dv.classList.remove('hide-before');
 }
 window.stopTrailerBackground = stopTrailerBackground;
+
+// ==================== ТРЕЙЛЕР КАРТОЧКИ ПЛЕЕРОМ ANDROID ====================
+
+/**
+ * В приложении Android (с 1.1.49) фоновый трейлер карточки играет тот же плеер
+ * Media3 под WebView, что и трейлер баннера главной (HeroTrailer.kt, методы
+ * AndroidJS.heroTrailer*): не hls.js с MSE на главном потоке страницы и не
+ * перерисовка всего WebView на каждый кадр видео.
+ *
+ * Кадр лежит ПОД страницей, поэтому на время трейлера карточка прозрачна
+ * (html.card-native-hole в styles.css), а то, что было под ней (главная,
+ * каталог, поиск), скрыто — под страницей чёрная подложка приложения.
+ * Прозрачностью кадра страница не управляет, поэтому проявление идёт наоборот:
+ * над кадром гаснут чёрная пелена (.card-native-fade) и кадр фона карточки —
+ * фон плавно затухает, ролик плавно выходит вперёд, за те же 10 секунд, что и
+ * <video> в браузере. Подписи гаснут и звук нарастает, как раньше.
+ *
+ * Плеер в приложении один на баннер и карточку. Номера запусков у карточки —
+ * от CARD_NATIVE_FIRST_ID, у баннера (home.js) — с единицы: команды и события
+ * чужого номера не путаются. Событие приходит в window.onAndroidHeroTrailer —
+ * его ставит home.js, мы встаём перед ним (hookCardNativeEvents).
+ * Выключается вместе с баннером: localStorage.heroNativeTrailer = '0'.
+ */
+var CARD_NATIVE_FIRST_ID = 1000000;
+var CARD_NATIVE_STOP_DELAY_MS = 120;    // как NATIVE_STOP_DELAY_MS в home.js
+var CARD_TRAILER_FADE_S = 10;
+var cardNative = { seq: CARD_NATIVE_FIRST_ID, video: null, syncQueued: false, listening: false };
+
+function cardNativeApi() {
+    if (!(window.AndroidJS && typeof AndroidJS.heroTrailerStart === 'function')) return null;
+    try { if (localStorage.getItem('heroNativeTrailer') === '0') return null; } catch (e) { }
+    return AndroidJS;
+}
+
+/** Подписи карточки (описание, подзаголовок, «Назад»): гаснут за 10 с, возвращаются за 1,5 с */
+function fadeCardTrailerChrome(show) {
+    var els = [getEl('catalog-detail-extra'), getEl('detail-subtitle'), getEl('back-from-detail')];
+    for (var i = 0; i < els.length; i++) {
+        (function (el) {
+            if (!el) return;
+            el.style.transition = show ? 'opacity 1.5s ease' : 'opacity ' + CARD_TRAILER_FADE_S + 's ease';
+            requestAnimationFrame(function () {
+                requestAnimationFrame(function () {
+                    el.style.opacity = show ? '1' : '0';
+                });
+            });
+        })(els[i]);
+    }
+}
+
+function startCardNativeTrailer(api, url, dv) {
+    var backdrop = getEl('catalog-detail-backdrop');
+    // Место кадра — как у <video>: на весь #detail-view, прокручивается с ним
+    var holder = document.createElement('div');
+    holder.id = 'trailer-bg-video';
+    holder._nativeTrailer = true;
+    holder._url = url;
+    holder.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;';
+    // Чёрная пелена над кадром — то, чем был чёрный фон карточки, пока ролик не проявился
+    var cover = document.createElement('div');
+    cover.className = 'card-native-fade';
+    holder._cover = cover;
+    var anchor = backdrop && backdrop.parentNode === dv ? backdrop : dv.firstChild;
+    dv.insertBefore(holder, anchor);
+    dv.insertBefore(cover, anchor);   // раньше кадра фона — рисуется под ним
+
+    if (AppState) AppState.trailerPlay = true;
+    dv.classList.add('hide-before');
+    fadeCardTrailerChrome(false);
+    rutubeTrailerState.bgVideo = holder;
+
+    hookCardNativeEvents();
+    listenCardNativeLayout();
+    holder._ntId = ++cardNative.seq;
+    cardNative.video = holder;
+    var a = document.createElement('a');
+    a.href = wrapRutubeHls(url);
+    var r = holder.getBoundingClientRect();
+    var ok = false;
+    try {
+        ok = api.heroTrailerStart(holder._ntId, a.href, true, r.left, r.top, r.width, r.height, window.innerWidth);
+    } catch (e) { ok = false; }
+    if (!ok) {
+        cardNativeFailed(holder);
+        return;
+    }
+    if (typeof rutubeTrailerDiag.video === 'string') {
+        var cut = rutubeTrailerDiag.video.lastIndexOf(' · ');
+        rutubeTrailerDiag.video = (cut >= 0 ? rutubeTrailerDiag.video.slice(0, cut) : rutubeTrailerDiag.video) + ' · плеер Android';
+    }
+}
+
+/** События плеера карточки перехватываем раньше обработчика баннера (home.js) */
+function hookCardNativeEvents() {
+    var prev = window.onAndroidHeroTrailer;
+    if (prev && prev._card) return;
+    var f = function (id, name, data) {
+        var v = cardNative.video;
+        if (v && v._ntId === id) {
+            onCardNativeEvent(v, name, data || {});
+            return;
+        }
+        if (id >= CARD_NATIVE_FIRST_ID) return;   // наш прошлый запуск — не баннеру
+        if (typeof prev === 'function') prev(id, name, data);
+    };
+    f._card = true;
+    window.onAndroidHeroTrailer = f;
+}
+
+function onCardNativeEvent(v, name, data) {
+    if (name === 'ready') {
+        // Подложка под WebView уже видна: страница может стать прозрачной. Кадр
+        // фона и пелена ещё непрозрачны — на экране ничего не меняется
+        document.documentElement.classList.add('card-native-hole');
+    } else if (name === 'playing') {
+        // С REPEAT_MODE_ONE первый кадр бывает и на каждом круге ролика
+        if (v._playing) return;
+        v._playing = true;
+        rutubeTrailerDiag.played = true;
+        revealCardNativeTrailer(v);
+        startCardNativeVolume(v);
+        queueCardNativeSync();
+    } else if (name === 'error') {
+        cardNativeFailed(v);
+    }
+}
+
+/** Фон карточки и пелена гаснут над кадром — ролик проявляется, как <video> с opacity */
+function revealCardNativeTrailer(v) {
+    var els = [v._cover, getEl('catalog-detail-backdrop')];
+    v._faded = els[1];
+    for (var i = 0; i < els.length; i++) {
+        var el = els[i];
+        if (!el) continue;
+        // !important: у кадра фона карточки opacity задана в styles.css с !important
+        el.style.setProperty('transition', 'opacity ' + CARD_TRAILER_FADE_S + 's ease', 'important');
+        void el.offsetWidth;
+        el.style.setProperty('opacity', '0', 'important');
+    }
+}
+
+/** Звук 0 → 100 % за 10 секунд, как у <video> (startVolumeFade) */
+function startCardNativeVolume(v) {
+    var vol = 0;
+    var push = function () {
+        if (!v._ntId) return;
+        try { AndroidJS.heroTrailerVolume(v._ntId, vol); } catch (e) { }
+    };
+    push();
+    v._volumeTimer = setInterval(function () {
+        vol = Math.min(1, vol + 0.1);
+        push();
+        if (vol >= 1 && v._volumeTimer) {
+            clearInterval(v._volumeTimer);
+            v._volumeTimer = null;
+        }
+    }, 1000);
+}
+
+/**
+ * Плеер Android ролик не открыл (или сломался посреди) — тот же ролик в
+ * странице, как до 1.1.49: <video> умеет и запасной путь через сервер
+ * (setTrailerVideoSrc). Если кнопку «Трейлер» уже покинули — просто снимаем.
+ */
+function cardNativeFailed(v) {
+    if (rutubeTrailerState.bgVideo !== v) return;
+    var url = v._url;
+    console.warn('Трейлер карточки: плеер Android не открыл ролик — играет страница');
+    stopTrailerBackground();
+    var btn = getEl('catalog-trailer-btn');
+    if (url && btn && btn.classList.contains('focused')) startTrailerBackground(url, true);
+}
+
+function stopCardNativeTrailer(v) {
+    var id = v._ntId;
+    v._ntId = 0;
+    if (cardNative.video === v) cardNative.video = null;
+    if (v._volumeTimer) {
+        clearInterval(v._volumeTimer);
+        v._volumeTimer = null;
+    }
+    // Порядок: сначала страница снова непрозрачна (фон карточки на месте сразу,
+    // как при остановке <video>), плеер — следом, иначе мелькнуло бы пустое окно
+    document.documentElement.classList.remove('card-native-hole');
+    var backdrop = v._faded;
+    if (backdrop) {
+        backdrop.style.removeProperty('transition');
+        backdrop.style.removeProperty('opacity');
+    }
+    v._faded = null;
+    if (v._cover && v._cover.parentNode) v._cover.parentNode.removeChild(v._cover);
+    v._cover = null;
+    if (v.parentNode) v.parentNode.removeChild(v);
+    if (!id) return;
+    setTimeout(function () {
+        try { AndroidJS.heroTrailerStop(id); } catch (e) { }
+    }, CARD_NATIVE_STOP_DELAY_MS);
+}
+
+/** Окно кадра идёт за #detail-view: прокрутка карточки, смена размера окна */
+function listenCardNativeLayout() {
+    if (cardNative.listening) return;
+    cardNative.listening = true;
+    window.addEventListener('resize', queueCardNativeSync);
+    document.addEventListener('scroll', function (e) {
+        var v = cardNative.video;
+        var t = e.target;
+        if (!v) return;
+        if (t !== document && !(t && t.contains && t.contains(v))) return;
+        queueCardNativeSync();
+    }, true);
+}
+
+function queueCardNativeSync() {
+    if (!cardNative.video || cardNative.syncQueued) return;
+    cardNative.syncQueued = true;
+    requestAnimationFrame(function () {
+        cardNative.syncQueued = false;
+        var v = cardNative.video;
+        if (!v || !v._ntId) return;
+        var r = v.getBoundingClientRect();
+        try { AndroidJS.heroTrailerRect(v._ntId, r.left, r.top, r.width, r.height, window.innerWidth); } catch (e) { }
+    });
+}
 
 /**
  * Открывает трейлер RuTube в основном плеере

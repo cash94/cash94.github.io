@@ -6793,6 +6793,35 @@ html.hero-native-hole #home-hero {
   pointer-events: none;
 }
 
+/* Трейлер карточки фильма плеером Android под WebView (catalog.js:
+   startCardNativeTrailer). Карточка на время ролика прозрачна, а всё, что лежит
+   под ней (главная, каталог, поиск), скрыто: под страницей чёрная подложка
+   приложения, в окне кадра — ролик. opacity, а не visibility: она не
+   наследуется, и пересчитывать стили всех потомков главной не приходится. */
+html.card-native-hole,
+html.card-native-hole body,
+html.card-native-hole #detail-view {
+  background: transparent !important;
+}
+
+html.card-native-hole #main-container,
+html.card-native-hole #search-overlay {
+  opacity: 0 !important;
+}
+
+/* Чёрная пелена над кадром — бывший чёрный фон карточки. Лежит под кадром фона
+   карточки (.catalog-detail-backdrop), с первым кадром ролика гаснет вместе с ним */
+.card-native-fade {
+  position: fixed;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 0;
+  background: #000;
+  pointer-events: none;
+}
+
 /* Затемнение (#home-hero-shade) во время трейлера — то же, что у картинки:
    подписи слева лежат на картинке баннера и читаются так же. */
 
