@@ -1185,7 +1185,7 @@ var WebOSTorrServer = function () {
       hold = null;
     }
   }
-  function startMono(autostart, cb) {
+  function startMono(autostart, cb, auto, retried) {
     var params = {
       by: 'torrstream'
     };
@@ -1200,6 +1200,18 @@ var WebOSTorrServer = function () {
         refresh(cb);
         return;
       }
+      if (!retried) {
+        setTimeout(function () {
+          startMono(autostart, cb, auto, true);
+        }, 3000);
+        return;
+      }
+      if (auto) {
+        st.starting = false;
+        st.error = 'Служба MonoServer не ответила: ' + (r.errorText || 'ошибка') + '. «Запустить» откроет приложение MonoServer';
+        refresh(cb);
+        return;
+      }
       luna('luna://com.webos.applicationManager/launch', {
         id: APP_ID
       }, 10000, function (l) {
@@ -1211,11 +1223,11 @@ var WebOSTorrServer = function () {
       });
     });
   }
-  function start() {
+  function start(auto) {
     if (st.starting || st.downloading) return;
     refresh(function () {
       if (st.installed) {
-        startMono(stopOnExit() ? undefined : true);
+        startMono(stopOnExit() ? undefined : true, undefined, auto === true);
         return;
       }
       if (st.running) return;
@@ -1665,7 +1677,8 @@ var deviceTorrServerPanel = function () {
     wasRunning = null;
     if (WebOSTorrServer.enabled()) {
       setTimeout(function () {
-        act('start');
+        WebOSTorrServer.start(true);
+        setTimeout(tick, 300);
       }, atStartup ? 1500 : 300);
     } else {
       if (atStartup) [1500, 5000, 12000, 25000].forEach(function (ms) {

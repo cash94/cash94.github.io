@@ -1250,8 +1250,13 @@ var WebOSTorrServer = (function () {
         } catch (e) { hold = null; }
     }
 
-    /** Запустить MonoServer; autostart не задан — оставить, какой есть */
-    function startMono(autostart, cb) {
+    /**
+     * Запустить MonoServer; autostart не задан — оставить, какой есть.
+     * auto — сами, при старте приложения или включении переключателя: тогда
+     * приложение MonoServer не открываем (оно заслоняло TorrStream, и запускать
+     * TorrStream приходилось второй раз), только кнопкой «Запустить»
+     */
+    function startMono(autostart, cb, auto, retried) {
         var params = { by: 'torrstream' };
         if (typeof autostart === 'boolean') params.autostart = autostart;
         st.starting = true;
@@ -1261,6 +1266,17 @@ var WebOSTorrServer = (function () {
                 st.starting = false;
                 st.error = r.running ? '' : (r.error || (r.foreign ? 'порт ' + r.port + ' занят другим TorrServer (' + r.foreign + ')' : 'MonoServer не запустился'));
                 if (r.running) holdServer();
+                refresh(cb);
+                return;
+            }
+            // Служба могла только подниматься (холодный старт Node) — ещё раз
+            if (!retried) {
+                setTimeout(function () { startMono(autostart, cb, auto, true); }, 3000);
+                return;
+            }
+            if (auto) {
+                st.starting = false;
+                st.error = 'Служба MonoServer не ответила: ' + (r.errorText || 'ошибка') + '. «Запустить» откроет приложение MonoServer';
                 refresh(cb);
                 return;
             }
@@ -1280,11 +1296,12 @@ var WebOSTorrServer = (function () {
      * При включении переключателя, старте приложения и кнопкой «Запустить».
      * MonoServer не установлен — пользуемся TorrServer на 8090, а прежний
      * встроенный, если остался, поднимаем его же скриптом.
+     * auto — не кнопкой: приложение MonoServer тогда не открывается (startMono)
      */
-    function start() {
+    function start(auto) {
         if (st.starting || st.downloading) return;
         refresh(function () {
-            if (st.installed) { startMono(stopOnExit() ? undefined : true); return; }
+            if (st.installed) { startMono(stopOnExit() ? undefined : true, undefined, auto === true); return; }
             if (st.running) return;
             checkOld(function () {
                 if (!old) return;
@@ -1736,8 +1753,8 @@ var deviceTorrServerPanel = (function () {
         // уже сделал автозапуск (TorrServerManager.autostartIfNeeded)
         if (WebOSTorrServer.enabled()) {
             // webOS: и при включении, и при старте приложения — start() сам смотрит,
-            // что установлено и кто уже работает
-            setTimeout(function () { act('start'); }, atStartup ? 1500 : 300);
+            // что установлено и кто уже работает; приложение MonoServer само не открываем
+            setTimeout(function () { WebOSTorrServer.start(true); setTimeout(tick, 300); }, atStartup ? 1500 : 300);
         } else {
             // Порт мог смениться с обновлением MonoServer, а панель при старте не на
             // экране и статус не спрашивает — проверяем сами, пока не ответит
