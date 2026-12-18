@@ -1962,7 +1962,12 @@ function _addProgressToDetail() {
       hint = timeStr + ' / ' + totalStr;
       if (progress.isSeries) hint = 'Серия ' + (episodeIndex + 1) + ' · ' + hint;
     }
-    btn.innerHTML = '<span class="btn-label">▶ Продолжить</span>' + '<span class="btn-hint">' + hint + '</span>';
+    var bar = '';
+    if (!isNextFile && progress.duration > 0) {
+      var pct = Math.max(2, Math.min(100, Math.round(progress.timecode / progress.duration * 100)));
+      bar = '<span class="btn-progress"><span style="width:' + pct + '%"></span></span>';
+    }
+    btn.innerHTML = '<span class="btn-label">▶ ' + (isNextFile ? 'Следующая серия' : 'Продолжить') + '</span>' + '<span class="btn-hint">' + hint + '</span>' + bar;
     showButton();
     return fileId;
   });
@@ -2915,7 +2920,7 @@ function formatEpisodeLabel(meta, fallbackNumber) {
   var num = meta && meta.episode || fallbackNumber;
   var label = 'Серия ' + num;
   if (meta && meta.multiSeason && meta.season) label = 'Сезон ' + meta.season + ', ' + label;
-  if (meta && meta.name) label += ' - ' + meta.name;
+  if (meta && meta.name) label += ' · ' + meta.name;
   return label;
 }
 window.formatEpisodeLabel = formatEpisodeLabel;
@@ -3242,19 +3247,56 @@ function formatTorrentSeasonsLabel(seasons, tmdbTotal) {
   if (total > real && total > 1) label += ' из ' + total;
   return label;
 }
+var detailKpRatings = {};
+var detailKpUnavailable = false;
+function loadDetailKpRating(details, isTv) {
+  if (!details || !details.id) return;
+  var type = isTv ? 'tv' : 'movie';
+  var key = type + '_' + details.id;
+  if (detailKpRatings.hasOwnProperty(key)) {
+    detailMetaState.kp = detailKpRatings[key];
+    renderDetailMetaRow();
+    return;
+  }
+  if (detailKpUnavailable) return;
+  var url = '/api/kinopoisk/rating?type=' + type + '&id=' + encodeURIComponent(details.id) + (details.imdb_id ? '&imdb=' + encodeURIComponent(details.imdb_id) : '');
+  var openHash = openTorrentDetailHash;
+  (window.bgFetch ? window.bgFetch(url) : fetch(url)).then(function (resp) {
+    if (resp.status === 404) {
+      detailKpUnavailable = true;
+      return null;
+    }
+    return resp.ok ? resp.json() : null;
+  }).then(function (data) {
+    if (!data || !data.success) return;
+    var r = data.kp || data.imdb ? {
+      kp: data.kp,
+      imdb: data.imdb
+    } : null;
+    detailKpRatings[key] = r;
+    if (openTorrentDetailHash !== openHash) return;
+    detailMetaState.kp = r;
+    renderDetailMetaRow();
+  })['catch'](function () {});
+}
 function renderDetailMetaRow() {
   if (!isTorrentDetailMode()) return;
   var row = ensureDetailMetaRow();
   if (!row) return;
   var d = detailMetaState.details;
   var parts = [];
+  var ratings = '';
+  var genres = [];
   var torrentSeasons = getDetailTorrentSeasons();
   if (d) {
     var date = d.release_date || d.first_air_date || '';
     if (date) parts.push(escapeHtml(String(date).substring(0, 4)));
     if (d.vote_average > 0) {
-      parts.push('<span class="detail-meta-rating">' + Math.round(d.vote_average * 10) / 10 + '</span>');
+      ratings += '<span class="detail-meta-rating is-tmdb"><b>TMDB</b>' + (Math.round(d.vote_average * 10) / 10).toFixed(1) + '</span>';
     }
+    var kp = detailMetaState.kp;
+    if (kp && kp.kp) ratings += '<span class="detail-meta-rating is-kp"><b>КП</b>' + Number(kp.kp).toFixed(1) + '</span>';
+    if (kp && kp.imdb) ratings += '<span class="detail-meta-rating is-imdb"><b>IMDb</b>' + Number(kp.imdb).toFixed(1) + '</span>';
     if (torrentSeasons.length) {
       parts.push('<span class="detail-meta-seasons">' + escapeHtml(formatTorrentSeasonsLabel(torrentSeasons, d.number_of_seasons)) + '</span>');
     } else {
@@ -3263,14 +3305,12 @@ function renderDetailMetaRow() {
     var runtime = formatRuntimeMinutes(d.runtime || (Array.isArray(d.episode_run_time) ? d.episode_run_time[0] : 0));
     if (runtime) parts.push(runtime);
     if (d.genres && d.genres.length) {
-      var names = [];
-      for (var g = 0; g < d.genres.length && names.length < 2; g++) {
-        if (d.genres[g] && d.genres[g].name) names.push(d.genres[g].name);
+      for (var g = 0; g < d.genres.length && genres.length < 3; g++) {
+        if (d.genres[g] && d.genres[g].name) genres.push(d.genres[g].name);
       }
-      if (names.length) parts.push(escapeHtml(names.join(', ')));
     }
     var countries = typeof window.getCatalogCountries === 'function' ? window.getCatalogCountries(d, 2) : [];
-    if (countries.length) parts.push(escapeHtml(countries.join(', ')));
+    for (var c = 0; c < countries.length; c++) genres.push(countries[c]);
   }
   var count = detailMetaState.filesCount;
   var seasonTotal = torrentSeasons.length === 1 ? getSeasonEpisodeTotal(d, torrentSeasons[0]) : 0;
@@ -3281,18 +3321,25 @@ function renderDetailMetaRow() {
   }
   var nextEpisode = formatNextEpisodeDate(d, torrentSeasons);
   if (nextEpisode) parts.push('<span class="detail-meta-next">' + escapeHtml(nextEpisode) + '</span>');
+  var badges = [];
   if (detailMetaState.filesBytes > 0 && typeof formatBytes === 'function') {
-    parts.push(escapeHtml(formatBytes(detailMetaState.filesBytes)));
+    badges.push(formatBytes(detailMetaState.filesBytes));
   }
-  var badges = extractQualityBadges(detailMetaState.torrentTitle);
-  if (!parts.length && !badges.length) {
+  badges = badges.concat(extractQualityBadges(detailMetaState.torrentTitle));
+  if (!parts.length && !badges.length && !ratings && !genres.length) {
     row.innerHTML = '';
     row.classList.add('hidden');
     return;
   }
   var html = '';
-  for (var p = 0; p < parts.length; p++) html += '<span class="detail-meta-item">' + parts[p] + '</span>';
+  if (parts.length) {
+    html += '<span class="detail-meta-main">';
+    for (var p = 0; p < parts.length; p++) html += '<span class="detail-meta-item">' + parts[p] + '</span>';
+    html += '</span>';
+  }
   for (var b = 0; b < badges.length; b++) html += '<span class="detail-meta-badge">' + escapeHtml(badges[b]) + '</span>';
+  html += ratings;
+  if (genres.length) html += '<span class="detail-meta-genres">' + escapeHtml(genres.join(' · ')) + '</span>';
   row.innerHTML = html;
   row.classList.remove('hidden');
 }
@@ -3353,10 +3400,12 @@ function revealTorrentDetailExtras(torrent, details) {
       ov.classList.add('hidden');
       ov.classList.remove('expanded');
       ov.style.display = 'none';
+      ov.textContent = overviewText;
     }
     var sub = getEl('detail-subtitle');
     if (sub) sub.classList.remove('expanded');
     togBtn.textContent = 'Подробнее';
+    togBtn.setAttribute('data-label', 'Подробнее');
     togBtn.classList.remove('hidden');
     togBtn.style.removeProperty('display');
     if (typeof window.initCatalogDetailButtons === 'function') window.initCatalogDetailButtons();
@@ -3641,7 +3690,7 @@ function _showDetail() {
       detailMetaState.isTvSeries = !!tmdbData.isTvSeries;
       detailMetaState.seasonEpisodes = tmdbData.allSeasonEpisodes || {};
       renderDetailMetaRow();
-      renderDetailActorsFromDetails(tmdbData.details);
+      loadDetailKpRating(tmdbData.details, detailMetaState.isTvSeries);
     }).catch(function () {});
     try {
       var files = yield filesPromise;
@@ -3978,7 +4027,7 @@ function _loadAllTmdbDataForTorrent() {
     if (details) {
       if (details.backdrop_path && elements.detailViewDiv) {
         var backdropUrl = torrentBackdropUrl(details.backdrop_path);
-        elements.detailViewDiv.style.backgroundImage = 'linear-gradient(to top, rgba(0, 0, 0, 0.97) 0%, rgba(0, 0, 0, 0.82) 32%, rgba(0, 0, 0, 0.38) 64%, rgba(0, 0, 0, 0.25) 100%), ' + 'linear-gradient(to right, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.5) 45%, rgba(0, 0, 0, 0.1) 100%), ' + 'url("' + backdropUrl + '")';
+        elements.detailViewDiv.style.backgroundImage = 'linear-gradient(to top, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.62) 24%, rgba(0, 0, 0, 0.15) 46%, rgba(0, 0, 0, 0) 62%), ' + 'linear-gradient(to right, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0.38) 30%, rgba(0, 0, 0, 0.1) 52%, rgba(0, 0, 0, 0) 70%), ' + 'url("' + backdropUrl + '")';
         elements.detailViewDiv.style.backgroundSize = 'cover';
         elements.detailViewDiv.style.backgroundPosition = 'center';
         elements.detailViewDiv.style.backgroundRepeat = 'no-repeat';

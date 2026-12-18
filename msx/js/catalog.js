@@ -512,6 +512,13 @@ function initCatalogDetailButtons() {
                 return;
             }
             var torrentMode = !!(dv && dv.classList.contains('torrent-detail-mode'));
+            // Карточка раздачи тоже в один экран — описание тем же окном.
+            // Текст в #catalog-detail-overview кладёт revealTorrentDetailExtras
+            if (torrentMode && dv.classList.contains('detail-cinema')) {
+                var tt = getEl('detail-title-text');
+                openDetailOverviewPopup(tt ? tt.textContent : '');
+                return;
+            }
             var target = torrentMode ? getEl('detail-subtitle') : getEl('catalog-detail-overview');
             if (!target) return;
             var exp = target.classList.toggle('expanded');
@@ -600,14 +607,15 @@ function ensureDetailOverviewPopup() {
     return el;
 }
 
-function openDetailOverviewPopup() {
+// title — для карточки раздачи: AppState.currentDetailItem там от каталога
+function openDetailOverviewPopup(title) {
     var ov = getEl('catalog-detail-overview');
     var text = ov ? (ov.textContent || '').trim() : '';
     if (!text) return;
     var el = ensureDetailOverviewPopup();
     var item = AppState.currentDetailItem;
     var titleEl = el.querySelector('.detail-overview-popup-title');
-    titleEl.textContent = item ? getCatalogItemTitle(item) : '';
+    titleEl.textContent = typeof title === 'string' ? title : (item ? getCatalogItemTitle(item) : '');
     detailOverviewPopup.text.textContent = text;
     detailOverviewPopup.returnFocus = document.querySelector('.focused');
     detailOverviewPopup.open = true;

@@ -16981,3 +16981,585 @@ html.apple-device #detail-view.catalog-detail-mode.detail-cinema #catalog-detail
   border-color: #fff;
   box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.25);
 }
+
+/* ============================================================================
+   КАРТОЧКА ТОРРЕНТА — «СЦЕНА» (torrent-detail-mode + detail-cinema)
+   ----------------------------------------------------------------------------
+   Вид как у сцены каталога, но всё на одном экране, без прокрутки: яркий кадр
+   на всю ширину (затемнение слева и снизу — инлайновый фон из torrents.js),
+   логотип, мета с плашками размера, качества и оценок TMDB / КП / IMDb, жанры,
+   две строки описания, широкая «Продолжить» с прогрессом и круглые
+   «Подробнее» / «Карточка». Внизу — ряд серий. Актёров нет.
+
+   Шапка прижата к низу своего места: высоту ей задаём «экран минус кнопки
+   минус ряд серий» (--tt-files, --tt-actions), чтобы ряд серий стоял у нижнего
+   края, а текст — сразу над кнопками. Не хватит места — шапка вырастет, и
+   карточка просто прокрутится.
+
+   Селектор (id + два класса) сильнее блока torrent-detail-mode выше по файлу,
+   включая его медиазапросы. Размеры в --cu/--cs, как у сцены каталога.
+   ============================================================================ */
+#detail-view.torrent-detail-mode.detail-cinema {
+  --tt-files: calc(var(--cu) * 15.6);
+  --tt-actions: calc(var(--cs) * 6.2);
+}
+
+/* Общий тёмный градиент снизу — у сцены свой, он в инлайновом фоне */
+#detail-view.torrent-detail-mode.detail-cinema::before {
+  background: none;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema .detail-header {
+  display: -webkit-box;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: flex-end !important;
+  align-items: flex-end !important;
+  box-sizing: border-box;
+  min-height: calc(100vh - var(--tt-files) - var(--tt-actions) - var(--cu) * 1.4);
+  padding: calc(var(--cu) * 1.8) calc(var(--cu) * 3.2) 0 !important;
+  background: none !important;
+}
+
+/* «Назад» — в углу, а не в строку с названием */
+#detail-view.torrent-detail-mode.detail-cinema #back-from-detail {
+  position: absolute;
+  top: calc(var(--cu) * 1.6);
+  left: calc(var(--cu) * 1.6);
+  width: calc(var(--cu) * 2.6);
+  height: calc(var(--cu) * 2.6);
+  font-size: calc(var(--cu) * 1.1);
+  margin: 0 !important;
+  z-index: 3;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema .detail-title {
+  max-width: calc(var(--cs) * 36);
+  margin: 0;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema .detail-title-logo {
+  width: calc(var(--cs) * 22);
+  height: calc(var(--cs) * 6.5);
+  max-width: 100%;
+  margin: 0 0 calc(var(--cs) * 0.8);
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #detail-title-text {
+  font-size: calc(var(--cs) * 2.4) !important;
+  line-height: 1.1;
+  margin: 0 0 calc(var(--cs) * 0.7) !important;
+  max-width: none;
+}
+
+/* --- Мета: «2022 · Сезон 4 из 4 · 7/10 серий [16.95 GB] [TMDB 8.3] …» --- */
+#detail-view.torrent-detail-mode.detail-cinema #detail-meta-row {
+  font-size: calc(var(--cs) * 0.95);
+  font-weight: 600;
+  line-height: 1.3;
+  color: rgba(255, 255, 255, 0.9);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  margin: 0;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema .detail-meta-main {
+  margin: 0 calc(var(--cs) * 0.8) calc(var(--cs) * 0.45) 0;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema .detail-meta-item + .detail-meta-item::before {
+  margin: 0 0.5em;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+#detail-view.torrent-detail-mode.detail-cinema .detail-meta-badge {
+  font-size: calc(var(--cs) * 0.75);
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.3;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+  border: none;
+  border-radius: calc(var(--cs) * 0.3);
+  padding: calc(var(--cs) * 0.2) calc(var(--cs) * 0.55);
+  margin: 0 calc(var(--cs) * 0.5) calc(var(--cs) * 0.45) 0;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema .detail-meta-rating {
+  display: -webkit-box;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  font-size: calc(var(--cs) * 0.9);
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  margin: 0 calc(var(--cs) * 0.8) calc(var(--cs) * 0.45) 0;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema .detail-meta-rating b {
+  font-size: 0.72em;
+  font-weight: 800;
+  line-height: 1;
+  border-radius: calc(var(--cs) * 0.25);
+  padding: calc(var(--cs) * 0.22) calc(var(--cs) * 0.38);
+  margin-right: calc(var(--cs) * 0.35);
+  text-shadow: none;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema .detail-meta-rating.is-tmdb b {
+  background: #01b4e4;
+  color: #fff;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema .detail-meta-rating.is-kp b {
+  background: #f60;
+  color: #fff;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema .detail-meta-rating.is-imdb b {
+  background: #f5c518;
+  color: #000;
+}
+
+/* Жанры и страны — своей строкой, как в сцене */
+#detail-view.torrent-detail-mode.detail-cinema .detail-meta-genres {
+  -webkit-flex: 0 0 100%;
+  flex: 0 0 100%;
+  font-size: calc(var(--cs) * 0.85);
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.82);
+  margin: calc(var(--cs) * 0.15) 0 0;
+}
+
+/* Описание — ровно четыре строки, и место под них держится всегда: при переходе
+   по сериям текст меняется (updateDetailOverviewForFocus), а кнопки и ряд
+   серий не прыгают. Длиннее — целиком окном по «Подробнее» */
+#detail-view.torrent-detail-mode.detail-cinema {
+  --tt-desc-lines: 4;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #detail-subtitle,
+#detail-view.torrent-detail-mode.detail-cinema #detail-subtitle.episode-switchable {
+  height: calc(1.45em * var(--tt-desc-lines));
+  min-height: 0;
+  overflow: hidden;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #detail-subtitle {
+  font-size: calc(var(--cs) * 0.8 * var(--detail-text-scale, 1)) !important;
+  line-height: 1.45;
+  -webkit-line-clamp: var(--tt-desc-lines);
+  max-width: calc(var(--cs) * 32);
+  color: rgba(255, 255, 255, 0.78) !important;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  margin-top: calc(var(--cs) * 0.6) !important;
+}
+
+/* --- Кнопки ---------------------------------------------------------------- */
+#detail-view.torrent-detail-mode.detail-cinema .catalog-detail-panel {
+  padding: calc(var(--cs) * 1.1) calc(var(--cu) * 3.2) 0 !important;
+  max-width: none;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions {
+  display: block;
+  white-space: nowrap;
+  height: calc(var(--cs) * 2.9);
+  padding: 0 !important;
+  margin: 0 0 calc(var(--cs) * 2.2) !important;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > button {
+  position: relative;
+  box-sizing: border-box;
+  height: calc(var(--cs) * 2.9);
+  margin: 0 calc(var(--cs) * 2) 0 0 !important;
+  vertical-align: top;
+  overflow: visible;
+}
+
+/* Широкая «Продолжить»: строка, под ней серия и время, внизу полоска */
+#detail-view.torrent-detail-mode.detail-cinema #detail-progress-btn {
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  min-width: calc(var(--cs) * 8);
+  padding: 0 calc(var(--cs) * 1.3) !important;
+  border-radius: calc(var(--cs) * 1.45) !important;
+  line-height: 1.15;
+  text-align: center;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #detail-progress-btn .btn-label {
+  font-size: calc(var(--cs) * 0.95);
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #detail-progress-btn .btn-hint {
+  margin: calc(var(--cs) * 0.08) 0 0;
+  font-size: calc(var(--cs) * 0.62);
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #detail-progress-btn .btn-progress {
+  display: block;
+  width: 100%;
+  height: calc(var(--cs) * 0.14);
+  margin-top: calc(var(--cs) * 0.22);
+  border-radius: calc(var(--cs) * 0.07);
+  background: rgba(0, 0, 0, 0.15);
+  overflow: hidden;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #detail-progress-btn .btn-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--focus-color, #ff8c00);
+}
+
+/* В фокусе — цветом фокуса, как «Продолжить» сцены */
+#detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > #detail-progress-btn.focused {
+  background: var(--focus-color, #ff8c00) !important;
+  color: #fff !important;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.45) !important;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #detail-progress-btn.focused .btn-hint {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #detail-progress-btn.focused .btn-progress {
+  background: rgba(255, 255, 255, 0.35);
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #detail-progress-btn.focused .btn-progress > span {
+  background: #fff;
+}
+
+/* Круглые «Подробнее» и «Карточка» с подписью под кругом */
+#detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > #catalog-toggle-overview-btn,
+#detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > #detail-open-card-btn {
+  width: calc(var(--cs) * 2.9);
+  line-height: calc(var(--cs) * 2.9);
+  padding: 0 !important;
+  font-size: 0 !important;
+  text-align: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  -webkit-align-items: center;
+  align-items: center;
+  border-radius: 50% !important;
+  background: rgba(255, 255, 255, 0.16) !important;
+  color: #fff !important;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > #catalog-toggle-overview-btn.focused,
+#detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > #detail-open-card-btn.focused {
+  background: #fff !important;
+  color: #000 !important;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > #catalog-toggle-overview-btn::before,
+#detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > #detail-open-card-btn::before {
+  margin: 0;
+  font-size: calc(var(--cs) * 1.15);
+  vertical-align: middle;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > #catalog-toggle-overview-btn::after,
+#detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > #detail-open-card-btn::after {
+  content: attr(data-label);
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  margin-top: calc(var(--cs) * 0.5);
+  -webkit-transform: translateX(-50%);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: calc(var(--cs) * 0.72);
+  font-weight: 600;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.7);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > #catalog-toggle-overview-btn.focused::after,
+#detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > #detail-open-card-btn.focused::after {
+  color: #fff;
+}
+
+/* --- Ряд серий: ~5 плиток на экране, подпись «Серия 1 · Название» -------- */
+#detail-view.torrent-detail-mode.detail-cinema #files-list-title {
+  font-size: calc(var(--cu) * 1.2) !important;
+  line-height: 1.25;
+  padding-left: calc(var(--cu) * 3.2);
+  margin: calc(var(--cu) * 1.4) 0 calc(var(--cu) * 0.7) !important;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema .files-list {
+  padding: calc(var(--cu) * 0.4) calc(var(--cu) * 3.2) calc(var(--cu) * 2.4) !important;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema .file-item {
+  width: calc(var(--cu) * 17);
+  min-width: calc(var(--cu) * 17);
+  height: calc(var(--cu) * 10.6);
+  margin: 0 calc(var(--cu) * 1.2) 0 0 !important;
+  border-radius: calc(var(--cu) * 0.6);
+}
+
+#detail-view.torrent-detail-mode.detail-cinema .file-info {
+  padding: calc(var(--cu) * 1.6) calc(var(--cu) * 0.8) calc(var(--cu) * 0.75) !important;
+  border-radius: 0 0 calc(var(--cu) * 0.6) calc(var(--cu) * 0.6);
+}
+
+#detail-view.torrent-detail-mode.detail-cinema .file-name {
+  font-size: calc(var(--cu) * 0.85);
+  margin: 0;
+}
+
+/* Размер файла — в мете раздачи; на плитке только название */
+#detail-view.torrent-detail-mode.detail-cinema .file-size {
+  display: none;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema .play-btn {
+  width: calc(var(--cu) * 3);
+  height: calc(var(--cu) * 3);
+  min-width: calc(var(--cu) * 3);
+  min-height: calc(var(--cu) * 3);
+  font-size: calc(var(--cu) * 1.2);
+}
+
+#detail-view.torrent-detail-mode.detail-cinema .file-item.focused {
+  box-shadow: 0 0 0 calc(var(--cu) * 0.25) var(--focus-color, #ff8c00) !important;
+  border-radius: calc(var(--cu) * 0.6);
+}
+
+/* «Играть» (раздачу ещё не включали) — круглая, как «Подробнее».
+   Широкой остаётся только «Продолжить» / «Следующая серия» (.has-progress) */
+#detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > #detail-progress-btn:not(.has-progress) {
+  width: calc(var(--cs) * 2.9);
+  min-width: 0;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  background: rgba(255, 255, 255, 0.16) !important;
+  color: #fff !important;
+  box-shadow: none !important;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > #detail-progress-btn:not(.has-progress).focused {
+  background: #fff !important;
+  color: #000 !important;
+  box-shadow: 0 0 0 3px var(--focus-color, #ff8c00), 0 10px 26px rgba(0, 0, 0, 0.5) !important;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #detail-progress-btn:not(.has-progress) .btn-label {
+  font-size: 0;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > #detail-progress-btn:not(.has-progress)::before {
+  content: "\ef70" !important;
+  display: block;
+  margin: 0 0 0 0.12em;
+  font-family: "uicons-regular-rounded";
+  font-size: calc(var(--cs) * 1.1);
+  font-weight: normal;
+  line-height: 1;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > #detail-progress-btn:not(.has-progress)::after {
+  content: "Играть";
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  margin-top: calc(var(--cs) * 0.5);
+  -webkit-transform: translateX(-50%);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: calc(var(--cs) * 0.72);
+  font-weight: 600;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.7);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > #detail-progress-btn:not(.has-progress).focused::after {
+  color: #fff;
+}
+
+/* --- Телефон книжно: кадр полосой сверху (правило «Карточка фильма: кадр —
+   яркой полосой» выше), под ним колонка во всю ширину. Шапку к низу не
+   прижимаем — на высоком экране всё и так помещается --------------------- */
+@media screen and (max-width: 600px) and (orientation: portrait) {
+  #detail-view.torrent-detail-mode.detail-cinema .detail-header {
+    min-height: 0;
+    padding: 0 calc(var(--cu) * 1.5) !important;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema .detail-title {
+    max-width: none;
+    width: 100%;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema .detail-title-logo {
+    width: 100%;
+    height: calc(var(--cs) * 5.5);
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema #detail-meta-row {
+    font-size: calc(var(--cs) * 1);
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema #detail-subtitle {
+    font-size: calc(var(--cs) * 1 * var(--detail-text-scale, 1)) !important;
+    max-width: none;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema .catalog-detail-panel {
+    padding: calc(var(--cs) * 1.1) calc(var(--cu) * 1.5) 0 !important;
+  }
+
+  /* «Продолжить» — строкой во всю ширину, круги — под ней */
+  #detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions {
+    display: -webkit-box;
+    display: -webkit-flex;
+    display: flex;
+    -webkit-flex-wrap: wrap;
+    flex-wrap: wrap;
+    height: auto;
+    margin: 0 0 calc(var(--cs) * 2) !important;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > button {
+    -webkit-flex: none;
+    flex: none;
+    margin: 0 calc(var(--cs) * 2) 0 0 !important;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > #detail-progress-btn.has-progress {
+    -webkit-flex: 0 0 100%;
+    flex: 0 0 100%;
+    height: calc(var(--cs) * 3.4);
+    margin: 0 0 calc(var(--cs) * 1.1) 0 !important;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > #detail-progress-btn.has-progress .btn-progress {
+    width: 60%;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema #files-list-title {
+    padding-left: calc(var(--cu) * 1.5);
+    margin-top: calc(var(--cu) * 0.6) !important;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema .files-list {
+    padding: calc(var(--cu) * 0.4) calc(var(--cu) * 1.5) calc(var(--cu) * 2) !important;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema .file-item {
+    width: 62vw;
+    min-width: 62vw;
+    height: 38.75vw;
+  }
+}
+
+/* --- Телефон боком: экран низкий — логотип, плитки и описание мельче,
+   описание три строки (тоже фиксированные) --------------------------------- */
+@media screen and (orientation: landscape) and (max-height: 500px) {
+  #detail-view.torrent-detail-mode.detail-cinema {
+    --tt-files: calc(var(--cu) * 9.2);
+    --tt-actions: calc(var(--cs) * 5.4);
+    --tt-desc-lines: 3;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema .detail-header {
+    min-height: calc(100vh - var(--tt-files) - var(--tt-actions) - var(--cu) * 1);
+    padding: calc(var(--cu) * 1.5) calc(var(--cu) * 3.2) 0 !important;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema .detail-title {
+    max-width: 68vw;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema .detail-title-logo {
+    width: calc(var(--cs) * 16);
+    height: calc(var(--cs) * 3);
+    margin-bottom: calc(var(--cs) * 0.5);
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema #detail-title-text {
+    font-size: calc(var(--cs) * 1.8) !important;
+    -webkit-line-clamp: 1;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema #detail-meta-row {
+    font-size: calc(var(--cs) * 0.85);
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema #detail-subtitle {
+    max-width: 68vw;
+    margin-top: calc(var(--cs) * 0.4) !important;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema .catalog-detail-panel {
+    padding-top: calc(var(--cs) * 0.9) !important;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions {
+    display: block;
+    margin-bottom: calc(var(--cs) * 1.6) !important;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema #catalog-detail-actions > button {
+    -webkit-flex: none;
+    flex: none;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema #files-list-title {
+    font-size: calc(var(--cu) * 1.1) !important;
+    margin: calc(var(--cu) * 1) 0 calc(var(--cu) * 0.5) !important;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema .files-list {
+    padding: calc(var(--cu) * 0.35) calc(var(--cu) * 3.2) calc(var(--cu) * 1) !important;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema .file-item {
+    width: calc(var(--cu) * 10.6);
+    min-width: calc(var(--cu) * 10.6);
+    height: calc(var(--cu) * 6.6);
+    margin-right: calc(var(--cu) * 1) !important;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema .file-info {
+    padding: calc(var(--cu) * 1.2) calc(var(--cu) * 0.6) calc(var(--cu) * 0.5) !important;
+  }
+
+  #detail-view.torrent-detail-mode.detail-cinema .file-name {
+    font-size: calc(var(--cu) * 0.8);
+  }
+}
+
+/* Фильм: заголовка «Серии» нет — его место отдаём отступом, чтобы плитка
+   стояла у нижнего края, как ряд серий. Отступ схлопывается с нижним у
+   кнопок, поэтому он равен ему плюс высота заголовка */
+#detail-view.torrent-detail-mode.detail-cinema #files-list-title.hidden + .files-list {
+  margin-top: calc(var(--cs) * 2.2 + var(--cu) * 2.2) !important;
+}
+
+@media screen and (orientation: landscape) and (max-height: 500px) {
+  #detail-view.torrent-detail-mode.detail-cinema #files-list-title.hidden + .files-list {
+    margin-top: calc(var(--cs) * 1.6 + var(--cu) * 1.9) !important;
+  }
+}
+
+@media screen and (max-width: 600px) and (orientation: portrait) {
+  #detail-view.torrent-detail-mode.detail-cinema #files-list-title.hidden + .files-list {
+    margin-top: 0 !important;
+  }
+}

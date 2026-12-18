@@ -436,6 +436,11 @@ function initCatalogDetailButtons() {
         return;
       }
       var torrentMode = !!(dv && dv.classList.contains('torrent-detail-mode'));
+      if (torrentMode && dv.classList.contains('detail-cinema')) {
+        var tt = getEl('detail-title-text');
+        openDetailOverviewPopup(tt ? tt.textContent : '');
+        return;
+      }
       var target = torrentMode ? getEl('detail-subtitle') : getEl('catalog-detail-overview');
       if (!target) return;
       var exp = target.classList.toggle('expanded');
@@ -498,14 +503,14 @@ function ensureDetailOverviewPopup() {
   window.addEventListener('keydown', onDetailOverviewPopupKey, true);
   return el;
 }
-function openDetailOverviewPopup() {
+function openDetailOverviewPopup(title) {
   var ov = getEl('catalog-detail-overview');
   var text = ov ? (ov.textContent || '').trim() : '';
   if (!text) return;
   var el = ensureDetailOverviewPopup();
   var item = AppState.currentDetailItem;
   var titleEl = el.querySelector('.detail-overview-popup-title');
-  titleEl.textContent = item ? getCatalogItemTitle(item) : '';
+  titleEl.textContent = typeof title === 'string' ? title : item ? getCatalogItemTitle(item) : '';
   detailOverviewPopup.text.textContent = text;
   detailOverviewPopup.returnFocus = document.querySelector('.focused');
   detailOverviewPopup.open = true;
