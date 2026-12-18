@@ -3280,6 +3280,17 @@ function isElementFullyVisible(el, container) {
   if (!el || !container) return true;
   var r = el.getBoundingClientRect();
   var cr = container.getBoundingClientRect();
+  if (container._txTrack === container) {
+    var crShift = getScrollX(container);
+    cr = {
+      left: cr.left + crShift,
+      right: cr.right + crShift,
+      top: cr.top,
+      bottom: cr.bottom,
+      width: cr.width,
+      height: cr.height
+    };
+  }
   var isRowVp = !!(container.classList && container.classList.contains('catalog-row-viewport'));
   var isH = isRowVp || container.id === 'files-list' || container.id === 'catalog-detail-episodes-wrap' || container.id === 'catalog-detail-crew-wrap' || container.id === 'catalog-detail-collection-wrap' || container.id === 'catalog-detail-actors-wrap' || container.id === 'catalog-detail-recommendations-wrap' || container.id === 'catalog-detail-trailers-wrap';
   if (isH) {
@@ -3941,6 +3952,14 @@ function scrollToElementIfNeeded(el, container, smooth, direction) {
   if (isH) {
     var r = el.getBoundingClientRect();
     var cr = container.getBoundingClientRect();
+    if (container._txTrack === container) {
+      var crShift = getScrollX(container);
+      cr = {
+        left: cr.left + crShift,
+        right: cr.right + crShift,
+        width: cr.width
+      };
+    }
     var con = "";
     if (container.id === 'catalog-detail-episodes-wrap' || container.id === 'catalog-detail-crew-wrap' || container.id === 'catalog-detail-collection-wrap' || container.id === 'catalog-detail-actors-wrap' || container.id === 'catalog-detail-recommendations-wrap' || container.id === 'catalog-detail-trailers-wrap') {
       con = container.id.replace('-wrap', '');
@@ -5476,9 +5495,10 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
     var base = target && target.closest ? target.closest(LANE_ITEM_SELECTOR) : null;
     if (base && items.indexOf(base) !== -1) return base;
     var vr = lane.getBoundingClientRect();
+    var vShift = lane._txTrack === lane ? getScrollX(lane) : 0;
     for (var i = 0; i < items.length; i++) {
       var r = items[i].getBoundingClientRect();
-      if (r.left >= vr.left - 1 && r.right <= vr.right + 1) return items[i];
+      if (r.left >= vr.left + vShift - 1 && r.right <= vr.right + vShift + 1) return items[i];
     }
     return items[0];
   }

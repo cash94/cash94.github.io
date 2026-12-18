@@ -17563,3 +17563,15 @@ html.apple-device #detail-view.catalog-detail-mode.detail-cinema #catalog-detail
     margin-top: 0 !important;
   }
 }
+
+/* Ряд серий двигает transform самой ленты (enableFilesRowTransform в
+   torrents.js): лента себя не обрезает — обрезает край экрана. overflow
+   обеим осям, иначе overflow-y: hidden ленты выше по файлу превратил бы
+   visible по x в auto, и лента обрезала бы сама себя вместе со сдвигом */
+#detail-view.torrent-detail-mode.detail-cinema {
+  overflow-x: hidden;
+}
+
+#detail-view.torrent-detail-mode.detail-cinema .files-list.row-tx-self {
+  overflow: visible !important;
+}

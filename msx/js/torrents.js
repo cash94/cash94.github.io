@@ -4314,6 +4314,7 @@ async function showDetail(torrent) {
             // прокрутка прошлой раздачи переходила к новой: долистал сериал до
             // 24-й серии, открыл другой — а он уже в конце.
             if (filesList) {
+                enableFilesRowTransform(filesList);
                 if (typeof resetDetailRowScroll === 'function') resetDetailRowScroll(filesList);
                 else filesList.scrollLeft = 0;
             }
@@ -5104,6 +5105,19 @@ function ensureFilesListShell() {
         list._pool = [];
     }
     return list;
+}
+
+/**
+ * Ряд серий — переходом transform на композиторе, как ленты карточки фильма
+ * (enableDetailRowTransform в catalog.js), а не твином scrollLeft на основном
+ * потоке: тот подтормаживал, пока грузятся кадры серий. Трек — сама лента;
+ * обрезает её край экрана (overflow-x у #detail-view, styles.css). Пульт,
+ * палец ходят через getScrollX/setScrollX и так. Включаем один раз.
+ */
+function enableFilesRowTransform(list) {
+    if (!list || list._txTrack || !(window.AppState && AppState.homeRowTransform)) return;
+    list._txTrack = list;
+    list.classList.add('row-tx-self');
 }
 
 function buildFileItem() {

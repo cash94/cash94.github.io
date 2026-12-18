@@ -3459,6 +3459,12 @@ function isElementFullyVisible(el, container) {
 
     var r = el.getBoundingClientRect();
     var cr = container.getBoundingClientRect();
+    // Лента серий торрента сдвигает transform саму себя: без поправки плитка
+    // левее окна считалась видимой, и шаг влево ленту не двигал
+    if (container._txTrack === container) {
+        var crShift = getScrollX(container);
+        cr = { left: cr.left + crShift, right: cr.right + crShift, top: cr.top, bottom: cr.bottom, width: cr.width, height: cr.height };
+    }
 
     // Определяем тип контейнта
     var isRowVp = !!(container.classList && container.classList.contains('catalog-row-viewport'));
@@ -4734,6 +4740,13 @@ function scrollToElementIfNeeded(el, container, smooth, direction) {
     if (isH) {
         var r = el.getBoundingClientRect();
         var cr = container.getBoundingClientRect();
+        // Лента серий торрента сама себе окно и сдвигает transform саму себя
+        // (enableFilesRowTransform): рамка уезжает вместе со сдвигом, и цель
+        // считалась бы дважды. Возвращаем рамку на место, как rowMetrics
+        if (container._txTrack === container) {
+            var crShift = getScrollX(container);
+            cr = { left: cr.left + crShift, right: cr.right + crShift, width: cr.width };
+        }
         var con = "";
         if (container.id === 'catalog-detail-episodes-wrap' ||
             container.id === 'catalog-detail-crew-wrap' ||
@@ -6512,9 +6525,11 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
         var base = target && target.closest ? target.closest(LANE_ITEM_SELECTOR) : null;
         if (base && items.indexOf(base) !== -1) return base;
         var vr = lane.getBoundingClientRect();
+        // Лента, которая сдвигает transform саму себя, уносит и свою рамку
+        var vShift = lane._txTrack === lane ? getScrollX(lane) : 0;
         for (var i = 0; i < items.length; i++) {
             var r = items[i].getBoundingClientRect();
-            if (r.left >= vr.left - 1 && r.right <= vr.right + 1) return items[i];
+            if (r.left >= vr.left + vShift - 1 && r.right <= vr.right + vShift + 1) return items[i];
         }
         return items[0];
     }

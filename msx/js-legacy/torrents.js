@@ -3710,6 +3710,7 @@ function _showDetail() {
         var addedItems = renderFileItems(videoFiles, torrent.hash, torrent.title);
         if (detailViewDiv) detailViewDiv.dataset.torrentHash = String(torrent.hash || '');
         if (filesList) {
+          enableFilesRowTransform(filesList);
           if (typeof resetDetailRowScroll === 'function') resetDetailRowScroll(filesList);else filesList.scrollLeft = 0;
         }
         var totalBytes = 0;
@@ -4231,6 +4232,11 @@ function ensureFilesListShell() {
     list._pool = [];
   }
   return list;
+}
+function enableFilesRowTransform(list) {
+  if (!list || list._txTrack || !(window.AppState && AppState.homeRowTransform)) return;
+  list._txTrack = list;
+  list.classList.add('row-tx-self');
 }
 function buildFileItem() {
   var item = document.createElement('div');
