@@ -1874,7 +1874,8 @@
     if (!hero || !media) return;
     stopHeroTrailer(true);
     hideHeroRing();
-    var video = document.createElement('video');
+    var nativeApi = heroNativeApi();
+    var video = nativeApi ? createNativeTrailer(hero) : document.createElement('video');
     video.id = 'home-hero-video';
     video.className = 'home-hero-video';
     video.muted = true;
@@ -1965,7 +1966,9 @@
         }, 0);
       });
     }
-    if (window.trailerUsesHlsJs ? window.trailerUsesHlsJs() : window.Hls && Hls.isSupported()) {
+    if (nativeApi) {
+      startNativeTrailer(video, nativeApi, hlsUrl(url));
+    } else if (window.trailerUsesHlsJs ? window.trailerUsesHlsJs() : window.Hls && Hls.isSupported()) {
       var hls = new Hls({
         maxBufferSize: 30 * 1024 * 1024,
         maxBufferLength: 10,
@@ -2009,6 +2012,230 @@
     if (typeof window.noteRutubeFrame === 'function') {
       window.noteRutubeFrame('кадр ' + (vw && vh ? vw + '×' + vh : '?') + ', блок ' + w + '×' + h + (tvPlayer ? ' (плеер ТВ)' : ''));
     }
+  }
+  var heroNative = {
+    seq: 0,
+    video: null,
+    syncQueued: false,
+    listening: false
+  };
+  var NATIVE_STOP_DELAY_MS = 120;
+  function heroNativeApi() {
+    if (!(window.AndroidJS && typeof AndroidJS.heroTrailerStart === 'function')) return null;
+    try {
+      if (localStorage.getItem('heroNativeTrailer') === '0') return null;
+    } catch (e) {}
+    return AndroidJS;
+  }
+  function createNativeTrailer(hero) {
+    var v = document.createElement('div');
+    var muted = true;
+    var volume = 0;
+    v._nativeTrailer = true;
+    v._ntId = 0;
+    v.paused = true;
+    v.currentTime = 0;
+    v.duration = NaN;
+    v.videoWidth = 0;
+    v.videoHeight = 0;
+    v.loop = false;
+    function pushVolume() {
+      if (!v._ntId) return;
+      try {
+        AndroidJS.heroTrailerVolume(v._ntId, muted ? 0 : volume);
+      } catch (e) {}
+    }
+    Object.defineProperty(v, 'muted', {
+      get: function () {
+        return muted;
+      },
+      set: function (x) {
+        muted = !!x;
+        pushVolume();
+      }
+    });
+    Object.defineProperty(v, 'volume', {
+      get: function () {
+        return volume;
+      },
+      set: function (x) {
+        volume = Math.max(0, Math.min(1, +x || 0));
+        pushVolume();
+      }
+    });
+    v.pause = function () {
+      v.paused = true;
+      if (v._ntId) {
+        try {
+          AndroidJS.heroTrailerPause(v._ntId);
+        } catch (e) {}
+      }
+    };
+    v.play = function () {
+      v.paused = false;
+      if (v._ntId) {
+        try {
+          AndroidJS.heroTrailerPlay(v._ntId);
+        } catch (e) {}
+      }
+    };
+    v.load = function () {};
+    if (!hero.classList.contains('home-hero-backdrop-overlay')) {
+      hero.classList.add('home-hero-backdrop-overlay');
+      v._addedOverlay = true;
+    }
+    return v;
+  }
+  function startNativeTrailer(v, api, src) {
+    heroNative.seq++;
+    v._ntId = heroNative.seq;
+    heroNative.video = v;
+    listenNativeLayout();
+    var a = document.createElement('a');
+    a.href = src;
+    var r = v.getBoundingClientRect();
+    var ok = false;
+    try {
+      ok = api.heroTrailerStart(v._ntId, a.href, !!v.loop, r.left, r.top, r.width, r.height, window.innerWidth);
+    } catch (e) {
+      ok = false;
+    }
+    if (!ok) {
+      v._ntId = 0;
+      setTimeout(function () {
+        fireNative(v, 'error');
+      }, 0);
+      return;
+    }
+    v.paused = false;
+    if (window.rutubeTrailerDiag && typeof rutubeTrailerDiag.video === 'string') {
+      var cut = rutubeTrailerDiag.video.lastIndexOf(' · ');
+      rutubeTrailerDiag.video = (cut >= 0 ? rutubeTrailerDiag.video.slice(0, cut) : rutubeTrailerDiag.video) + ' · плеер Android';
+    }
+  }
+  function fireNative(v, name) {
+    var ev = document.createEvent('Event');
+    ev.initEvent(name, false, false);
+    v.dispatchEvent(ev);
+  }
+  window.onAndroidHeroTrailer = function (id, name, data) {
+    var v = heroNative.video;
+    if (!v || v._ntId !== id) return;
+    data = data || {};
+    if (name === 'ready') {
+      document.documentElement.classList.add('hero-native-hole');
+    } else if (name === 'size') {
+      v.videoWidth = data.w || 0;
+      v.videoHeight = data.h || 0;
+      fireNative(v, 'loadedmetadata');
+      queueNativeSync();
+    } else if (name === 'playing') {
+      v.currentTime = Math.max(data.t || 0, 0.01);
+      if (data.d) v.duration = data.d;
+      beginNativeReveal(v, function () {
+        fireNative(v, 'playing');
+        queueNativeSync();
+      });
+    } else if (name === 'ended' || name === 'error') {
+      fireNative(v, name);
+    }
+  };
+  function beginNativeReveal(v, done) {
+    if (v._revealed) {
+      done();
+      return;
+    }
+    v._revealed = true;
+    var media = el('home-hero-media');
+    var bd = el('home-hero-backdrop');
+    var img = bd && !bd.classList.contains('home-hero-empty') ? bd.querySelector('.home-hero-bd-img') : null;
+    if (!media) {
+      done();
+      return;
+    }
+    var cover = img ? img.cloneNode(false) : document.createElement('div');
+    cover.removeAttribute('id');
+    cover.className = 'home-hero-native-fade';
+    var go = function () {
+      if (heroNative.video !== v) return;
+      media.appendChild(cover);
+      v._fade = cover;
+      done();
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          cover.style.opacity = '0';
+        });
+      });
+      setTimeout(function () {
+        if (cover.parentNode) cover.parentNode.removeChild(cover);
+        if (v._fade === cover) v._fade = null;
+      }, 900);
+    };
+    if (img && typeof cover.decode === 'function') cover.decode().then(go, go);else go();
+  }
+  function stopNativeTrailer(v, now) {
+    var id = v._ntId;
+    v._ntId = 0;
+    if (heroNative.video === v) heroNative.video = null;
+    closeNativeHole(v);
+    if (!id) return;
+    if (now) {
+      try {
+        AndroidJS.heroTrailerStop(id);
+      } catch (e) {}
+      return;
+    }
+    setTimeout(function () {
+      try {
+        AndroidJS.heroTrailerStop(id);
+      } catch (e) {}
+    }, NATIVE_STOP_DELAY_MS);
+  }
+  function closeNativeHole(v) {
+    document.documentElement.classList.remove('hero-native-hole');
+    var veil = el('hero-native-veil');
+    if (veil && veil.parentNode) veil.parentNode.removeChild(veil);
+    if (v._fade && v._fade.parentNode) v._fade.parentNode.removeChild(v._fade);
+    v._fade = null;
+    if (v._addedOverlay) {
+      var hero = el('home-hero');
+      if (hero) hero.classList.remove('home-hero-backdrop-overlay');
+    }
+  }
+  function veilNativeTrailer(sec) {
+    if (!heroNative.video) return;
+    var veil = document.createElement('div');
+    veil.id = 'hero-native-veil';
+    veil.className = 'hero-native-veil';
+    document.body.appendChild(veil);
+    void veil.offsetWidth;
+    veil.style.transition = 'opacity ' + sec + 's cubic-bezier(0.4, 0, 0.6, 1)';
+    veil.style.opacity = '1';
+  }
+  function listenNativeLayout() {
+    if (heroNative.listening) return;
+    heroNative.listening = true;
+    window.addEventListener('resize', queueNativeSync);
+    document.addEventListener('scroll', function (e) {
+      var v = heroNative.video;
+      var t = e.target;
+      if (!v) return;
+      if (t !== document && !(t && t.contains && t.contains(v))) return;
+      queueNativeSync();
+    }, true);
+  }
+  function queueNativeSync() {
+    if (!heroNative.video || heroNative.syncQueued) return;
+    heroNative.syncQueued = true;
+    requestAnimationFrame(function () {
+      heroNative.syncQueued = false;
+      var v = heroNative.video;
+      if (!v || !v._ntId) return;
+      var r = v.getBoundingClientRect();
+      try {
+        AndroidJS.heroTrailerRect(v._ntId, r.left, r.top, r.width, r.height, window.innerWidth);
+      } catch (e) {}
+    });
   }
   function startHeroWatchdog() {
     stopHeroWatchdog();
@@ -2103,7 +2330,7 @@
       if (video.parentNode) video.parentNode.removeChild(video);
     }
     if (navPause.video && navPause.video === video) navPause.video = null;
-    if (hls || video) queueHeroTeardown(video, hls);
+    if (video && video._nativeTrailer) stopNativeTrailer(video, now);else if (hls || video) queueHeroTeardown(video, hls);
     if (now) flushHeroTeardown();
   }
   var navPause = {
@@ -3119,11 +3346,14 @@
         if (canFade && grid) anim.clearContentEnter(grid);
       });
     };
-    if (canFade) anim.fadeOut(homeEl, {
-      duration: HOME.CATEGORY_FADE_S,
-      keepFaded: true,
-      onDone: go
-    });else go();
+    if (canFade) {
+      veilNativeTrailer(HOME.CATEGORY_FADE_S);
+      anim.fadeOut(homeEl, {
+        duration: HOME.CATEGORY_FADE_S,
+        keepFaded: true,
+        onDone: go
+      });
+    } else go();
     return true;
   }
   function isHomeScreenActive() {

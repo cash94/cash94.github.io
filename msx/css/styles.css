@@ -6746,6 +6746,53 @@ html.legacy-browser #home-hero.home-hero-playing #home-hero-backdrop {
   mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - var(--trailer-w, 100%)), rgba(0, 0, 0, 0) calc(100% - var(--trailer-w, 100%) + 120px), rgba(0, 0, 0, 0) 100%);
 }
 
+/* Трейлер плеером Android под WebView (home.js: createNativeTrailer,
+   HeroTrailer.kt в приложении). Кадр рисует отдельный слой ПОД страницей, поэтому
+   на время трейлера страница прозрачна там, где был чёрный фон: под ней чёрная
+   подложка приложения, и всё чёрное остаётся чёрным, а в окне кадра виден ролик.
+   Остальное — режим home-hero-backdrop-overlay выше: картинка баннера лежит над
+   кадром и растворяется маской, затемнение и подписи — поверх, как были. */
+html.hero-native-hole,
+html.hero-native-hole body,
+html.hero-native-hole #main-container,
+html.hero-native-hole #torrserver-section,
+html.hero-native-hole #home-hero {
+  background: transparent !important;
+}
+
+/* Проявление кадра: у <video> это opacity за 0.6s поверх картинки. Кадр под
+   страницей прозрачностью не управляется, поэтому гаснет копия картинки над ним —
+   на экране та же смесь картинки и кадра в каждый момент. Размер и кадрирование —
+   как у #home-hero-backdrop > .home-hero-bd-img. */
+.home-hero-native-fade {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 22%;
+  background-color: #101010;
+  opacity: 1;
+  transition: opacity 0.6s ease;
+  pointer-events: none;
+}
+
+/* Уход с главной в категорию: главная гаснет в чёрное, а кадр под страницей сам
+   не гаснет. Под всей страницей (z-index -1) проявляется чёрная пелена с той же
+   длительностью и кривой (home.js: veilNativeTrailer) — кадр гаснет вместе с ней. */
+.hero-native-veil {
+  position: fixed;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: -1;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* Затемнение (#home-hero-shade) во время трейлера — то же, что у картинки:
    подписи слева лежат на картинке баннера и читаются так же. */
 
@@ -12611,6 +12658,21 @@ html.apple-device {
     width: 100%;
     -webkit-mask-image: none;
     mask-image: none;
+  }
+
+  /* Трейлер плеером Android под WebView: окно кадра сразу на весь баннер (иначе
+     слой под страницей менял бы размер в момент появления кадра), а картинка
+     баннера с первым кадром уходит целиком — как под непрозрачным <video>.
+     Режим overlay на телефонах бывает только у этого трейлера: VIDAA и Tizen —
+     телевизоры. */
+  #home-hero.home-hero-backdrop-overlay .home-hero-video {
+    left: 0;
+    right: 0;
+    width: 100%;
+  }
+
+  #home-hero.home-hero-backdrop-overlay.home-hero-playing #home-hero-backdrop {
+    visibility: hidden;
   }
 
   #home-rows .catalog-row-title {
