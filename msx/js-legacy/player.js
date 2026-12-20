@@ -40,6 +40,10 @@ var PAUSE_THRESHOLD = 60000;
 var currentPlaybackController = null;
 var skipData = [];
 var skipDataKey = '';
+var skipDataHash = '';
+function skipDataCurrent() {
+  return !!(skipData && !skipData.error && skipDataHash && skipDataHash === currentTorrentHash);
+}
 var skipButton = null;
 var skipButtonTimeout = null;
 var currentSkipData = null;
@@ -285,7 +289,7 @@ function hideSkipButton() {
   }
 }
 function checkAndShowSkipButton(currentTimeSec) {
-  if (!skipData || skipData.error) {
+  if (!skipDataCurrent()) {
     if (skipButtonActive) hideSkipButton();
     return;
   }
@@ -855,6 +859,46 @@ function updateTimeDisplay() {
   durationSpan.textContent = formatTime(totalDuration);
   if (totalDuration && isFinite(totalDuration) && totalDuration > 0) currentTimecodeData.duration = totalDuration;
   if (seekSlider) seekSlider.max = totalDuration || 0;
+  updateSeekSkipMarks(totalDuration);
+}
+var SEEK_TRACK_COLOR = '#3a3a4a';
+var SEEK_SKIP_COLOR = '#e53935';
+var seekSkipMarks = '';
+function updateSeekSkipMarks(totalDuration) {
+  var slider = getEl('seek-slider');
+  if (!slider) return;
+  var totalMs = totalDuration > 0 && isFinite(totalDuration) ? totalDuration * 1000 : 0;
+  var ranges = [];
+  if (totalMs && skipDataCurrent()) {
+    var add = function (list, openEnd) {
+      if (!Array.isArray(list)) return;
+      for (var i = 0; i < list.length; i++) {
+        var r = list[i] || {};
+        var start = r.start_ms > 0 ? r.start_ms : 0;
+        var end = r.end_ms > start ? r.end_ms : openEnd ? totalMs : 0;
+        if (end > totalMs) end = totalMs;
+        if (end > start) ranges.push([start / totalMs * 100, end / totalMs * 100]);
+      }
+    };
+    add(skipData.intro, false);
+    add(skipData.credits, true);
+  }
+  var bg = '';
+  if (ranges.length) {
+    ranges.sort(function (a, b) {
+      return a[0] - b[0];
+    });
+    var stops = [SEEK_TRACK_COLOR + ' 0%'];
+    for (var j = 0; j < ranges.length; j++) {
+      var a = ranges[j][0].toFixed(2),
+        b = Math.max(ranges[j][1], ranges[j][0] + 0.3).toFixed(2);
+      stops.push(SEEK_TRACK_COLOR + ' ' + a + '%', SEEK_SKIP_COLOR + ' ' + a + '%', SEEK_SKIP_COLOR + ' ' + b + '%', SEEK_TRACK_COLOR + ' ' + b + '%');
+    }
+    bg = 'linear-gradient(to right, ' + stops.join(', ') + ')';
+  }
+  if (bg === seekSkipMarks) return;
+  seekSkipMarks = bg;
+  slider.style.background = bg;
 }
 function updatePlayPauseButton() {
   var btn = getEl('play-pause-btn');
@@ -1838,6 +1882,7 @@ function _fetchSkipData() {
     var key = target ? target.tmdbId + '_' + target.season + '_' + target.episode : '';
     if (onlyIfChanged && key === skipDataKey) return skipData;
     skipDataKey = key;
+    skipDataHash = torrent && torrent.hash ? String(torrent.hash) : '';
     skipIntro = 0;
     skipCredits = 0;
     if (!target) {
