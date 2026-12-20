@@ -1,6 +1,12 @@
 {
  "images": [
   {
+   "url": "https://www.bing.com/th?id=OHR.Hamnoy_ROW8251071023_1920x1080.jpg",
+   "title": "Aurora borealis over Hamnøy in Norway",
+   "copyright": "© Piotr Krzeslak/Shutterstock",
+   "date": "20261220"
+  },
+  {
    "url": "https://www.bing.com/th?id=OHR.Ailuropoda_ROW8091279909_1920x1080.jpg",
    "title": "Two giant pandas climbing a tree, Sichuan, China",
    "copyright": "© Juan Carlos Munoz/Minden",
@@ -83,12 +89,6 @@
    "title": "Fisherman's Bastion overlooking the Danube, Budapest, Hungary",
    "copyright": "© ZoltanGabor/Getty Images",
    "date": "20261206"
-  },
-  {
-   "url": "https://www.bing.com/th?id=OHR.SanibelMangroves_ROW8841407540_1920x1080.jpg",
-   "title": "Bowman's Beach Mangrove Canal, Sanibel Island, Florida, USA",
-   "copyright": "© Diana Robinson Photography/Getty Images",
-   "date": "20261205"
   }
  ]
 }
