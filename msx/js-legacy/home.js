@@ -2038,6 +2038,7 @@
     v.duration = NaN;
     v.videoWidth = 0;
     v.videoHeight = 0;
+    v.ended = false;
     v.loop = false;
     function pushVolume() {
       if (!v._ntId) return;
@@ -2137,6 +2138,8 @@
         queueNativeSync();
       });
     } else if (name === 'ended' || name === 'error') {
+      v.paused = true;
+      v.ended = name === 'ended';
       fireNative(v, name);
     }
   };

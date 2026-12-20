@@ -11,7 +11,10 @@
 //
 // Не включается, пока что-то играет: трейлер в карточке фильма и вообще любое
 // <video>, которое идёт, — в том числе трейлер в баннере главной (так решил
-// владелец: баннер тоже считается трейлером).
+// владелец: баннер тоже считается трейлером). В приложении Android трейлер играет
+// плеер под страницей, без <video>, — его видит trailerPlaying(). Пока трейлер
+// идёт, отсчёт простоя стоит на нуле: заставка выходит не раньше чем через
+// IDLE_MS после его конца, а не сразу, как он кончился.
 //
 // В плеере — только на паузе, и раньше: через PLAYER_DIM_MS паузы без нажатий
 // картинка гаснет (#player-dim — чёрная пелена поверх кадра; не гаснет, пока на
@@ -73,6 +76,7 @@
     var heroSuspended = false;
     var pausedSince = 0;           // с какого момента плеер стоит на паузе; 0 — не стоит
     var dimEl = null, dimmed = false;
+    var trailerWas = false;        // трейлер шёл на прошлом тике
 
     // ==================== ЧТО МОЖЕТ ПОМЕШАТЬ ====================
 
@@ -83,6 +87,20 @@
             if (!v.paused && !v.ended) return true;
         }
         return false;
+    }
+
+    /**
+     * Идёт трейлер: фоновый в карточке (AppState.trailerPlay, даже пока грузится)
+     * или в баннере главной. У баннера спрашиваем сам home.js, а не ищем <video>:
+     * в приложении Android вместо него заглушка-div с теми же paused и ended
+     * (createNativeTrailer), а кадр рисует плеер под страницей.
+     */
+    function trailerPlaying() {
+        var st = window.AppState;
+        if (st && st.trailerPlay) return true;
+        var home = window.HomeScreen;
+        var v = home && home.state && home.state.hero && home.state.hero.video;
+        return !!(v && !v.paused && !v.ended && !v.error);
     }
 
     /**
@@ -150,7 +168,7 @@
         if (starting && starting.classList.contains('active')) return false;
         if (st.currentScreen === 'player') return playerPaused();
         if (st.isYoutubePlayback) return false;
-        if (st.trailerPlay) return false;          // трейлер в карточке, даже пока грузится
+        if (trailerPlaying()) return false;
         if (anyVideoPlaying()) return false;
         // Под заглушкой загрузки интерфейс ещё не готов
         var loader = document.getElementById('module-loader');
@@ -469,6 +487,11 @@
         // закрывшийся сам в конце фильма, сразу уступал экран заставке —
         // последнее нажатие было ещё до начала фильма
         if (watching() && !pausedSince) lastActivity = Date.now();
+        // Трейлер — тоже не простой: 2 минуты считаем от его конца. И на первом
+        // тике после конца (trailerWas): прошлый тик был до него на долю секунды
+        var trailer = trailerPlaying();
+        if (trailer || trailerWas) lastActivity = Date.now();
+        trailerWas = trailer;
         if (active) {
             // Что-то заиграло мимо пульта (трейлер, плеер с телефона) — уходим
             if (!canStart()) stop();

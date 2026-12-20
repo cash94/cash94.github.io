@@ -39,6 +39,7 @@
   var pausedSince = 0;
   var dimEl = null,
     dimmed = false;
+  var trailerWas = false;
   function anyVideoPlaying() {
     var vids = document.getElementsByTagName('video');
     for (var i = 0; i < vids.length; i++) {
@@ -46,6 +47,13 @@
       if (!v.paused && !v.ended) return true;
     }
     return false;
+  }
+  function trailerPlaying() {
+    var st = window.AppState;
+    if (st && st.trailerPlay) return true;
+    var home = window.HomeScreen;
+    var v = home && home.state && home.state.hero && home.state.hero.video;
+    return !!(v && !v.paused && !v.ended && !v.error);
   }
   function playerPaused() {
     var st = window.AppState;
@@ -91,7 +99,7 @@
     if (starting && starting.classList.contains('active')) return false;
     if (st.currentScreen === 'player') return playerPaused();
     if (st.isYoutubePlayback) return false;
-    if (st.trailerPlay) return false;
+    if (trailerPlaying()) return false;
     if (anyVideoPlaying()) return false;
     var loader = document.getElementById('module-loader');
     if (loader && loader.style.display !== 'none') return false;
@@ -378,6 +386,9 @@
       undim();
     }
     if (watching() && !pausedSince) lastActivity = Date.now();
+    var trailer = trailerPlaying();
+    if (trailer || trailerWas) lastActivity = Date.now();
+    trailerWas = trailer;
     if (active) {
       if (!canStart()) stop();else updateClock();
       return;
