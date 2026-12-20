@@ -2399,6 +2399,26 @@ function setupWasmParallelSetting() {
   });
 }
 
+/**
+ * «Кадры при перемотке» — WASM: над полосой перемотки кадр из того места
+ * фильма (wasm-playback.js: thumbAt). Видна, где WASM возможен и браузер
+ * умеет WebCodecs (Chrome 94+); включена по умолчанию. Выключить — если на
+ * каком-то ТВ (VIDAA и др.) превью мешает: показ фильма от неё не зависит
+ */
+function setupSeekThumbsSetting() {
+  var box = getEl('wasm-seek-thumbs');
+  if (!box || !window.WasmPlayback || !WasmPlayback.thumbsCan || !WasmPlayback.thumbsCan()) return;
+  var can = (WasmPlayback.available && WasmPlayback.available()) || (WasmPlayback.ac3Available && WasmPlayback.ac3Available());
+  if (!can) return;
+  var row = box.closest('.checkbox-container');
+  if (row) row.hidden = false;
+  try { box.checked = localStorage.getItem('wasmSeekThumbs') !== 'false'; } catch (e) { box.checked = true; }
+  box.addEventListener('change', function (e) {
+    try { localStorage.setItem('wasmSeekThumbs', e.target.checked ? 'true' : 'false'); } catch (x) { }
+    tsLog('🧩 WASM: кадры при перемотке ' + (e.target.checked ? 'включены' : 'выключены'));
+  });
+}
+
 function setupCheckboxes() {
   // 1. Внешний плеер
   setupExternalPlayerCheckbox();
@@ -2633,6 +2653,7 @@ function setupCheckboxes() {
   setupWasmSetting();
   setupDtsAc3Setting();
   setupWasmParallelSetting();
+  setupSeekThumbsSetting();
 
   // 6. Включить или отключить полностью транскодинг
   var transcodingCheckboxOnOff = getEl('transcoding-on-off');

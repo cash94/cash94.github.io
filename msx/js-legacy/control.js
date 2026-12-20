@@ -177,9 +177,11 @@ function showSeekOverlay(time, direction, step) {
     clearTimeout(seekOverlayTimeout);
     seekOverlayTimeout = null;
   }
+  if (window.WasmPlayback && WasmPlayback.thumbAt) WasmPlayback.thumbAt(time);
 }
 function hideSeekOverlay() {
   if (seekIndicatorEl) seekIndicatorEl.classList.remove('visible');
+  if (window.WasmPlayback && WasmPlayback.thumbHide) WasmPlayback.thumbHide();
   if (seekOverlayTimeout) {
     clearTimeout(seekOverlayTimeout);
     seekOverlayTimeout = null;

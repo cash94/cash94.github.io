@@ -2479,6 +2479,50 @@ body.detail-open {
   opacity: 1;
 }
 
+/* ===== ПРЕВЬЮ КАДРА НАД ПОЛОСОЙ ПЕРЕМОТКИ (wasm-playback.js: thumbAt) =====
+   Файл через WASM: ключевой кадр точки ползунка; left/bottom ставит скрипт */
+.seek-thumb {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  z-index: 236;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(10, 10, 18, 0.85);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.seek-thumb.visible {
+  opacity: 1;
+}
+
+.seek-thumb-img {
+  display: block;
+  max-width: 40vw;
+  height: auto;
+  border-radius: 7px;
+  transition: opacity 0.15s ease;
+}
+
+.seek-thumb.loading .seek-thumb-img {
+  opacity: 0.55;
+}
+
+.seek-thumb-time {
+  margin-top: 4px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
 .seek-indicator-time {
   font-size: 54px;
   font-weight: 600;

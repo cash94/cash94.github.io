@@ -1867,6 +1867,25 @@ function setupWasmParallelSetting() {
     tsLog('🧩 WASM: чтение файла ' + (e.target.checked ? 'двумя запросами внахлёст' : 'одним запросом'));
   });
 }
+function setupSeekThumbsSetting() {
+  var box = getEl('wasm-seek-thumbs');
+  if (!box || !window.WasmPlayback || !WasmPlayback.thumbsCan || !WasmPlayback.thumbsCan()) return;
+  var can = WasmPlayback.available && WasmPlayback.available() || WasmPlayback.ac3Available && WasmPlayback.ac3Available();
+  if (!can) return;
+  var row = box.closest('.checkbox-container');
+  if (row) row.hidden = false;
+  try {
+    box.checked = localStorage.getItem('wasmSeekThumbs') !== 'false';
+  } catch (e) {
+    box.checked = true;
+  }
+  box.addEventListener('change', function (e) {
+    try {
+      localStorage.setItem('wasmSeekThumbs', e.target.checked ? 'true' : 'false');
+    } catch (x) {}
+    tsLog('🧩 WASM: кадры при перемотке ' + (e.target.checked ? 'включены' : 'выключены'));
+  });
+}
 function setupCheckboxes() {
   setupExternalPlayerCheckbox();
   var container = '';
@@ -2048,6 +2067,7 @@ function setupCheckboxes() {
   setupWasmSetting();
   setupDtsAc3Setting();
   setupWasmParallelSetting();
+  setupSeekThumbsSetting();
   var transcodingCheckboxOnOff = getEl('transcoding-on-off');
   if (tvApp) {
     container = transcodingCheckboxOnOff.closest('.checkbox-container');

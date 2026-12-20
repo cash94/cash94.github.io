@@ -605,6 +605,11 @@ var WasmPlayback = function () {
     try {
       if (st.worker) st.worker.terminate();
     } catch (e) {}
+    if (st.thumbs) {
+      thumbsFree(st.thumbs);
+      st.thumbs.off = true;
+    }
+    if (thumbEl) thumbEl.classList.remove('visible');
     for (var i = 0; i < st.listeners.length; i++) {
       var l = st.listeners[i];
       l[0].removeEventListener(l[1], l[2], l[3]);
@@ -1402,8 +1407,348 @@ var WasmPlayback = function () {
       }
     }
   }
+  var THUMB_SLOT = 5,
+    THUMB_W = 384,
+    THUMB_MAX_H = 216,
+    THUMB_FAILS = 3,
+    THUMB_CACHE = 60,
+    THUMB_TIMEOUT = 15000;
+  var thumbEl = null;
+  function thumbsCan() {
+    return typeof window.VideoDecoder === 'function' && typeof window.EncodedVideoChunk === 'function' && typeof window.createImageBitmap === 'function';
+  }
+  function thumbsWanted() {
+    if (location.search.indexOf('wasm=nothumbs') !== -1) return false;
+    try {
+      if (localStorage.getItem('wasmSeekThumbs') === 'false') return false;
+    } catch (e) {}
+    return thumbsCan();
+  }
+  function thumbBox() {
+    if (thumbEl && thumbEl.parentNode) return thumbEl;
+    var host = document.getElementById('player-screen');
+    if (!host) return null;
+    thumbEl = document.createElement('div');
+    thumbEl.className = 'seek-thumb';
+    thumbEl.innerHTML = '<canvas class="seek-thumb-img" width="' + THUMB_W + '" height="' + THUMB_MAX_H + '"></canvas><div class="seek-thumb-time"></div>';
+    host.appendChild(thumbEl);
+    return thumbEl;
+  }
+  function thumbsStart(st) {
+    var th = st.thumbs = {
+      worker: null,
+      ready: false,
+      off: false,
+      fails: 0,
+      cache: {},
+      order: [],
+      busy: null,
+      next: null,
+      slot: -1,
+      id: 0,
+      decoder: null,
+      cfg: null,
+      onFrame: null,
+      shown: false,
+      drawn: false
+    };
+    try {
+      th.worker = createWorker(st.usedBlob);
+    } catch (e) {
+      thumbsOff(st, 'воркер: ' + e.message);
+      return;
+    }
+    th.worker.onmessage = function (ev) {
+      if (s === st && st.thumbs === th) thumbMsg(st, th, ev.data);
+    };
+    th.worker.onerror = function (e) {
+      if (s === st && st.thumbs === th) thumbsOff(st, 'ошибка воркера ' + (e && e.message || ''));
+    };
+    th.worker.postMessage({
+      type: 'thumb-open',
+      url: st.url,
+      base: assetBase(),
+      auth: torrServerAuth(),
+      size: st.info && st.info.size || (st.opts.size > 0 ? st.opts.size : 0),
+      mvp: location.search.indexOf('wasm=mvp') !== -1,
+      debug: typeof TS_DEBUG !== 'undefined' && TS_DEBUG
+    });
+  }
+  function thumbMsg(st, th, m) {
+    if (m.type === 'thumb-ready') {
+      if (!m.ok) {
+        thumbsOff(st, m.msg);
+        return;
+      }
+      var cfg = {
+        codec: m.codec
+      };
+      if (m.w > 0 && m.h > 0) {
+        cfg.codedWidth = m.w;
+        cfg.codedHeight = m.h;
+      }
+      if (m.desc) cfg.description = m.desc;
+      if (!pcMode()) cfg.hardwareAcceleration = 'prefer-software';
+      VideoDecoder.isConfigSupported(cfg).then(function (r) {
+        if (st.thumbs !== th || th.off) return;
+        if (!r || !r.supported) {
+          thumbsOff(st, 'WebCodecs не декодирует ' + m.codec + (cfg.hardwareAcceleration ? ' программно' : ''));
+          return;
+        }
+        th.cfg = cfg;
+        th.ready = true;
+        tsLog('🧩 WASM: превью кадров — ' + m.codec + ', воркер готов за ' + m.ms + ' мс');
+        thumbPump(st, th);
+      }, function (e) {
+        if (st.thumbs === th) thumbsOff(st, 'WebCodecs: ' + (e && e.message || e));
+      });
+    } else if (m.type === 'thumb') thumbDecode(st, th, m);else if (m.type === 'thumb-fail') {
+      if (!th.busy || th.busy.id !== m.id) return;
+      clearTimeout(th.busy.timer);
+      th.busy = null;
+      thumbFailed(st, th, m.msg);
+      thumbPump(st, th);
+    } else if (m.type === 'log') tsLog('🧩 WASM превью: ' + m.msg);else if (m.type === 'error') thumbsOff(st, m.msg);
+  }
+  function thumbPump(st, th) {
+    if (!th.ready || th.off || th.busy || !th.next) return;
+    var req = th.next;
+    th.next = null;
+    if (th.cache[req.slot]) {
+      if (th.slot === req.slot) thumbDraw(th, req.slot);
+      return;
+    }
+    req.id = ++th.id;
+    th.busy = req;
+    req.timer = setTimeout(function () {
+      if (th.busy !== req) return;
+      th.busy = null;
+      thumbFailed(st, th, 'нет ответа ' + THUMB_TIMEOUT / 1000 + ' с');
+      thumbPump(st, th);
+    }, THUMB_TIMEOUT);
+    th.worker.postMessage({
+      type: 'thumb',
+      time: req.time,
+      id: req.id
+    });
+  }
+  function thumbDecode(st, th, m) {
+    var req = th.busy;
+    if (!req || req.id !== m.id) return;
+    var finished = false,
+      got = null;
+    function done(bmp, err) {
+      if (finished) {
+        if (bmp) bmp.close();
+        return;
+      }
+      finished = true;
+      if (st.thumbs !== th || th.off) {
+        if (bmp) bmp.close();
+        return;
+      }
+      clearTimeout(req.timer);
+      th.busy = null;
+      if (!bmp) thumbFailed(st, th, err);else {
+        th.fails = 0;
+        thumbStore(th, req.slot, bmp);
+        if (th.slot === req.slot && th.shown) thumbDraw(th, req.slot);
+      }
+      thumbPump(st, th);
+    }
+    try {
+      if (!th.decoder || th.decoder.state === 'closed') {
+        th.decErr = '';
+        th.decoder = new VideoDecoder({
+          output: function (f) {
+            var cb = th.onFrame;
+            th.onFrame = null;
+            if (cb) cb(f);else f.close();
+          },
+          error: function (e) {
+            th.decErr = String(e && e.message || e);
+          }
+        });
+        th.decoder.configure(th.cfg);
+      }
+      th.onFrame = function (f) {
+        got = f;
+      };
+      th.decoder.decode(new EncodedVideoChunk({
+        type: 'key',
+        timestamp: Math.round(m.t * 1e6),
+        data: m.data
+      }));
+      th.decoder.flush().then(function () {
+        th.onFrame = null;
+        if (!got) {
+          done(null, 'декодер не отдал кадр');
+          return;
+        }
+        var fw = got.displayWidth || got.codedWidth,
+          fh = got.displayHeight || got.codedHeight;
+        var w = THUMB_W,
+          h = Math.round(w * fh / fw);
+        if (h > THUMB_MAX_H) {
+          h = THUMB_MAX_H;
+          w = Math.round(h * fw / fh);
+        }
+        var frame = got;
+        got = null;
+        return createImageBitmap(frame, {
+          resizeWidth: w,
+          resizeHeight: h,
+          resizeQuality: 'medium'
+        }).then(function (b) {
+          frame.close();
+          done(b);
+        }, function (e) {
+          frame.close();
+          done(null, 'кадр: ' + (e && e.message || e));
+        });
+      }, function (e) {
+        th.onFrame = null;
+        if (got) {
+          got.close();
+          got = null;
+        }
+        done(null, 'WebCodecs: ' + (th.decErr || e && e.message || e));
+      });
+    } catch (e) {
+      th.onFrame = null;
+      if (got) got.close();
+      done(null, 'WebCodecs: ' + (e && e.message || e));
+    }
+  }
+  function thumbStore(th, slot, bmp) {
+    if (th.cache[slot]) th.cache[slot].close();else th.order.push(slot);
+    th.cache[slot] = bmp;
+    while (th.order.length > THUMB_CACHE) {
+      var old = th.order.shift();
+      if (th.cache[old]) {
+        th.cache[old].close();
+        delete th.cache[old];
+      }
+    }
+  }
+  function thumbDraw(th, slot) {
+    var box = thumbBox(),
+      bmp = th.cache[slot];
+    if (!box || !bmp) return;
+    var cv = box.firstChild;
+    if (cv.width !== bmp.width || cv.height !== bmp.height) {
+      cv.width = bmp.width;
+      cv.height = bmp.height;
+    }
+    cv.getContext('2d').drawImage(bmp, 0, 0);
+    box.classList.remove('loading');
+    th.drawn = true;
+    thumbPlace(box, th.time);
+    box.classList.add('visible');
+  }
+  function thumbPlace(box, time) {
+    var host = box.parentNode,
+      slider = document.getElementById('seek-slider');
+    var overlay = document.getElementById('player-overlay');
+    var hr = host.getBoundingClientRect(),
+      bw = box.offsetWidth;
+    var sr = slider && overlay && overlay.classList.contains('active') ? slider.getBoundingClientRect() : null;
+    var x, bottom;
+    if (sr && sr.width > 0) {
+      var max = parseFloat(slider.max) || 0;
+      var frac = max > 0 ? Math.max(0, Math.min(1, time / max)) : 0;
+      x = sr.left - hr.left + frac * sr.width - bw / 2;
+      bottom = hr.bottom - sr.top + 12;
+    } else {
+      x = (hr.width - bw) / 2;
+      bottom = hr.height * 0.12;
+    }
+    x = Math.max(8, Math.min(hr.width - bw - 8, x));
+    box.style.left = Math.round(x) + 'px';
+    box.style.bottom = Math.round(bottom) + 'px';
+  }
+  function thumbFailed(st, th, msg) {
+    th.fails++;
+    tsLog('🧩 WASM: превью кадра не вышло (' + th.fails + '/' + THUMB_FAILS + '): ' + msg);
+    if (th.fails >= THUMB_FAILS) thumbsOff(st, THUMB_FAILS + ' сбоя подряд, последний: ' + msg);
+  }
+  function thumbsOff(st, why) {
+    var th = st.thumbs;
+    if (!th || th.off) return;
+    th.off = true;
+    tsLog('🧩 WASM: превью кадров для этого файла выключено — ' + why);
+    if (s === st) note({
+      thumbs: 'выключено: ' + why
+    }, false);
+    thumbsFree(th);
+    thumbHide();
+  }
+  function thumbsFree(th) {
+    if (!th) return;
+    if (th.busy) clearTimeout(th.busy.timer);
+    th.busy = null;
+    th.next = null;
+    th.ready = false;
+    try {
+      if (th.worker) th.worker.terminate();
+    } catch (e) {}
+    try {
+      if (th.decoder && th.decoder.state !== 'closed') th.decoder.close();
+    } catch (e) {}
+    th.worker = null;
+    th.decoder = null;
+    for (var k in th.cache) {
+      try {
+        th.cache[k].close();
+      } catch (e) {}
+    }
+    th.cache = {};
+    th.order = [];
+  }
+  function thumbAt(time) {
+    var st = s;
+    if (!st || !st.info || !isFinite(time)) return;
+    if (!thumbsWanted()) {
+      thumbHide();
+      return;
+    }
+    if (!st.thumbs) thumbsStart(st);
+    var th = st.thumbs;
+    if (!th || th.off) return;
+    var slot = Math.floor(Math.max(0, time) / THUMB_SLOT);
+    th.slot = slot;
+    th.time = time;
+    th.shown = true;
+    var box = thumbBox();
+    if (!box) return;
+    box.lastChild.textContent = formatTime(time);
+    if (th.cache[slot]) {
+      thumbDraw(th, slot);
+      return;
+    }
+    box.classList.add('loading');
+    if (th.drawn) {
+      thumbPlace(box, time);
+      box.classList.add('visible');
+    }
+    th.next = {
+      slot: slot,
+      time: time
+    };
+    thumbPump(st, th);
+  }
+  function thumbHide() {
+    if (thumbEl) thumbEl.classList.remove('visible');
+    if (s && s.thumbs) {
+      s.thumbs.shown = false;
+      s.thumbs.next = null;
+    }
+  }
   return {
     eligible: eligible,
+    thumbAt: thumbAt,
+    thumbHide: thumbHide,
+    thumbsCan: thumbsCan,
     ac3Available: ac3Available,
     ac3Wanted: ac3Wanted,
     available: available,

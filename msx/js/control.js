@@ -323,10 +323,13 @@ function showSeekOverlay(time, direction, step) {
     el.classList.remove('hidden');
     el.classList.add('visible');
     if (seekOverlayTimeout) { clearTimeout(seekOverlayTimeout); seekOverlayTimeout = null; }
+    // Файл через WASM: кадр над полосой перемотки (wasm-playback.js: thumbAt)
+    if (window.WasmPlayback && WasmPlayback.thumbAt) WasmPlayback.thumbAt(time);
 }
 
 function hideSeekOverlay() {
     if (seekIndicatorEl) seekIndicatorEl.classList.remove('visible');
+    if (window.WasmPlayback && WasmPlayback.thumbHide) WasmPlayback.thumbHide();
     if (seekOverlayTimeout) { clearTimeout(seekOverlayTimeout); seekOverlayTimeout = null; }
 }
 

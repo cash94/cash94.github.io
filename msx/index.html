@@ -127,14 +127,14 @@
       "css/flex-gap-fallback.css": "8acd2bbb",
       "css/inter.css": "4f905e88",
       "css/legacy.css": "100d5c5a",
-      "css/styles.css": "9a230a5c",
+      "css/styles.css": "9c5793fb",
       "css/uicons-regular-rounded.css": "feee56fb",
       "css/uicons-thin-chubby.css": "1d6159cb",
       "css/uicons-thin-rounded.css": "365fbd61",
       "js-legacy/legacy-polyfills.js": "e0e9de38",
       "js/account.js": "65c22e09",
       "js/animations.js": "f547dc7f",
-      "js/app.js": "0dba13ab",
+      "js/app.js": "740d4e35",
       "js/best-torrents-pick.js": "cd63487a",
       "js/best-torrents.js": "b0a98d04",
       "js/catalog-idb-patch.js": "69aa346b",
@@ -146,7 +146,7 @@
       "js/catalog.js": "8abfad0b",
       "js/category-banners.js": "10ce2ea1",
       "js/config.js": "b5adf269",
-      "js/control.js": "7238d543",
+      "js/control.js": "666be7d2",
       "js/donate.js": "3066627f",
       "js/episode-picker.js": "06c66e2c",
       "js/extensions.js": "7f93ab97",
@@ -175,8 +175,8 @@
       "js/torrents.js": "718e74d6",
       "js/torrserverstats.js": "7d076126",
       "js/ui-customizer.js": "b42352b0",
-      "js/wasm-audio-worker.js": "76a2f56d",
-      "js/wasm-playback.js": "192f6059"
+      "js/wasm-audio-worker.js": "3349af4e",
+      "js/wasm-playback.js": "160a17dc"
       // ASSET_V:end
     };
     function assetV(p) {
@@ -1000,6 +1000,11 @@
                 <div class="checkbox-container" hidden>
                   <input type="checkbox" id="dts-to-ac3">
                   <span>Преобразовать DTS в Dolby Digital, сохраняя количество каналов<small class="setting-desc">До 5.1 каналов. На Tizen также для TrueHD. Если Dolby Digital недоступен или настройка выключена, плеер выберет AAC 2.0</small></span>
+                </div>
+                <!-- Где WASM и WebCodecs (Chrome 94+) — app.js: setupSeekThumbsSetting -->
+                <div class="checkbox-container" hidden>
+                  <input type="checkbox" id="wasm-seek-thumbs">
+                  <span>Кадры при перемотке<small class="setting-desc">Для обработки в браузере (WASM): над полосой перемотки — кадр из того места фильма. Выключите, если при перемотке что-то тормозит или ломается — на само воспроизведение это не влияет</small></span>
                 </div>
                 <!-- Там же, где WASM — app.js: setupWasmParallelSetting -->
                 <div class="checkbox-container" hidden>

@@ -19,6 +19,11 @@
  *   {type:'audio', index, time, gen}       — сменить дорожку
  * Страница получает: info, data {gen, bytes, t}, eof {gen}, cues, net, log,
  * error {code: 'ts' | 'net' | …, msg}.
+ *
+ * Превью кадров над полосой перемотки — отдельный экземпляр этого же воркера
+ * (свой libav, свой демуксер и свои Range-запросы, показ не трогает):
+ *   {type:'thumb-open', url, base, auth, size} → thumb-ready {ok, codec, desc, w, h}
+ *   {type:'thumb', time, id}                   → thumb {id, t, data} | thumb-fail {id, msg}
  */
 'use strict';
 
@@ -131,7 +136,7 @@ var opusLevel = 5; // сложность libopus (0–10), m.opusLevel
 // Версия воркера — в «Диагностику» и «Об устройстве»: сервер TorrStream отдаёт
 // воркер из своего кэша зеркала (5 мин), а без зеркала — свою копию из
 // установки, и тогда страница новее воркера. Повышать при заметных правках
-var WORKER_REV = '1.0.68-warm';
+var WORKER_REV = '1.0.69-thumbs';
 var dec = null,
   enc = null,
   mux = null;
@@ -285,6 +290,15 @@ onmessage = function (ev) {
     outputPaused = !!m.paused;
     poke();
     wakePace();
+  } else if (m.type === 'thumb-open') thumbOpen(m).catch(function (e) {
+    postMessage({
+      type: 'thumb-ready',
+      ok: false,
+      msg: String(e && e.message || e)
+    });
+  });else if (m.type === 'thumb') {
+    thumbNext = m;
+    if (!thumbBusy) thumbLoop();
   } else if (m.type === 'mem') postMessage({
     type: 'mem',
     mem: memReport()
@@ -3728,4 +3742,269 @@ function annexbToAvcc(b) {
     data: out,
     config: config
   };
+}
+
+// ---------- превью кадров над полосой перемотки ----------
+// Отдельный экземпляр воркера (wasm-playback.js: thumbs) — свой libav, свой
+// демуксер и свои короткие Range-запросы; показ (run, chunks) здесь не
+// запущен. На запрос — перемотка к ключевому кадру не позже time, пакеты
+// только видеодорожки до первого ключевого, его байты — странице: картинку
+// декодирует WebCodecs (VideoDecoder) браузера, пересборка libav.js не нужна
+var THUMB_CHUNK = 256 << 10; // один Range-запрос превью
+var THUMB_CACHE = 8 << 20; // прочитанное держим — соседние кадры рядом
+var THUMB_MAX_READ = 12 << 20; // столько прочитали без ключевого — сбой
+var thumbChunks = []; // { start, end, buf, p } — порядок по давности
+var thumbNext = null,
+  thumbBusy = false;
+function thumbFetch(c) {
+  var tries = 0;
+  function once() {
+    var ac = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = setTimeout(function () {
+      if (ac) ac.abort();
+    }, 20000);
+    return fetch(url, reqInit({
+      Range: 'bytes=' + c.start + '-' + c.end
+    }, ac && ac.signal)).then(function (r) {
+      if (r.status === 200 && c.start > 0) throw codedError('net', 'сервер не отдаёт файл по частям (Range)');
+      if (r.status !== 206 && r.status !== 200) throw new Error('HTTP ' + r.status);
+      return r.arrayBuffer();
+    }).then(function (b) {
+      clearTimeout(timer);
+      var v = new Uint8Array(b);
+      if (v.length > c.end - c.start + 1) v = v.subarray(0, c.end - c.start + 1); // 200 на весь файл
+      if (!v.length) throw new Error('пустой ответ');
+      c.buf = v;
+      c.end = c.start + v.length - 1;
+    }, function (e) {
+      clearTimeout(timer);
+      if (e && e.code === 'net' || ++tries > 1) throw e;
+      return new Promise(function (r) {
+        setTimeout(r, 1000);
+      }).then(once);
+    });
+  }
+  return once();
+}
+function thumbRead(name, pos, len) {
+  var c = null,
+    i;
+  for (i = thumbChunks.length - 1; i >= 0; i--) {
+    var x = thumbChunks[i];
+    if (pos >= x.start && pos <= x.end && (!x.buf || pos < x.start + x.buf.length)) {
+      c = x;
+      thumbChunks.splice(i, 1);
+      thumbChunks.push(c);
+      break;
+    }
+  }
+  if (!c) {
+    var end = Math.min(pos + Math.max(THUMB_CHUNK, len || 0), size) - 1;
+    // не перекрывать уже прочитанное дальше
+    for (i = 0; i < thumbChunks.length; i++) if (thumbChunks[i].start > pos && thumbChunks[i].start <= end) end = thumbChunks[i].start - 1;
+    c = {
+      start: pos,
+      end: end,
+      buf: null,
+      p: null
+    };
+    c.p = thumbFetch(c).catch(function (e) {
+      var k = thumbChunks.indexOf(c);
+      if (k >= 0) thumbChunks.splice(k, 1);
+      throw e;
+    });
+    thumbChunks.push(c);
+    var total = 0;
+    for (i = 0; i < thumbChunks.length; i++) total += thumbChunks[i].end - thumbChunks[i].start + 1;
+    while (total > THUMB_CACHE && thumbChunks.length > 1 && thumbChunks[0].buf) {
+      var old = thumbChunks.shift();
+      total -= old.end - old.start + 1;
+    }
+  }
+  return c.p.then(function () {
+    return libav.ff_block_reader_dev_send(name, pos, c.buf.subarray(pos - c.start));
+  });
+}
+
+/** Строка кодека для WebCodecs и description (avcC/hvcC) или null — Annex B */
+function thumbCodec(name, ex, profile, level) {
+  var hasCfg = ex && ex.length > 6 && ex[0] === 1;
+  if (name === 'h264') {
+    if (hasCfg) return {
+      codec: 'avc1.' + hex2(ex[1]) + hex2(ex[2]) + hex2(ex[3]),
+      desc: ex
+    };
+    return {
+      codec: 'avc1.' + hex2(profile > 0 ? profile : 100) + '00' + hex2(level > 0 ? level : 40),
+      desc: null
+    };
+  }
+  if (name === 'hevc') {
+    if (hasCfg && ex.length > 22) {
+      // ISO/IEC 14496-15, приложение E: hvc1.[пространство]профиль.флаги(биты наоборот).[L|H]уровень.ограничения
+      var b1 = ex[1],
+        compat = u32(ex, 2),
+        rev = 0;
+      for (var k = 0; k < 32; k++) if (compat & 1 << k) rev |= 1 << 31 - k;
+      var cons = [],
+        last = -1;
+      for (k = 6; k < 12; k++) {
+        cons.push(ex[k].toString(16).toUpperCase());
+        if (ex[k]) last = k - 6;
+      }
+      return {
+        codec: 'hvc1.' + ['', 'A', 'B', 'C'][b1 >> 6] + (b1 & 31) + '.' + (rev >>> 0).toString(16).toUpperCase() + '.' + (b1 >> 5 & 1 ? 'H' : 'L') + ex[12] + (last >= 0 ? '.' + cons.slice(0, last + 1).join('.') : ''),
+        desc: ex
+      };
+    }
+    return {
+      codec: 'hvc1.' + (profile > 0 ? profile : 1) + '.' + (profile === 2 ? '4' : '6') + '.L' + (level > 0 ? level : 120) + '.B0',
+      desc: null
+    };
+  }
+  if (name === 'vp9') return {
+    codec: 'vp09.0' + (profile > 0 ? profile : 0) + '.10.' + (profile >= 2 ? '10' : '08'),
+    desc: null
+  };
+  if (name === 'av1') return {
+    codec: 'av01.' + (profile > 0 ? profile : 0) + '.08M.08',
+    desc: null
+  };
+  return null;
+}
+function thumbOpen(_x19) {
+  return _thumbOpen.apply(this, arguments);
+}
+function _thumbOpen() {
+  _thumbOpen = _asyncToGenerator(function* (m) {
+    url = m.url;
+    net = {
+      auth: m.auth || ''
+    };
+    knownSize = m.size > 0 ? m.size : 0;
+    var tl = performance.now();
+    yield Promise.all([fileSize().then(function (n) {
+      size = n;
+    }), loadWasm({
+      base: m.base,
+      mvp: m.mvp,
+      dspOff: true,
+      debug: m.debug
+    })]);
+    libav.onblockread = thumbRead;
+    yield libav.mkblockreaderdev('in', size);
+    var r = yield libav.ff_init_demuxer_file('in');
+    fmt = r[0];
+    streams = r[1];
+    pkt = yield libav.av_packet_alloc();
+    for (var i = 0; i < streams.length; i++) {
+      var s = streams[i];
+      s.name = yield libav.avcodec_get_name(s.codec_id);
+      if (s.codec_type === libav.AVMEDIA_TYPE_VIDEO && vIdx < 0 && !/^(mjpeg|png|bmp|gif)$/.test(s.name)) vIdx = i;
+    }
+    if (vIdx < 0) throw new Error('В файле нет видео');
+    // демуксер читает только видео: звук и субтитры пропускает, не разбирая
+    for (i = 0; i < streams.length; i++) yield libav.AVStream_discard_s(streams[i].ptr, i === vIdx ? 0 : 48);
+    var v = streams[vIdx],
+      par = v.codecpar;
+    vTb = [v.time_base_num, v.time_base_den];
+    var exSize = yield libav.AVCodecParameters_extradata_size(par);
+    var ex = exSize > 0 ? yield libav.copyout_u8(yield libav.AVCodecParameters_extradata(par), exSize) : null;
+    var cfg = thumbCodec(v.name, ex, yield libav.AVCodecParameters_profile(par), yield libav.AVCodecParameters_level(par));
+    var w = yield libav.AVCodecParameters_width(par),
+      h = yield libav.AVCodecParameters_height(par);
+    if (!cfg) {
+      postMessage({
+        type: 'thumb-ready',
+        ok: false,
+        msg: 'видео ' + v.name + ' WebCodecs не декодирует'
+      });
+      return;
+    }
+    postMessage({
+      type: 'thumb-ready',
+      ok: true,
+      codec: cfg.codec,
+      desc: cfg.desc,
+      w: w,
+      h: h,
+      name: v.name,
+      ms: Math.round(performance.now() - tl),
+      fast: libFast
+    });
+  });
+  return _thumbOpen.apply(this, arguments);
+}
+function thumbLoop() {
+  return _thumbLoop.apply(this, arguments);
+}
+function _thumbLoop() {
+  _thumbLoop = _asyncToGenerator(function* () {
+    thumbBusy = true;
+    try {
+      while (thumbNext) {
+        var m = thumbNext;
+        thumbNext = null;
+        try {
+          yield thumbOne(m);
+        } catch (e) {
+          postMessage({
+            type: 'thumb-fail',
+            id: m.id,
+            msg: String(e && e.message || e)
+          });
+          // блочное устройство могло остаться в ожидании оборванного чтения
+          try {
+            yield libav.ff_block_reader_dev_send('in', 0, new Uint8Array(0));
+          } catch (x) {}
+        }
+      }
+    } finally {
+      thumbBusy = false;
+    }
+  });
+  return _thumbLoop.apply(this, arguments);
+}
+function thumbOne(_x20) {
+  return _thumbOne.apply(this, arguments);
+}
+function _thumbOne() {
+  _thumbOne = _asyncToGenerator(function* (m) {
+    if (!fmt) throw new Error('файл не открыт');
+    var t0 = performance.now();
+    var target = Math.round(Math.max(0, m.time) * vTb[1] / vTb[0]);
+    var hi = Math.floor(target / 4294967296);
+    var ret = yield libav.avformat_seek_file_max(fmt, vIdx, target - hi * 4294967296, hi, 0);
+    if (ret < 0) throw new Error('перемотка: ' + ret);
+    var read = 0;
+    for (var n = 0;; n++) {
+      var r = yield libav.ff_read_frame_multi(fmt, pkt, {
+        limit: 64 * 1024,
+        unify: true
+      });
+      var list = r[1][0] || [];
+      for (var i = 0; i < list.length; i++) {
+        var p = list[i];
+        if (p.stream_index !== vIdx || !p.data) continue;
+        read += p.data.length;
+        if (!(p.flags & 1)) continue;
+        var t = ts(p, 'pts');
+        if (t === null) t = ts(p, 'dts');
+        var data = p.data.slice();
+        postMessage({
+          type: 'thumb',
+          id: m.id,
+          t: t === null ? m.time : t * vTb[0] / vTb[1],
+          data: data,
+          ms: Math.round(performance.now() - t0)
+        }, [data.buffer]);
+        return;
+      }
+      if (r[0] === libav.AVERROR_EOF) throw new Error('нет ключевого кадра до конца файла');
+      if (r[0] < 0 && r[0] !== -11 /* EAGAIN */) throw new Error('чтение: ' + r[0]);
+      if (read > THUMB_MAX_READ || n > 400) throw new Error('нет ключевого кадра в ' + Math.round(read / 1048576) + ' МБ');
+      yield yieldTask(); // новые запросы страницы — в thumbNext
+    }
+  });
+  return _thumbOne.apply(this, arguments);
 }
