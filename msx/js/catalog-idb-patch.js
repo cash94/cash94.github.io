@@ -571,6 +571,13 @@
 
         var key = catalogState.currentCatalog;
 
+        // Страница встаёт порциями по кадрам, и за это время могла начаться
+        // другая загрузка: чужой флаг снимать нельзя
+        var token = catalogState.loadMoreToken = {};
+        function release() {
+            if (catalogState.loadMoreToken === token) catalogState.isLoadingMore = false;
+        }
+
         // Локальные элементы кончились, но выборка была урезана (getInitialTake) —
         // сначала дотягиваем остаток каталога, потом режем страницу как обычно.
         var ready = (catalogState.items.length >= catalogState.fullItems.length &&
@@ -580,7 +587,7 @@
 
         return ready.then(function () {
             if (catalogState.currentCatalog !== key) {
-                catalogState.isLoadingMore = false;
+                release();
                 return false;
             }
 
@@ -622,16 +629,18 @@
                 catalogState.fullItemsTruncated;
 
             if (typeof appendCatalogItems === 'function') {
-                appendCatalogItems(unique);
-            } else {
-                renderCatalogGrid();
+                return appendCatalogItems(unique).then(function (appended) {
+                    release();
+                    return appended;
+                });
             }
 
-            catalogState.isLoadingMore = false;
+            renderCatalogGrid();
+            release();
             return true;
         }).catch(function (error) {
             console.error('loadMoreCatalogItems IDB error:', error);
-            catalogState.isLoadingMore = false;
+            release();
             return false;
         });
     };

@@ -2753,7 +2753,7 @@ async function loadMoreCatalogItems(reset) {
         }
         for (var j = 0; j < unique.length; j++) catalogState.items.push(unique[j]);
         catalogState.currentPage++;
-        if (reset) renderCatalogGrid(); else appendCatalogItems(unique);
+        if (reset) renderCatalogGrid(); else await appendCatalogItems(unique);
         return Promise.resolve(true);
     } catch (e) {
         if (e.name !== 'AbortError') {
@@ -3207,6 +3207,9 @@ function getChunkSize() {
 
 /** Сетка перерисована или каталог сменился — прежняя нарезка недействительна */
 function resetGridChunks() {
+    // Метка сетки: порционная догрузка (appendCatalogItems) узнаёт по ней, что
+    // дописывала прежнюю
+    catalogState.gridGen = (catalogState.gridGen || 0) + 1;
     if (catalogState.chunkObserver) {
         catalogState.chunkObserver.disconnect();
         catalogState.chunkObserver = null;
@@ -3866,9 +3869,25 @@ function renderCatalogGrid() {
     });
 }
 
+/**
+ * Дописать страницу в конец сетки — по строке за кадр.
+ *
+ * Раньше все 50 карточек вставлялись разом. При 8 колонках это рывок каждые
+ * шесть строк: задача в 90–190 мс (Chrome, процессор замедлен вшестеро) против
+ * обычных ~50 на нажатие. Догрузка начинается за PREFETCH_ROWS строк до конца,
+ * так что порции успевают встать раньше, чем до них дойдёт фокус.
+ *
+ * Разом — когда страницы нужны немедленно (extendCatalogToSelected) и когда
+ * приложение свёрнуто: requestAnimationFrame там не приходит.
+ *
+ * @returns {Promise<boolean>} страница встала целиком; false — вставку
+ *          прервали (каталог сменили или сетку пересобрали). До этого
+ *          вызывающий держит isLoadingMore, иначе «вниз» с последней готовой
+ *          строки запросил бы следующую страницу поверх недописанной.
+ */
 function appendCatalogItems(newItems) {
     var grid = getCatalogGridEl();
-    if (!grid) return;
+    if (!grid) return Promise.resolve(false);
     showCatalogGridView();
 
     var old = getEl('load-more-trigger');
@@ -3876,9 +3895,6 @@ function appendCatalogItems(newItems) {
 
     var start = catalogState.items.length - newItems.length;
     var currentCatalogKey = catalogState.currentCatalog;
-
-    // ⚡ Рендерим все новые элементы сразу (их обычно 18-50 штук)
-    if (catalogState.currentCatalog !== currentCatalogKey) return;
 
     /* Страница дописывается в КОНЕЦ сетки, а rebuildChunkRanges ниже расширяет
      * границу последнего чанка. Если тот сейчас свёрнут, его распорка стоит
@@ -3892,21 +3908,48 @@ function appendCatalogItems(newItems) {
         ? catalogState.chunks[catalogState.chunks.length - 1] : null;
     if (lastChunk && (lastChunk.spacer || lastChunk.hydrating)) hydrateChunk(lastChunk, true);
 
-    var frag = document.createDocumentFragment();
-    for (var i = 0; i < newItems.length; i++) {
-        frag.appendChild(createCatalogCard(newItems[i], start + i));
-    }
-    grid.appendChild(frag);
+    // Границы чанков — сразу: пока карточек чанка ещё нет, dehydrateChunk его
+    // не свернёт, и дописывать мы будем не после распорки
+    rebuildChunkRanges();
 
-    // Финализация
+    var cols = (typeof getColumns === 'function' && getColumns()) || 5;
+    var items = catalogState.items, gen = catalogState.gridGen, pos = 0;
+
+    return new Promise(function (resolve) {
+        function step() {
+            // Сетку пересобрали (renderCatalogGrid рисует все items сам) или
+            // каталог сменили — дописанное сюда легло бы дублями
+            if (catalogState.items !== items || catalogState.gridGen !== gen ||
+                catalogState.currentCatalog !== currentCatalogKey) { resolve(false); return; }
+
+            var atOnce = catalogState.appendAtOnce || document.hidden || typeof requestAnimationFrame !== 'function';
+            // Первая порция дополняет неполную последнюю строку
+            var to = atOnce ? newItems.length
+                : Math.min(newItems.length, pos + cols - ((start + pos) % cols));
+            var frag = document.createDocumentFragment(), added = [];
+            for (; pos < to; pos++) {
+                var card = createCatalogCard(newItems[pos], start + pos);
+                frag.appendChild(card);
+                added.push(card);
+            }
+            grid.appendChild(frag);
+            observeNewGridCards(added);
+            if (typeof invalidateFocusCache === 'function') invalidateFocusCache();
+
+            if (pos < newItems.length) { requestAnimationFrame(step); return; }
+            finishAppendCatalogItems(grid);
+            resolve(true);
+        }
+        step();
+    });
+}
+
+/** Страница дописана целиком: строка догрузки, наблюдатели, обрезка окна */
+function finishAppendCatalogItems(grid) {
     if (catalogState.hasMore) addLoadMoreTrigger(grid);
-    if (typeof invalidateFocusCache === 'function') invalidateFocusCache();
-    updatePosterObservers();
-    updateGridVisibilityWindow();
     initLoadMoreObserver();
 
-    // Новая страница — новые чанки; сворачивание отложено до тишины
-    rebuildChunkRanges();
+    // Сворачивание отложено до тишины
     scheduleChunkTrim();
 
     if (AppState.currentScreen === 'catalog' && catalogState.currentCatalog) {
@@ -6682,7 +6725,51 @@ function getDetailPosterObserver() {
 /** Карточка доехала до экрана — ставим src и ждём загрузки */
 function applyDetailCardPoster(card) {
     if (!card || !card._img || !card._posterUrl) return;
-    card._img.src = card._posterUrl;
+    var img = card._img, url = card._posterUrl;
+    if (typeof img.decode === 'function') {
+        img.addEventListener('load', function onLoad() {
+            img.removeEventListener('load', onLoad);
+            // Карточка из пула: пока грузилось, на ней мог смениться фильм
+            if (card._posterUrl === url) queueDetailDecode(card);
+        });
+    }
+    img.src = url;
+}
+
+/**
+ * Декод картинок лент — заранее, по одной, в паузах.
+ *
+ * Скачать файл мало: браузер декодирует картинку, только когда впервые рисует
+ * её, то есть посреди первого сдвига вниз к лентам, — 25–40 картинок разом (на
+ * TCL/RTD288O 20–90 мс каждая, в потоке растра). Отсюда фриз на первом
+ * «вниз», а дальше всё быстро. После img.decode() кадр уже готов, и на сдвиг
+ * остаётся одна отрисовка. Нажали раньше, чем очередь дошла, — остаток
+ * декодируется по-старому, при показе.
+ */
+var DETAIL_DECODE_MAX_MS = 1500;     // decode() на части ТВ не завершается вовсе
+var detailDecode = { cards: [], busy: false };
+
+function queueDetailDecode(card) {
+    detailDecode.cards.push(card);
+    if (!detailDecode.busy) { detailDecode.busy = true; setTimeout(detailDecodeNext, 0); }
+}
+
+function detailDecodeNext() {
+    var dv = getEl('detail-view');
+    if (!dv || dv.style.display === 'none' || AppState.currentScreen !== 'detail') detailDecode.cards = [];
+    if (!detailDecode.cards.length) { detailDecode.busy = false; return; }
+    if (isDetailNavBusy(dv)) { setTimeout(detailDecodeNext, CATALOG_CONSTANTS.ROW_POSTER_RETRY_MS); return; }
+
+    var img = detailDecode.cards.shift()._img, finished = false, timer = null;
+    function next() {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        setTimeout(detailDecodeNext, 0);
+    }
+    if (!img.getAttribute('src')) { next(); return; }
+    timer = setTimeout(next, DETAIL_DECODE_MAX_MS);
+    img.decode().then(next, next);
 }
 
 /**
@@ -9895,7 +9982,10 @@ function extendCatalogToSelected() {
             return more ? step() : true;
         });
     }
-    return Promise.resolve(step());
+    // Человек ждёт возврата на свою карточку — страницы ставим целиком
+    catalogState.appendAtOnce = true;
+    function done(r) { catalogState.appendAtOnce = false; return r; }
+    return Promise.resolve(step()).then(done, function (e) { done(); throw e; });
 }
 window.extendCatalogToSelected = extendCatalogToSelected;
 

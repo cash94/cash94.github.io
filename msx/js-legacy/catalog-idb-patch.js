@@ -358,10 +358,14 @@ function _asyncToGenerator(n) { return function () { var t = this, e = arguments
     }
     catalogState.isLoadingMore = true;
     var key = catalogState.currentCatalog;
+    var token = catalogState.loadMoreToken = {};
+    function release() {
+      if (catalogState.loadMoreToken === token) catalogState.isLoadingMore = false;
+    }
     var ready = catalogState.items.length >= catalogState.fullItems.length && catalogState.fullItemsTruncated ? extendFullItems(key) : Promise.resolve(false);
     return ready.then(function () {
       if (catalogState.currentCatalog !== key) {
-        catalogState.isLoadingMore = false;
+        release();
         return false;
       }
       var pageSize = getPageSize();
@@ -389,15 +393,17 @@ function _asyncToGenerator(n) { return function () { var t = this, e = arguments
       catalogState.currentPage = Math.ceil(catalogState.items.length / pageSize);
       catalogState.hasMore = catalogState.items.length < catalogState.fullItems.length || catalogState.fullItemsTruncated;
       if (typeof appendCatalogItems === 'function') {
-        appendCatalogItems(unique);
-      } else {
-        renderCatalogGrid();
+        return appendCatalogItems(unique).then(function (appended) {
+          release();
+          return appended;
+        });
       }
-      catalogState.isLoadingMore = false;
+      renderCatalogGrid();
+      release();
       return true;
     }).catch(function (error) {
       console.error('loadMoreCatalogItems IDB error:', error);
-      catalogState.isLoadingMore = false;
+      release();
       return false;
     });
   };
