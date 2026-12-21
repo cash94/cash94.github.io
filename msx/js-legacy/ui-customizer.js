@@ -667,15 +667,8 @@
     if (document.getElementById('ui-customizer-panel-style')) return;
     var s = document.createElement('style');
     s.id = 'ui-customizer-panel-style';
-    s.textContent = ['.ui-customizer-overlay{position:fixed;top:0;left:0;right:0;bottom:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.8);}', '.ui-customizer-overlay.hidden{display:none;}', '.ui-customizer-panel{zoom:var(--settings-zoom,1.2);width:calc(92vw / var(--settings-zoom,1.2));max-width:760px;max-height:calc(88vh / var(--settings-zoom,1.2));display:flex;flex-direction:column;background:#0e0e12;border:1px solid rgba(255,255,255,0.08);border-radius:16px;box-shadow:0 24px 80px rgba(0,0,0,0.7);overflow:hidden;color:#e0e0e0;}', '.ui-customizer-header{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;padding:20px 24px 16px;border-bottom:1px solid rgba(255,255,255,0.06);}', '.ui-customizer-header h2{margin:0;font-size:24px;font-weight:700;color:#fff;}', '.ui-customizer-close{display:flex;align-items:center;justify-content:center;flex:0 0 auto;width:40px;height:40px;padding:0;background:rgba(255,255,255,0.12);color:#fff;border:0;border-radius:50%;font-size:15px;line-height:1;cursor:pointer;}', '.ui-customizer-close i{display:block;line-height:1;}', '.ui-customizer-close:hover{background:rgba(255,255,255,0.2);}', '.ui-customizer-content{flex:1 1 auto;min-height:0;padding:0 24px 12px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;}', '.ui-customizer-group{padding:0 0 16px;border-bottom:1px solid rgba(255,255,255,0.06);}', '.ui-customizer-group:last-child{border-bottom:none;}', '.ui-customizer-group h3{position:sticky;top:0;z-index:3;display:flex;align-items:baseline;justify-content:space-between;' + 'margin:0 -24px 8px;padding:16px 24px 8px;font-size:17px;font-weight:700;color:#fff;background:#0e0e12;}', '.ui-customizer-hint{margin:0 0 10px;font-size:13px;line-height:1.4;color:#8a8a96;}', '.ui-customizer-options{display:flex;flex-wrap:wrap;margin:-4px;}', '.ui-option{background:rgba(255,255,255,0.06);color:#cfd4dc;border:1px solid rgba(255,255,255,0.1);border-radius:10px;margin:4px;padding:9px 18px;font-family:inherit;font-size:15px;cursor:pointer;transition:background .15s,color .15s;}', '.ui-option:hover{background:rgba(255,255,255,0.12);}', '.ui-option.active,.ui-option.active:hover{background:#fff;border-color:#fff;color:#000;font-weight:600;}', '.ui-choice-list{background:#141419;border:1px solid rgba(255,255,255,0.06);border-radius:14px;}', '.ui-choice{position:relative;display:block;width:100%;min-height:62px;margin:0;padding:14px 64px 14px 20px;box-sizing:border-box;background:transparent;border:0;border-top:1px solid rgba(255,255,255,0.06);border-radius:0;color:#fff;font-family:inherit;text-align:left;cursor:pointer;}', '.ui-choice:first-child{border-top:0;border-radius:14px 14px 0 0;}', '.ui-choice:last-child{border-radius:0 0 14px 14px;}', '.ui-choice:hover{background:rgba(255,255,255,0.03);}', '.ui-choice.ui-focused{border-radius:14px;}', '.ui-choice::after{content:"";position:absolute;top:50%;right:37px;width:9px;height:9px;margin-top:-7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;-webkit-transform:rotate(45deg);transform:rotate(45deg);}', '.ui-choice-title{display:block;font-size:17px;line-height:1.35;}', '.ui-choice-value{display:block;margin-top:3px;font-size:14px;color:#8a8a96;}', '.ui-choice-menu{z-index:100001;}', '.ui-choice-menu-hint{padding:0 19px 10px;font-size:13px;line-height:1.4;color:#8a8a96;}', '.ui-choice-opt{display:flex;align-items:center;}', '.ui-choice-dot{flex:0 0 auto;width:18px;height:18px;margin-right:12px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35);}', '.ui-slider{display:flex;align-items:center;padding:10px 8px;border-radius:10px;user-select:none;-webkit-user-select:none;touch-action:pan-y;}', '.ui-slider>*+*{margin-left:18px;}', '.ui-slider-track{position:relative;flex:1 1 auto;height:6px;background:rgba(255,255,255,0.14);border-radius:3px;cursor:pointer;}', '.ui-slider-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--focus-color,#ff8c00);border-radius:3px;}', '.ui-slider-thumb{position:absolute;top:50%;left:0;width:20px;height:20px;margin:-10px 0 0 -10px;background:#fff;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,.5);}', '.ui-slider-val{flex:0 0 auto;min-width:104px;text-align:right;font-size:16px;font-weight:600;color:#fff;}', '.ui-slider.ui-focused .ui-slider-thumb{width:24px;height:24px;margin:-12px 0 0 -12px;}', '.ui-slider-ends{display:flex;justify-content:space-between;margin:0 130px 4px 8px;font-size:12px;color:#6c6c78;}', '.ui-checkbox{position:relative;display:flex;align-items:center;min-height:52px;margin:0;padding:10px 84px 10px 12px;box-sizing:border-box;color:#fff;font-size:16px;cursor:pointer;border-radius:10px;}', '.ui-checkbox:hover{background:rgba(255,255,255,0.03);}', '.ui-checkbox input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none;}', '.ui-checkbox>span::before,.ui-checkbox>span::after{content:"";position:absolute;top:50%;}', '.ui-checkbox>span::before{right:12px;width:46px;height:26px;margin-top:-13px;border-radius:13px;background:#3a3a44;transition:background .2s ease;}', '.ui-checkbox>span::after{right:35px;width:20px;height:20px;margin-top:-10px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4);transition:-webkit-transform .2s ease,transform .2s ease;}', '.ui-checkbox input:checked+span::before{background:var(--focus-color,#ff8c00);}', '.ui-checkbox input:checked+span::after{-webkit-transform:translateX(20px);transform:translateX(20px);}', '.ui-customizer-footer{flex:0 0 auto;display:flex;justify-content:space-between;padding:16px 24px 20px;border-top:1px solid rgba(255,255,255,0.06);}', '.ui-customizer-footer>*+*{margin-left:12px;}', '.ui-cust-btn{flex:1;padding:12px 26px;border-radius:8px;font-family:inherit;font-size:16px;font-weight:600;cursor:pointer;border:0;background:rgba(255,255,255,0.12);color:#fff;transition:background .15s;}', '.ui-cust-btn:hover{background:rgba(255,255,255,0.2);}', '.ui-cust-btn.primary{background:#fff;color:#000;}', '.ui-cust-btn.primary:hover{background:rgba(255,255,255,0.85);}', '.ui-customizer-panel .ui-focused{box-shadow:0 0 0 3px var(--focus-color,#ff8c00)!important;outline:none!important;}', '.ui-customizer-panel .ui-choice.ui-focused,.ui-customizer-overlay .ui-customizer-panel .ui-checkbox.ui-focused,.ui-customizer-overlay .ui-customizer-panel .ui-slider.ui-focused,' + '#appearance-tab-content .ui-customizer-panel .ui-checkbox.ui-focused,#appearance-tab-content .ui-customizer-panel .ui-slider.ui-focused{background:rgba(255,255,255,0.06);box-shadow:inset 0 0 0 2px var(--focus-color,#ff8c00)!important;}', '#appearance-tab-content .ui-customizer-panel{zoom:1;width:auto;max-width:none;max-height:none;overflow:visible;box-shadow:none;}', '#appearance-tab-content .ui-customizer-content{overflow:visible;}', '#appearance-tab-content .ui-customizer-group h3{position:static;}', '#appearance-tab-content .ui-customizer-close,#appearance-tab-content #ui-apply-settings{display:none;}', '.ui-embed-hint{display:none;margin:4px 0 0;font-size:13px;color:#8a8a96;}', '#appearance-tab-content .ui-embed-hint{display:block;}'].join('\n');
+    s.textContent = ['.ui-customizer-overlay{position:fixed;top:0;left:0;right:0;bottom:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.8);}', '.ui-customizer-overlay.hidden{display:none;}', '.ui-customizer-panel{zoom:var(--settings-zoom,1.2);width:calc(92vw / var(--settings-zoom,1.2));max-width:760px;max-height:calc(88vh / var(--settings-zoom,1.2));display:flex;flex-direction:column;background:#0e0e12;border:1px solid rgba(255,255,255,0.08);border-radius:16px;box-shadow:0 24px 80px rgba(0,0,0,0.7);overflow:hidden;color:#e0e0e0;}', '.ui-customizer-header{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;padding:20px 24px 16px;border-bottom:1px solid rgba(255,255,255,0.06);}', '.ui-customizer-header h2{margin:0;font-size:24px;font-weight:700;color:#fff;}', '.ui-customizer-close{display:flex;align-items:center;justify-content:center;flex:0 0 auto;width:40px;height:40px;padding:0;background:rgba(255,255,255,0.12);color:#fff;border:0;border-radius:50%;font-size:15px;line-height:1;cursor:pointer;}', '.ui-customizer-close i{display:block;line-height:1;}', '.ui-customizer-close:hover{background:rgba(255,255,255,0.2);}', '.ui-customizer-content{flex:1 1 auto;min-height:0;padding:0 24px 12px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;}', '.ui-customizer-group{padding:0 0 16px;border-bottom:1px solid rgba(255,255,255,0.06);}', '.ui-customizer-group:last-child{border-bottom:none;}', '.ui-customizer-group h3{position:sticky;top:0;z-index:3;display:flex;align-items:baseline;justify-content:space-between;' + 'margin:0 -24px 8px;padding:16px 24px 8px;font-size:17px;font-weight:700;color:#fff;background:#0e0e12;}', '.ui-customizer-hint{margin:0 0 10px;font-size:13px;line-height:1.4;color:#8a8a96;}', '.ui-choice-list{background:#141419;border:1px solid rgba(255,255,255,0.06);border-radius:14px;}', '.ui-choice{position:relative;display:block;width:100%;min-height:62px;margin:0;padding:14px 64px 14px 20px;box-sizing:border-box;background:transparent;border:0;border-top:1px solid rgba(255,255,255,0.06);border-radius:0;color:#fff;font-family:inherit;text-align:left;cursor:pointer;}', '.ui-choice:first-child{border-top:0;border-radius:14px 14px 0 0;}', '.ui-choice:last-child{border-radius:0 0 14px 14px;}', '.ui-choice:hover{background:rgba(255,255,255,0.03);}', '.ui-choice.ui-focused{border-radius:14px;}', '.ui-choice::after{content:"";position:absolute;top:50%;right:37px;width:9px;height:9px;margin-top:-7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;-webkit-transform:rotate(45deg);transform:rotate(45deg);}', '.ui-choice-title{display:block;font-size:17px;line-height:1.35;}', '.ui-choice-value{display:block;margin-top:3px;font-size:14px;color:#8a8a96;}', '.ui-choice-menu{z-index:100001;}', '.ui-choice-menu-hint{padding:0 19px 10px;font-size:13px;line-height:1.4;color:#8a8a96;}', '.ui-choice-opt{display:flex;align-items:center;}', '.ui-choice-dot{flex:0 0 auto;width:18px;height:18px;margin-right:12px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35);}', '.ui-slider{display:flex;align-items:center;padding:10px 8px;border-radius:10px;user-select:none;-webkit-user-select:none;touch-action:pan-y;}', '.ui-slider>*+*{margin-left:18px;}', '.ui-slider-track{position:relative;flex:1 1 auto;height:6px;background:rgba(255,255,255,0.14);border-radius:3px;cursor:pointer;}', '.ui-slider-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--focus-color,#ff8c00);border-radius:3px;}', '.ui-slider-thumb{position:absolute;top:50%;left:0;width:20px;height:20px;margin:-10px 0 0 -10px;background:#fff;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,.5);}', '.ui-slider-val{flex:0 0 auto;min-width:104px;text-align:right;font-size:16px;font-weight:600;color:#fff;}', '.ui-slider.ui-focused .ui-slider-thumb{width:24px;height:24px;margin:-12px 0 0 -12px;}', '.ui-slider-ends{display:flex;justify-content:space-between;margin:0 130px 4px 8px;font-size:12px;color:#6c6c78;}', '.ui-checkbox{position:relative;display:flex;align-items:center;min-height:62px;margin:0;padding:14px 96px 14px 20px;box-sizing:border-box;border-top:1px solid rgba(255,255,255,0.06);color:#fff;font-size:17px;line-height:1.35;cursor:pointer;border-radius:14px;}', '.ui-checkbox:first-child{border-top:0;}', '.ui-checkbox:hover{background:rgba(255,255,255,0.03);}', '.ui-checkbox input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none;}', '.ui-checkbox>span::before,.ui-checkbox>span::after{content:"";position:absolute;top:50%;}', '.ui-checkbox>span::before{right:20px;width:46px;height:26px;margin-top:-13px;border-radius:13px;background:#3a3a44;transition:background .2s ease;}', '.ui-checkbox>span::after{right:43px;width:20px;height:20px;margin-top:-10px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4);transition:-webkit-transform .2s ease,transform .2s ease;}', '.ui-checkbox input:checked+span::before{background:var(--focus-color,#ff8c00);}', '.ui-checkbox input:checked+span::after{-webkit-transform:translateX(20px);transform:translateX(20px);}', '.ui-customizer-footer{flex:0 0 auto;display:flex;justify-content:space-between;padding:16px 24px 20px;border-top:1px solid rgba(255,255,255,0.06);}', '.ui-customizer-footer>*+*{margin-left:12px;}', '.ui-cust-btn{flex:1;padding:12px 26px;border-radius:8px;font-family:inherit;font-size:16px;font-weight:600;cursor:pointer;border:0;background:rgba(255,255,255,0.12);color:#fff;transition:background .15s;}', '.ui-cust-btn:hover{background:rgba(255,255,255,0.2);}', '.ui-cust-btn.primary{background:#fff;color:#000;}', '.ui-cust-btn.primary:hover{background:rgba(255,255,255,0.85);}', '.ui-customizer-panel .ui-focused{box-shadow:0 0 0 3px var(--focus-color,#ff8c00)!important;outline:none!important;}', '.ui-customizer-panel .ui-choice.ui-focused,.ui-customizer-overlay .ui-customizer-panel .ui-checkbox.ui-focused,.ui-customizer-overlay .ui-customizer-panel .ui-slider.ui-focused,' + '#appearance-tab-content .ui-customizer-panel .ui-checkbox.ui-focused,#appearance-tab-content .ui-customizer-panel .ui-slider.ui-focused{background:rgba(255,255,255,0.06);box-shadow:inset 0 0 0 2px var(--focus-color,#ff8c00)!important;}', '#appearance-tab-content .ui-customizer-panel{zoom:1;width:auto;max-width:none;max-height:none;overflow:visible;background:none;border:0;border-radius:0;box-shadow:none;}', '#appearance-tab-content .ui-customizer-header{padding:0 0 16px;}', '#appearance-tab-content .ui-customizer-header h2{font-size:30px;}', '#appearance-tab-content .ui-customizer-content{overflow:visible;padding:0;}', '#appearance-tab-content .ui-customizer-group h3{position:static;margin:0 0 8px;padding:16px 0 8px;background:none;}', '#appearance-tab-content .ui-customizer-close,#appearance-tab-content #ui-apply-settings{display:none;}', '#appearance-tab-content .ui-customizer-footer{padding:16px 0 0;border-top:0;}', '#appearance-tab-content .ui-cust-btn{min-height:62px;padding:14px 20px;box-sizing:border-box;background:#141419;border:1px solid rgba(255,255,255,0.06);border-radius:14px;font-size:17px;font-weight:400;line-height:1.35;text-align:left;}', '#appearance-tab-content .ui-customizer-panel .ui-cust-btn.ui-focused{background:rgba(255,255,255,0.06);box-shadow:inset 0 0 0 2px var(--focus-color,#ff8c00)!important;}', '.ui-embed-hint{display:none;margin:4px 0 0;font-size:13px;color:#8a8a96;}', '#appearance-tab-content .ui-embed-hint{display:block;}'].join('\n');
     document.head.appendChild(s);
-  }
-  function optionRow(setting, options) {
-    var html = '';
-    for (var i = 0; i < options.length; i++) {
-      html += '<button class="ui-option" data-setting="' + setting + '" data-value="' + options[i][0] + '">' + options[i][1] + '</button>';
-    }
-    return html;
   }
   var CHOICES = [{
     key: 'topbarStyle',
@@ -725,7 +718,7 @@
     return null;
   }
   function choiceIndex(def) {
-    var cur = currentSettings[def.key];
+    var cur = def.get ? def.get() : currentSettings[def.key];
     cur = def.swatch ? normalizeColor(cur) : String(cur);
     for (var i = 0; i < def.options.length; i++) {
       if ((def.swatch ? normalizeColor(def.options[i][0]) : String(def.options[i][0])) === cur) return i;
@@ -824,6 +817,12 @@
   }
   function applyChoiceMenu() {
     var def = choiceMenu.def;
+    if (def.set) {
+      var picked = def.options[choiceMenu.index][0];
+      closeChoiceMenu();
+      def.set(picked);
+      return;
+    }
     currentSettings[def.key] = def.options[choiceMenu.index][0];
     updateActiveButtons();
     applySettings();
@@ -847,9 +846,9 @@
       return 'auto';
     }
   }
-  function resolutionGroup() {
+  function addResolutionChoice() {
     var vp = window.uiViewport;
-    if (!vp) return '';
+    if (!vp || choiceDef(RESOLUTION_KEY)) return;
     var autoW = vp.auto || vp.native;
     var opts = [['auto', 'Авто (' + resolutionLabel(vp, autoW) + ')']];
     for (var i = 0; !vp.apple && i < RESOLUTIONS.length; i++) {
@@ -858,7 +857,14 @@
     for (var j = 0; vp.apple && j < RESOLUTIONS_APPLE.length; j++) {
       opts.push([String(RESOLUTIONS_APPLE[j]), resolutionLabel(vp, RESOLUTIONS_APPLE[j])]);
     }
-    return '<div class="ui-customizer-group"><h3>Разрешение интерфейса</h3>' + '<div class="ui-customizer-hint">На сколько точек раскладывать экран. Больше — мельче элементы и больше помещается; чёткость та же. После выбора приложение перезагрузит страницу.</div>' + '<div class="ui-customizer-options">' + optionRow(RESOLUTION_KEY, opts) + '</div></div>';
+    CHOICES.unshift({
+      key: RESOLUTION_KEY,
+      title: 'Разрешение интерфейса',
+      options: opts,
+      get: resolutionChoice,
+      set: setResolution,
+      hint: 'На сколько точек раскладывать экран. Больше — мельче элементы и больше помещается; чёткость та же. После выбора приложение перезагрузит страницу.'
+    });
   }
   function setResolution(value) {
     if (value === resolutionChoice()) return;
@@ -872,10 +878,11 @@
   }
   function createCustomizerPanel() {
     if (document.getElementById('ui-customizer-overlay')) return;
+    addResolutionChoice();
     var overlay = document.createElement('div');
     overlay.id = 'ui-customizer-overlay';
     overlay.className = 'ui-customizer-overlay hidden';
-    overlay.innerHTML = '<div class="ui-customizer-panel" id="ui-customizer-panel" role="dialog" aria-label="Настройка интерфейса">' + '<div class="ui-customizer-header">' + '<div><h2>Внешний вид</h2>' + '<div class="ui-embed-hint">Всплывающим окном — в любом разделе: жёлтая кнопка пульта или клавиша «C».</div></div>' + '<button class="ui-customizer-close" id="ui-close-customizer" title="Закрыть"><i class="fi fi-rr-cross"></i></button>' + '</div>' + '<div class="ui-customizer-content">' + resolutionGroup() + '<div class="ui-customizer-group"><h3>Размер карточек и постеров</h3>' + '<div class="ui-customizer-hint">Один размер для сетки и для рядов-карусели. Максимум — 260 × 460.</div>' + sliderRow('cardSize', '120 × ' + posterHeight(SLIDERS.cardSize.min), CARD_MAX_W + ' × ' + CARD_MAX_H) + '</div>' + '<div class="ui-customizer-group"><h3>Шапка</h3>' + '<div class="ui-customizer-hint">Размер шрифта верхней строки: TorrStream, разделы, лупа, «Настройки», часы и дата. Не влезет в экран — шапка уменьшится до того, что влезает.</div>' + sliderRow('topbarScale', SLIDERS.topbarScale.min + '%', SLIDERS.topbarScale.max + '%') + '</div>' + '<div class="ui-customizer-group"><h3>Экран «Настройки»</h3>' + '<div class="ui-customizer-hint">Размер всего экрана настроек — разделы, подписи, поля, переключатели, кнопки — и этой панели.</div>' + sliderRow('settingsScale', SLIDERS.settingsScale.min + '%', SLIDERS.settingsScale.max + '%') + '</div>' + '<div class="ui-customizer-group"><h3>Результаты поиска</h3>' + '<div class="ui-customizer-hint">Размер списка раздач в поиске по трекерам: название, трекер, размер, сиды, озвучки и отступы между ними.</div>' + sliderRow('searchScale', SLIDERS.searchScale.fmt(SLIDERS.searchScale.min), SLIDERS.searchScale.fmt(SLIDERS.searchScale.max)) + '</div>' + '<div class="ui-customizer-group"><h3>Размер подписей карточки</h3>' + '<div class="ui-customizer-hint">Название под постером.</div>' + sliderRow('titleSize', SLIDERS.titleSize.min + ' px', SLIDERS.titleSize.max + ' px') + '<div class="ui-customizer-hint">Оценка на постере.</div>' + sliderRow('ratingSize', SLIDERS.ratingSize.min + ' px', SLIDERS.ratingSize.max + ' px') + '<div class="ui-customizer-hint">Тип: фильм или сериал.</div>' + sliderRow('typeSize', SLIDERS.typeSize.min + ' px', SLIDERS.typeSize.max + ' px') + '<div class="ui-customizer-hint">Год на постере.</div>' + sliderRow('yearSize', SLIDERS.yearSize.min + ' px', SLIDERS.yearSize.max + ' px') + '</div>' + '<div class="ui-customizer-group"><h3>Текст на баннере главной</h3>' + '<div class="ui-customizer-hint">Название, рейтинг с жанрами и описание. Кнопки и сам баннер не меняются.</div>' + sliderRow('heroTextScale', SLIDERS.heroTextScale.min + '%', SLIDERS.heroTextScale.max + '%') + '</div>' + '<div class="ui-customizer-group"><h3>Оформление</h3>' + choiceList() + '</div>' + '<div class="ui-customizer-group"><h3>Отображение элементов</h3>' + '<label class="ui-checkbox" data-check="showRatings"><input type="checkbox" id="ui-show-ratings"' + (currentSettings.showRatings ? ' checked' : '') + '><span>Показывать рейтинги</span></label>' + '<label class="ui-checkbox" data-check="showYear"><input type="checkbox" id="ui-show-year"' + (currentSettings.showYear ? ' checked' : '') + '><span>Показывать год</span></label>' + '<label class="ui-checkbox" data-check="hideUserRatings"><input type="checkbox" id="ui-hide-user-ratings"' + (currentSettings.hideUserRatings ? ' checked' : '') + '><span>Убрать пользовательские оценки</span></label>' + '</div>' + '<div class="ui-customizer-group"><h3>Трейлеры на главной</h3>' + '<div class="ui-customizer-hint">Постояв на карточке 5 секунд, баннер главной сам включает её трейлер вместо картинки. Выключите, если это мешает или тормозит на слабом устройстве.</div>' + '<label class="ui-checkbox" data-check="heroTrailers"><input type="checkbox" id="ui-hero-trailers"' + (currentSettings.heroTrailers ? ' checked' : '') + '><span>Автовоспроизведение трейлеров</span></label>' + '</div>' + '</div>' + '<div class="ui-customizer-footer">' + '<button class="ui-cust-btn" id="ui-reset-defaults">Сбросить</button>' + '<button class="ui-cust-btn primary" id="ui-apply-settings">Сохранить</button>' + '</div>' + '</div>';
+    overlay.innerHTML = '<div class="ui-customizer-panel" id="ui-customizer-panel" role="dialog" aria-label="Настройка интерфейса">' + '<div class="ui-customizer-header">' + '<div><h2>Внешний вид</h2>' + '<div class="ui-embed-hint">Всплывающим окном — в любом разделе: жёлтая кнопка пульта или клавиша «C».</div></div>' + '<button class="ui-customizer-close" id="ui-close-customizer" title="Закрыть"><i class="fi fi-rr-cross"></i></button>' + '</div>' + '<div class="ui-customizer-content">' + '<div class="ui-customizer-group"><h3>Размер карточек и постеров</h3>' + '<div class="ui-customizer-hint">Один размер для сетки и для рядов-карусели. Максимум — 260 × 460.</div>' + sliderRow('cardSize', '120 × ' + posterHeight(SLIDERS.cardSize.min), CARD_MAX_W + ' × ' + CARD_MAX_H) + '</div>' + '<div class="ui-customizer-group"><h3>Шапка</h3>' + '<div class="ui-customizer-hint">Размер шрифта верхней строки: TorrStream, разделы, лупа, «Настройки», часы и дата. Не влезет в экран — шапка уменьшится до того, что влезает.</div>' + sliderRow('topbarScale', SLIDERS.topbarScale.min + '%', SLIDERS.topbarScale.max + '%') + '</div>' + '<div class="ui-customizer-group"><h3>Экран «Настройки»</h3>' + '<div class="ui-customizer-hint">Размер всего экрана настроек — разделы, подписи, поля, переключатели, кнопки — и этой панели.</div>' + sliderRow('settingsScale', SLIDERS.settingsScale.min + '%', SLIDERS.settingsScale.max + '%') + '</div>' + '<div class="ui-customizer-group"><h3>Результаты поиска</h3>' + '<div class="ui-customizer-hint">Размер списка раздач в поиске по трекерам: название, трекер, размер, сиды, озвучки и отступы между ними.</div>' + sliderRow('searchScale', SLIDERS.searchScale.fmt(SLIDERS.searchScale.min), SLIDERS.searchScale.fmt(SLIDERS.searchScale.max)) + '</div>' + '<div class="ui-customizer-group"><h3>Размер подписей карточки</h3>' + '<div class="ui-customizer-hint">Название под постером.</div>' + sliderRow('titleSize', SLIDERS.titleSize.min + ' px', SLIDERS.titleSize.max + ' px') + '<div class="ui-customizer-hint">Оценка на постере.</div>' + sliderRow('ratingSize', SLIDERS.ratingSize.min + ' px', SLIDERS.ratingSize.max + ' px') + '<div class="ui-customizer-hint">Тип: фильм или сериал.</div>' + sliderRow('typeSize', SLIDERS.typeSize.min + ' px', SLIDERS.typeSize.max + ' px') + '<div class="ui-customizer-hint">Год на постере.</div>' + sliderRow('yearSize', SLIDERS.yearSize.min + ' px', SLIDERS.yearSize.max + ' px') + '</div>' + '<div class="ui-customizer-group"><h3>Текст на баннере главной</h3>' + '<div class="ui-customizer-hint">Название, рейтинг с жанрами и описание. Кнопки и сам баннер не меняются.</div>' + sliderRow('heroTextScale', SLIDERS.heroTextScale.min + '%', SLIDERS.heroTextScale.max + '%') + '</div>' + '<div class="ui-customizer-group"><h3>Оформление</h3>' + choiceList() + '</div>' + '<div class="ui-customizer-group"><h3>Отображение элементов</h3>' + '<div class="ui-choice-list">' + '<label class="ui-checkbox" data-check="showRatings"><input type="checkbox" id="ui-show-ratings"' + (currentSettings.showRatings ? ' checked' : '') + '><span>Показывать рейтинги</span></label>' + '<label class="ui-checkbox" data-check="showYear"><input type="checkbox" id="ui-show-year"' + (currentSettings.showYear ? ' checked' : '') + '><span>Показывать год</span></label>' + '<label class="ui-checkbox" data-check="hideUserRatings"><input type="checkbox" id="ui-hide-user-ratings"' + (currentSettings.hideUserRatings ? ' checked' : '') + '><span>Убрать пользовательские оценки</span></label>' + '</div>' + '</div>' + '<div class="ui-customizer-group"><h3>Трейлеры на главной</h3>' + '<div class="ui-customizer-hint">Постояв на карточке 5 секунд, баннер главной сам включает её трейлер вместо картинки. Выключите, если это мешает или тормозит на слабом устройстве.</div>' + '<div class="ui-choice-list"><label class="ui-checkbox" data-check="heroTrailers"><input type="checkbox" id="ui-hero-trailers"' + (currentSettings.heroTrailers ? ' checked' : '') + '><span>Автовоспроизведение трейлеров</span></label></div>' + '</div>' + '</div>' + '<div class="ui-customizer-footer">' + '<button class="ui-cust-btn" id="ui-reset-defaults">Сбросить внешний вид</button>' + '<button class="ui-cust-btn primary" id="ui-apply-settings">Сохранить</button>' + '</div>' + '</div>';
     document.body.appendChild(overlay);
     updateActiveButtons();
     setupPanelListeners();
@@ -1021,12 +1028,6 @@
     });
   }
   function updateActiveButtons() {
-    var buttons = document.querySelectorAll('#ui-customizer-panel .ui-option');
-    for (var i = 0; i < buttons.length; i++) {
-      var btn = buttons[i];
-      var cur = btn.dataset.setting === RESOLUTION_KEY ? resolutionChoice() : currentSettings[btn.dataset.setting];
-      btn.classList.toggle('active', String(cur) === String(btn.dataset.value));
-    }
     var r = document.getElementById('ui-show-ratings');
     var y = document.getElementById('ui-show-year');
     var t = document.getElementById('ui-hero-trailers');
@@ -1050,20 +1051,6 @@
       if (choice) {
         setFocus(choice, true);
         openChoiceMenu(choice);
-        return;
-      }
-      var opt = e.target.closest ? e.target.closest('.ui-option') : null;
-      if (opt && opt.dataset.setting === RESOLUTION_KEY) {
-        setResolution(opt.dataset.value);
-        return;
-      }
-      if (opt) {
-        currentSettings[opt.dataset.setting] = opt.dataset.value;
-        updateActiveButtons();
-        applySettings();
-        autoSave();
-        setFocus(opt);
-        return;
       }
     });
     var sliders = panel.querySelectorAll('.ui-slider');
@@ -1108,7 +1095,7 @@
     });
     var close = document.getElementById('ui-close-customizer');
     if (close) close.addEventListener('click', closeCustomizer);
-    var focusables = panel.querySelectorAll('.ui-option,.ui-choice,.ui-checkbox,.ui-slider,.ui-cust-btn,.ui-customizer-close');
+    var focusables = panel.querySelectorAll('.ui-choice,.ui-checkbox,.ui-slider,.ui-cust-btn,.ui-customizer-close');
     for (var j = 0; j < focusables.length; j++) {
       focusables[j].addEventListener('mouseenter', function () {
         setFocus(this, true);
@@ -1179,7 +1166,7 @@
     updateSliders();
     var content = overlay.querySelector('.ui-customizer-content');
     if (content) content.scrollTop = 0;
-    var first = overlay.querySelector('.ui-slider,.ui-option');
+    var first = overlay.querySelector('.ui-slider');
     setFocus(first || document.getElementById('ui-close-customizer'), true);
   }
   function closeCustomizer() {
@@ -1203,7 +1190,7 @@
     } catch (e) {}
   }
   var focusedEl = null;
-  var FOCUS_SELECTOR = '.ui-option,.ui-choice,.ui-checkbox,.ui-slider,.ui-cust-btn,.ui-customizer-close';
+  var FOCUS_SELECTOR = '.ui-choice,.ui-checkbox,.ui-slider,.ui-cust-btn,.ui-customizer-close';
   var AREA_SELECTOR = {
     header: '.ui-customizer-header',
     content: '.ui-customizer-content',
@@ -1387,19 +1374,7 @@
       }
       return moveWithin(getFocusables('footer'), dir);
     }
-    if (dir === 'left' || dir === 'right') {
-      var row = focusedEl.closest('.ui-customizer-options');
-      if (!row) return false;
-      var opts = [];
-      var list = row.querySelectorAll(FOCUS_SELECTOR);
-      for (var i = 0; i < list.length; i++) {
-        if (list[i].offsetParent !== null) opts.push(list[i]);
-      }
-      var next = opts[opts.indexOf(focusedEl) + (dir === 'right' ? 1 : -1)];
-      if (!next) return false;
-      setFocus(next);
-      return true;
-    }
+    if (dir === 'left' || dir === 'right') return false;
     if (moveWithin(getFocusables('content'), dir)) return true;
     if (dir === 'up') return focusEdgeOf('header', false);
     if (dir === 'down') return focusEdgeOf('footer', false);

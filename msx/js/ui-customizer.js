@@ -956,11 +956,6 @@
             // выглядеть одинаково и на старых ТВ (Chrome 66) — там всё
             // «слипалось» в одну кучу. Значения подобраны так, чтобы
             // геометрия совпадала с прежними gap.
-            '.ui-customizer-options{display:flex;flex-wrap:wrap;margin:-4px;}',   // -4px + 4px у детей = зазор 8px
-            // Варианты — как .settings-chip в настройках, выбранный — белый
-            '.ui-option{background:rgba(255,255,255,0.06);color:#cfd4dc;border:1px solid rgba(255,255,255,0.1);border-radius:10px;margin:4px;padding:9px 18px;font-family:inherit;font-size:15px;cursor:pointer;transition:background .15s,color .15s;}',
-            '.ui-option:hover{background:rgba(255,255,255,0.12);}',
-            '.ui-option.active,.ui-option.active:hover{background:#fff;border-color:#fff;color:#000;font-weight:600;}',
             // Строки выбора — как строки списка настроек (#config-screen
             // .settings-list / .clock-zone-row): общий блок, разделители,
             // значение серым под названием, справа шеврон вниз
@@ -995,12 +990,13 @@
             // Галки — переключателями, как на экране «Настройки»: ::before —
             // дорожка, ::after — бегунок. Сам input спрятан, но остаётся —
             // activateFocused() и клик по label меняют его checked.
-            '.ui-checkbox{position:relative;display:flex;align-items:center;min-height:52px;margin:0;padding:10px 84px 10px 12px;box-sizing:border-box;color:#fff;font-size:16px;cursor:pointer;border-radius:10px;}',
+            '.ui-checkbox{position:relative;display:flex;align-items:center;min-height:62px;margin:0;padding:14px 96px 14px 20px;box-sizing:border-box;border-top:1px solid rgba(255,255,255,0.06);color:#fff;font-size:17px;line-height:1.35;cursor:pointer;border-radius:14px;}',
+            '.ui-checkbox:first-child{border-top:0;}',
             '.ui-checkbox:hover{background:rgba(255,255,255,0.03);}',
             '.ui-checkbox input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none;}',
             '.ui-checkbox>span::before,.ui-checkbox>span::after{content:"";position:absolute;top:50%;}',
-            '.ui-checkbox>span::before{right:12px;width:46px;height:26px;margin-top:-13px;border-radius:13px;background:#3a3a44;transition:background .2s ease;}',
-            '.ui-checkbox>span::after{right:35px;width:20px;height:20px;margin-top:-10px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4);transition:-webkit-transform .2s ease,transform .2s ease;}',
+            '.ui-checkbox>span::before{right:20px;width:46px;height:26px;margin-top:-13px;border-radius:13px;background:#3a3a44;transition:background .2s ease;}',
+            '.ui-checkbox>span::after{right:43px;width:20px;height:20px;margin-top:-10px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4);transition:-webkit-transform .2s ease,transform .2s ease;}',
             '.ui-checkbox input:checked+span::before{background:var(--focus-color,#ff8c00);}',
             '.ui-checkbox input:checked+span::after{-webkit-transform:translateX(20px);transform:translateX(20px);}',
             '.ui-customizer-footer{flex:0 0 auto;display:flex;justify-content:space-between;padding:16px 24px 20px;border-top:1px solid rgba(255,255,255,0.06);}',
@@ -1026,11 +1022,17 @@
             // Доводку фокуса ведёт scrollFocusIntoView — по #config-screen.
             // Изменения тут сохраняются сразу, как и прочие настройки, поэтому
             // «Сохранить» и крестик не нужны.
-            '#appearance-tab-content .ui-customizer-panel{zoom:1;width:auto;max-width:none;max-height:none;overflow:visible;box-shadow:none;}',
-            '#appearance-tab-content .ui-customizer-content{overflow:visible;}',
+            '#appearance-tab-content .ui-customizer-panel{zoom:1;width:auto;max-width:none;max-height:none;overflow:visible;background:none;border:0;border-radius:0;box-shadow:none;}',
+            '#appearance-tab-content .ui-customizer-header{padding:0 0 16px;}',
+            '#appearance-tab-content .ui-customizer-header h2{font-size:30px;}',
+            '#appearance-tab-content .ui-customizer-content{overflow:visible;padding:0;}',
             // Заголовкам групп липнуть не к чему — окно панели убрано
-            '#appearance-tab-content .ui-customizer-group h3{position:static;}',
+            '#appearance-tab-content .ui-customizer-group h3{position:static;margin:0 0 8px;padding:16px 0 8px;background:none;}',
             '#appearance-tab-content .ui-customizer-close,#appearance-tab-content #ui-apply-settings{display:none;}',
+            // «Сбросить» в разделе — строкой списка, как действия в остальных разделах
+            '#appearance-tab-content .ui-customizer-footer{padding:16px 0 0;border-top:0;}',
+            '#appearance-tab-content .ui-cust-btn{min-height:62px;padding:14px 20px;box-sizing:border-box;background:#141419;border:1px solid rgba(255,255,255,0.06);border-radius:14px;font-size:17px;font-weight:400;line-height:1.35;text-align:left;}',
+            '#appearance-tab-content .ui-customizer-panel .ui-cust-btn.ui-focused{background:rgba(255,255,255,0.06);box-shadow:inset 0 0 0 2px var(--focus-color,#ff8c00)!important;}',
             '.ui-embed-hint{display:none;margin:4px 0 0;font-size:13px;color:#8a8a96;}',
             '#appearance-tab-content .ui-embed-hint{display:block;}',
 
@@ -1039,14 +1041,6 @@
     }
 
     // ==================== СОЗДАНИЕ ПАНЕЛИ ====================
-
-    function optionRow(setting, options) {
-        var html = '';
-        for (var i = 0; i < options.length; i++) {
-            html += '<button class="ui-option" data-setting="' + setting + '" data-value="' + options[i][0] + '">' + options[i][1] + '</button>';
-        }
-        return html;
-    }
 
     // ==================== СТРОКИ ВЫБОРА ====================
     //
@@ -1084,7 +1078,7 @@
 
     // Индекс текущего значения; цвет сравниваем нормализованным (#FFF = #ffffff)
     function choiceIndex(def) {
-        var cur = currentSettings[def.key];
+        var cur = def.get ? def.get() : currentSettings[def.key];
         cur = def.swatch ? normalizeColor(cur) : String(cur);
         for (var i = 0; i < def.options.length; i++) {
             if ((def.swatch ? normalizeColor(def.options[i][0]) : String(def.options[i][0])) === cur) return i;
@@ -1196,6 +1190,13 @@
 
     function applyChoiceMenu() {
         var def = choiceMenu.def;
+        // Своё хранение (разрешение интерфейса): не часть currentSettings
+        if (def.set) {
+            var picked = def.options[choiceMenu.index][0];
+            closeChoiceMenu();
+            def.set(picked);
+            return;
+        }
         currentSettings[def.key] = def.options[choiceMenu.index][0];
         updateActiveButtons();
         applySettings();
@@ -1234,9 +1235,10 @@
         try { return String(parseInt(localStorage.getItem(RESOLUTION_KEY), 10) || 'auto'); } catch (e) { return 'auto'; }
     }
 
-    function resolutionGroup() {
+    /** Строка «Разрешение интерфейса» — первой в списке «Оформление» */
+    function addResolutionChoice() {
         var vp = window.uiViewport;
-        if (!vp) return '';
+        if (!vp || choiceDef(RESOLUTION_KEY)) return;
         var autoW = vp.auto || vp.native;
         var opts = [['auto', 'Авто (' + resolutionLabel(vp, autoW) + ')']];
         // Шире физического экрана — только растягивать картинку, не предлагаем
@@ -1246,9 +1248,10 @@
         for (var j = 0; vp.apple && j < RESOLUTIONS_APPLE.length; j++) {
             opts.push([String(RESOLUTIONS_APPLE[j]), resolutionLabel(vp, RESOLUTIONS_APPLE[j])]);
         }
-        return '<div class="ui-customizer-group"><h3>Разрешение интерфейса</h3>' +
-            '<div class="ui-customizer-hint">На сколько точек раскладывать экран. Больше — мельче элементы и больше помещается; чёткость та же. После выбора приложение перезагрузит страницу.</div>' +
-            '<div class="ui-customizer-options">' + optionRow(RESOLUTION_KEY, opts) + '</div></div>';
+        CHOICES.unshift({
+            key: RESOLUTION_KEY, title: 'Разрешение интерфейса', options: opts, get: resolutionChoice, set: setResolution,
+            hint: 'На сколько точек раскладывать экран. Больше — мельче элементы и больше помещается; чёткость та же. После выбора приложение перезагрузит страницу.'
+        });
     }
 
     function setResolution(value) {
@@ -1264,6 +1267,8 @@
     function createCustomizerPanel() {
         if (document.getElementById('ui-customizer-overlay')) return;
 
+        addResolutionChoice();
+
         var overlay = document.createElement('div');
         overlay.id = 'ui-customizer-overlay';
         overlay.className = 'ui-customizer-overlay hidden';
@@ -1276,7 +1281,6 @@
             '<button class="ui-customizer-close" id="ui-close-customizer" title="Закрыть"><i class="fi fi-rr-cross"></i></button>' +
             '</div>' +
             '<div class="ui-customizer-content">' +
-            resolutionGroup() +
             '<div class="ui-customizer-group"><h3>Размер карточек и постеров</h3>' +
             '<div class="ui-customizer-hint">Один размер для сетки и для рядов-карусели. Максимум — 260 × 460.</div>' +
             sliderRow('cardSize', '120 × ' + posterHeight(SLIDERS.cardSize.min), CARD_MAX_W + ' × ' + CARD_MAX_H) +
@@ -1318,18 +1322,20 @@
             '</div>' +
 
             '<div class="ui-customizer-group"><h3>Отображение элементов</h3>' +
+            '<div class="ui-choice-list">' +
             '<label class="ui-checkbox" data-check="showRatings"><input type="checkbox" id="ui-show-ratings"' + (currentSettings.showRatings ? ' checked' : '') + '><span>Показывать рейтинги</span></label>' +
             '<label class="ui-checkbox" data-check="showYear"><input type="checkbox" id="ui-show-year"' + (currentSettings.showYear ? ' checked' : '') + '><span>Показывать год</span></label>' +
             '<label class="ui-checkbox" data-check="hideUserRatings"><input type="checkbox" id="ui-hide-user-ratings"' + (currentSettings.hideUserRatings ? ' checked' : '') + '><span>Убрать пользовательские оценки</span></label>' +
             '</div>' +
+            '</div>' +
 
             '<div class="ui-customizer-group"><h3>Трейлеры на главной</h3>' +
             '<div class="ui-customizer-hint">Постояв на карточке 5 секунд, баннер главной сам включает её трейлер вместо картинки. Выключите, если это мешает или тормозит на слабом устройстве.</div>' +
-            '<label class="ui-checkbox" data-check="heroTrailers"><input type="checkbox" id="ui-hero-trailers"' + (currentSettings.heroTrailers ? ' checked' : '') + '><span>Автовоспроизведение трейлеров</span></label>' +
+            '<div class="ui-choice-list"><label class="ui-checkbox" data-check="heroTrailers"><input type="checkbox" id="ui-hero-trailers"' + (currentSettings.heroTrailers ? ' checked' : '') + '><span>Автовоспроизведение трейлеров</span></label></div>' +
             '</div>' +
             '</div>' +
             '<div class="ui-customizer-footer">' +
-            '<button class="ui-cust-btn" id="ui-reset-defaults">Сбросить</button>' +
+            '<button class="ui-cust-btn" id="ui-reset-defaults">Сбросить внешний вид</button>' +
             '<button class="ui-cust-btn primary" id="ui-apply-settings">Сохранить</button>' +
             '</div>' +
             '</div>';
@@ -1526,12 +1532,6 @@
     // ==================== СИНХРОНИЗАЦИЯ КНОПОК <-> НАСТРОЙКИ ====================
 
     function updateActiveButtons() {
-        var buttons = document.querySelectorAll('#ui-customizer-panel .ui-option');
-        for (var i = 0; i < buttons.length; i++) {
-            var btn = buttons[i];
-            var cur = btn.dataset.setting === RESOLUTION_KEY ? resolutionChoice() : currentSettings[btn.dataset.setting];
-            btn.classList.toggle('active', String(cur) === String(btn.dataset.value));
-        }
         var r = document.getElementById('ui-show-ratings');
         var y = document.getElementById('ui-show-year');
         var t = document.getElementById('ui-hero-trailers');
@@ -1554,26 +1554,12 @@
             if (e.target === overlay) closeCustomizer();
         });
 
-        // Опции (делегирование) — выбираем и сразу применяем (живой предпросмотр)
+        // Строки выбора (делегирование)
         panel.addEventListener('click', function (e) {
             var choice = e.target.closest ? e.target.closest('.ui-choice') : null;
             if (choice) {
                 setFocus(choice, true);
                 openChoiceMenu(choice);
-                return;
-            }
-            var opt = e.target.closest ? e.target.closest('.ui-option') : null;
-            if (opt && opt.dataset.setting === RESOLUTION_KEY) {
-                setResolution(opt.dataset.value);
-                return;
-            }
-            if (opt) {
-                currentSettings[opt.dataset.setting] = opt.dataset.value;
-                updateActiveButtons();
-                applySettings();
-                autoSave();
-                setFocus(opt);
-                return;
             }
         });
 
@@ -1630,7 +1616,7 @@
         if (close) close.addEventListener('click', closeCustomizer);
 
         // Наведение мышью подсвечивает фокус (без автоскролла — иначе панель «убегает» под курсором)
-        var focusables = panel.querySelectorAll('.ui-option,.ui-choice,.ui-checkbox,.ui-slider,.ui-cust-btn,.ui-customizer-close');
+        var focusables = panel.querySelectorAll('.ui-choice,.ui-checkbox,.ui-slider,.ui-cust-btn,.ui-customizer-close');
         for (var j = 0; j < focusables.length; j++) {
             focusables[j].addEventListener('mouseenter', function () { setFocus(this, true); });
         }
@@ -1729,7 +1715,7 @@
         // Начальный фокус на первый элемент, скролл в самое начало
         var content = overlay.querySelector('.ui-customizer-content');
         if (content) content.scrollTop = 0;
-        var first = overlay.querySelector('.ui-slider,.ui-option');
+        var first = overlay.querySelector('.ui-slider');
         setFocus(first || document.getElementById('ui-close-customizer'), true);
     }
 
@@ -1770,7 +1756,7 @@
     // ==================== НАВИГАЦИЯ ПУЛЬТОМ (внутри панели) ====================
 
     var focusedEl = null;
-    var FOCUS_SELECTOR = '.ui-option,.ui-choice,.ui-checkbox,.ui-slider,.ui-cust-btn,.ui-customizer-close';
+    var FOCUS_SELECTOR = '.ui-choice,.ui-checkbox,.ui-slider,.ui-cust-btn,.ui-customizer-close';
 
     // Панель поделена на три области. Фокус переходит между ними только
     // последовательно и только по вертикали: header <-> content <-> footer.
@@ -1991,23 +1977,8 @@
             return moveWithin(getFocusables('footer'), dir);
         }
 
-        // content: влево/вправо — только между значениями одной настройки, по
-        // порядку кнопок (ряд может переноситься на вторую строку). Геометрия
-        // тут уводила с крайнего значения на соседнюю настройку («Просторный»
-        // → «Количество колонок»); между настройками ходят вверх/вниз.
-        if (dir === 'left' || dir === 'right') {
-            var row = focusedEl.closest('.ui-customizer-options');
-            if (!row) return false;
-            var opts = [];
-            var list = row.querySelectorAll(FOCUS_SELECTOR);
-            for (var i = 0; i < list.length; i++) {
-                if (list[i].offsetParent !== null) opts.push(list[i]);
-            }
-            var next = opts[opts.indexOf(focusedEl) + (dir === 'right' ? 1 : -1)];
-            if (!next) return false;
-            setFocus(next);
-            return true;
-        }
+        // content: строки и ползунки стоят столбцом — влево/вправо ходить некуда
+        if (dir === 'left' || dir === 'right') return false;
         if (moveWithin(getFocusables('content'), dir)) return true;
         if (dir === 'up') return focusEdgeOf('header', false);
         if (dir === 'down') return focusEdgeOf('footer', false);

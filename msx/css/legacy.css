@@ -93,14 +93,6 @@ html.legacy-browser .catalog-detail-row-msg {
   width: 100%;
 }
 
-/* Цвет фокуса в «Внешнем виде»: сетка 5 × 2. Перенос по ширине пяти
-   кнопок: 8 + 24 + 8 поля, 2 рамка, 4 + 4 margin = 50px */
-html.legacy-browser .ui-customizer-options.ui-swatches {
-  display: flex;
-  flex-wrap: wrap;
-  max-width: 258px;   /* 5 × 50 + 8 (margin -4px контейнера с двух сторон) */
-}
-
 /* Переключатели в настройках: бегунок (span::after) ехал через transform с
    переходом, а в Chrome 53 переход transform у псевдоэлемента застревает в
    начальной точке — цвет дорожки менялся, бегунок оставался слева, и
@@ -118,7 +110,7 @@ html.legacy-browser #config-screen .checkbox-container input:checked + span::aft
 }
 
 /* То же у переключателей «Внешнего вида» (ui-customizer.js, .ui-checkbox):
-   бегунок right 35px → 15px вместо translateX(20px) */
+   бегунок right 43px → 23px вместо translateX(20px) */
 html.legacy-browser .ui-checkbox > span::after {
   -webkit-transition: right 0.2s ease;
   transition: right 0.2s ease;
@@ -127,7 +119,7 @@ html.legacy-browser .ui-checkbox > span::after {
 html.legacy-browser .ui-checkbox input:checked + span::after {
   -webkit-transform: none;
   transform: none;
-  right: 15px;
+  right: 23px;
 }
 
 /* Трейлер в баннере главной: маска растворяет левый край кадра. На webOS

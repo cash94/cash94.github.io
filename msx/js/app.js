@@ -2735,7 +2735,7 @@ function setupCheckboxes() {
 }
 
 /**
- * Настройки → Плеер → «Плеер для видео» на устройствах Apple: одна кнопка с именем
+ * Настройки → Плеер → «Плеер для видео» на устройствах Apple: строка выбора с именем
  * выбранного плеера, по ней — список плееров этого устройства. Список и запуск —
  * player.js (APPLE_PLAYERS, openAppleExternalPlayer).
  * В Android-приложении выбор свой (AndroidJS.choosePlayer), там раздел не нужен.
@@ -2744,7 +2744,7 @@ function setupApplePlayerChoice() {
   var section = getEl('apple-player-section');
   var btn = getEl('apple-player-btn');
   var list = (!window.AndroidJS && typeof getApplePlayers === 'function') ? getApplePlayers() : null;
-  if (!section || !btn || !list) return;
+  if (!section || !btn || !list || !list.length) return;
   section.hidden = false;
   // Apple TV, iPhone, iPad: в «Плеере» только выбор плеера и автопереключение
   // серий — остальное про серверный поток (styles.css: .apple-device-player)
@@ -2753,15 +2753,15 @@ function setupApplePlayerChoice() {
     if (tab) tab.classList.add('apple-device-player');
   }
 
+  var select = getEl('apple-player-select');
+  var value = getEl('apple-player-value');
+
   function label() {
     var current = getApplePlayer();
-    btn.textContent = 'Плеер: ' + (current ? current.name : '—');
+    select.value = current ? current.id : list[0].id;
+    if (value) value.textContent = current ? current.name : '—';
   }
 
-  // Список — то же меню выбора, что у фильтров поиска (control.js:
-  // customFilterMenuState): стрелки, ОК, «Назад», мышь и палец. Меню пишет
-  // выбор в select и шлёт change — select отдельный, в разметку не вставлен
-  var select = document.createElement('select');
   list.forEach(function (p) {
     var o = document.createElement('option');
     o.value = p.id;
@@ -2769,30 +2769,10 @@ function setupApplePlayerChoice() {
     select.appendChild(o);
   });
   select.addEventListener('change', function () {
-    var picked = null;
-    for (var i = 0; i < list.length; i++) if (list[i].id === select.value) picked = list[i];
-    if (!picked) return;
-    setApplePlayer(picked.id);
+    setApplePlayer(select.value);
     label();
-    showToast('Плеер: ' + picked.name);
-    // Меню после выбора ставит фокус на select — возвращаем его на кнопку
-    setTimeout(function () { if (typeof focusEl === 'function') focusEl(btn); }, 0);
   });
-
-  btn.addEventListener('click', function () {
-    if (typeof ensureCustomFilterMenu !== 'function' || typeof renderCustomFilterMenu !== 'function') return;
-    var current = getApplePlayer();
-    var index = 0;
-    var options = list.map(function (p, i) {
-      if (current && p.id === current.id) index = i;
-      return { value: p.id, label: p.name };
-    });
-    select.value = current ? current.id : list[0].id;
-    customFilterMenuState = { selectEl: select, title: 'Плеер для видео', options: options, index: index, value: select.value };
-    ensureCustomFilterMenu().classList.remove('hidden');
-    renderCustomFilterMenu();
-  });
-
+  setupChoiceRow(btn, select);
   label();
   if (typeof window.invalidateFocusCache === 'function') window.invalidateFocusCache();
 }
@@ -3108,9 +3088,9 @@ function browserVersionName() {
  * пульте нет.
  */
 var BACK_EXIT_MODES = [
-  { value: 'off', label: 'Выключен', title: 'выключен' },
-  { value: 'hold', label: 'Удержанием «Назад»', title: 'удержанием «Назад»' },
-  { value: 'double', label: 'Двойным нажатием «Назад»', title: 'двойным нажатием «Назад»' }
+  { value: 'off', label: 'Выключен' },
+  { value: 'hold', label: 'Удержанием «Назад»' },
+  { value: 'double', label: 'Двойным нажатием «Назад»' }
 ];
 
 function getAndroidBackExitMode() {
@@ -3135,15 +3115,15 @@ function setupAndroidAppSettings() {
     for (var i = 0; i < BACK_EXIT_MODES.length; i++) if (BACK_EXIT_MODES[i].value === mode) return i;
     return 0;
   }
+  var select = getEl('android-back-exit-select');
   function label() {
-    btn.textContent = 'Выход из приложения: ' + BACK_EXIT_MODES[modeIndex()].title;
+    var mode = BACK_EXIT_MODES[modeIndex()];
+    select.value = mode.value;
+    getEl('android-back-exit-value').textContent = mode.label;
   }
-  label();
-  if (androidAppSettingsReady) return;
+  if (androidAppSettingsReady) { label(); return; }
   androidAppSettingsReady = true;
 
-  // Список — то же меню выбора, что у размера субтитров (customFilterMenuState)
-  var select = document.createElement('select');
   BACK_EXIT_MODES.forEach(function (m) {
     var o = document.createElement('option');
     o.value = m.value;
@@ -3153,21 +3133,9 @@ function setupAndroidAppSettings() {
   select.addEventListener('change', function () {
     try { bridge.setBackExitMode(select.value); } catch (e) { }
     label();
-    showToast('Выход из приложения: ' + BACK_EXIT_MODES[modeIndex()].title);
-    // Меню после выбора ставит фокус на select — возвращаем его на кнопку
-    setTimeout(function () { if (typeof focusEl === 'function') focusEl(btn); }, 0);
   });
-  btn.addEventListener('click', function () {
-    if (typeof ensureCustomFilterMenu !== 'function' || typeof renderCustomFilterMenu !== 'function') return;
-    var index = modeIndex();
-    select.value = BACK_EXIT_MODES[index].value;
-    customFilterMenuState = {
-      selectEl: select, title: 'Выход из приложения', index: index, value: select.value,
-      options: BACK_EXIT_MODES.map(function (m) { return { value: m.value, label: m.label }; })
-    };
-    ensureCustomFilterMenu().classList.remove('hidden');
-    renderCustomFilterMenu();
-  });
+  setupChoiceRow(btn, select);
+  label();
 
   var menuRow = getEl('android-app-menu-row');
   var menuBtn = getEl('android-app-menu-btn');

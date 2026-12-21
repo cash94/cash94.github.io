@@ -1,8 +1,7 @@
 /* Сборка для старых браузеров (Chrome 53) из js/favorites-db.js — tools/legacy-build/build.js. Руками не править. */
 (function () {
   'use strict';
-
-  var DB_NAME = 'FavoritesDB';
+  var DB_NAME = Profiles.dbName('FavoritesDB');
   var DB_VERSION = 1;
   var STORE_NAME = 'favorites';
   var dbPromise = null;

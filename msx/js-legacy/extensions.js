@@ -3,7 +3,7 @@
   'use strict';
 
   var LIST_KEY = 'extensions';
-  var DB_NAME = 'ts-extensions';
+  var DB_NAME = Profiles.dbName('ts-extensions');
   var DB_STORE = 'data';
   var STORAGE_LIMIT = 1000000;
   var CSS_LIMIT = 100000;

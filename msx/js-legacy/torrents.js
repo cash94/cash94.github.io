@@ -1565,7 +1565,12 @@ var deviceTorrServerPanel = function () {
   }
   function show(id, on) {
     var el = getEl(id);
+    if (el && el.tagName === 'BUTTON') el = el.parentNode;
     if (el) el.hidden = !on;
+  }
+  function setLabel(id, text) {
+    var el = getEl(id + '-label');
+    if (el && el.textContent !== text) el.textContent = text;
   }
   function syncDeviceUrl() {
     if (!isDeviceTorrServer()) return;
@@ -1596,17 +1601,13 @@ var deviceTorrServerPanel = function () {
     show('ts-device-update', st.installed && !monoIdle && !external && !busy && (mono ? !!st.canUpdate : /^MatriX\./.test(st.latest || '') && st.latest !== st.version));
     show('ts-device-replace', external && !!st.canReplace && !busy);
     if (st.labels) {
-      for (var key in st.labels) {
-        var lb = getEl('ts-device-' + key);
-        if (lb && lb.textContent !== st.labels[key]) lb.textContent = st.labels[key];
-      }
+      for (var key in st.labels) setLabel('ts-device-' + key, st.labels[key]);
     }
-    var upd = getEl('ts-device-update');
-    if (upd && st.latest) upd.textContent = 'Обновить до ' + st.latest;
+    if (st.latest) setLabel('ts-device-update', 'Обновить до ' + st.latest);
     if (st.running && wasRunning === false) checkServer(true);
     wasRunning = !!st.running;
     var f = document.querySelector('#ts-device-panel .focused');
-    if (f && f.hidden) focusEl(getEl('ts-device-server'));
+    if (f && (f.hidden || f.parentNode.hidden)) focusEl(getEl('ts-device-server'));
   }
   function tick() {
     var panel = getEl('ts-device-panel');
@@ -1708,6 +1709,7 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 function setupTorrServerDiscovery() {
   var box = getEl('ts-discover');
   var btn = getEl('ts-discover-btn');
+  var label = getEl('ts-discover-label');
   var status = getEl('ts-discover-status');
   var list = getEl('ts-discover-list');
   if (!box || !btn || !window.AndroidJS || typeof AndroidJS.tsDiscoverStart !== 'function') return;
@@ -1727,15 +1729,15 @@ function setupTorrServerDiscovery() {
     list.innerHTML = '';
     for (var i = 0; i < servers.length; i++) {
       var s = servers[i];
-      var item = document.createElement('button');
-      item.className = 'btn';
-      item.dataset.url = s.url;
       var meta = s.url.replace(/^http:\/\//, '') + (s.version ? ' · ' + s.version : '') + (s.self ? ' · это устройство' : '');
-      item.innerHTML = escapeHtml(s.name || 'TorrServer') + '<span class="ts-discover-meta">' + escapeHtml(meta) + '</span>';
+      var item = document.createElement('div');
+      item.className = 'checkbox-container clock-zone-row no-chevron';
+      item.innerHTML = '<button type="button" aria-labelledby="ts-discover-item-' + i + '"></button>' + '<span id="ts-discover-item-' + i + '">' + escapeHtml(s.name || 'TorrServer') + '<small class="setting-desc">' + escapeHtml(meta) + '</small></span>';
+      item.firstChild.dataset.url = s.url;
       list.appendChild(item);
     }
     if (st.error) setStatus(st.error);else if (st.discovering) setStatus(servers.length ? 'Ищу… найдено: ' + servers.length : 'Ищу TorrServer в сети…');else setStatus(servers.length ? 'Найдено: ' + servers.length + '. Выберите сервер' : 'TorrServer в сети не найден. Он должен быть в той же сети, с включённым Bonjour (mDNS) в его настройках');
-    btn.textContent = st.discovering ? 'Поиск…' : 'Найти TorrServer в сети';
+    label.textContent = st.discovering ? 'Поиск…' : 'Найти TorrServer в сети';
   }
   function poll() {
     var st;
@@ -1760,7 +1762,7 @@ function setupTorrServerDiscovery() {
     }
     list.innerHTML = '';
     setStatus('Ищу TorrServer в сети…');
-    btn.textContent = 'Поиск…';
+    label.textContent = 'Поиск…';
     setTimeout(function () {
       poll();
       timer = setInterval(poll, 700);
@@ -6348,7 +6350,7 @@ function revealSearchResultItem(el) {
 }
 window.revealSearchResultItem = revealSearchResultItem;
 var SearchPicks = function () {
-  var DB_NAME = 'SearchPicksDB';
+  var DB_NAME = Profiles.dbName('SearchPicksDB');
   var STORE_NAME = 'picks';
   var TTL_MS = 30 * 24 * 60 * 60 * 1000;
   var picks = {};

@@ -10,7 +10,8 @@
 (function () {
     'use strict';
 
-    var DB_NAME = 'FavoritesDB';
+    // У каждого профиля своя (profiles.js)
+    var DB_NAME = Profiles.dbName('FavoritesDB');
     var DB_VERSION = 1;
     var STORE_NAME = 'favorites';
 

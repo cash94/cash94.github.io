@@ -32,7 +32,8 @@
     'use strict';
 
     var LIST_KEY = 'extensions';
-    var DB_NAME = 'ts-extensions';
+    // У каждого профиля своя (profiles.js)
+    var DB_NAME = Profiles.dbName('ts-extensions');
     var DB_STORE = 'data';
     // Лимит хранилища одного плагина — в символах JSON
     var STORAGE_LIMIT = 1000000;

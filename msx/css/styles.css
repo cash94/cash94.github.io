@@ -10697,41 +10697,16 @@ html.apple-device {
 
 /* Логин и пароль — продолжение строки «Требуется аутентификация» внутри
    .settings-list: без своей линии сверху, с отступами строк списка */
-/* Поиск TorrServer в сети (torrents.js: setupTorrServerDiscovery) */
-#config-screen .ts-discover {
-  margin-top: 14px;
-}
-
-#config-screen .ts-discover .settings-status-text {
-  margin-top: 10px;
-  font-size: 15px;
-  color: #9a9aa6;
-}
-
-#config-screen .ts-discover-list .btn {
-  display: block;
-  width: 100%;
-  margin-top: 8px;
-  text-align: left;
-  white-space: normal;
-}
-
-#config-screen .ts-discover-list .ts-discover-meta {
-  display: block;
-  margin-top: 2px;
-  font-size: 14px;
-  font-weight: 400;
-  color: #9a9aa6;
+/* Поиск TorrServer в сети (torrents.js: setupTorrServerDiscovery): свой список
+   строк под полем адреса, найденные серверы — такими же строками */
+#config-screen .settings-field .ts-discover {
+  margin: 14px 0 0;
 }
 
 /* Встроенный TorrServer — продолжение строки «TorrServer на этом устройстве»,
    как поля логина и пароля у «Требуется аутентификация» */
-#config-screen .settings-list .ts-device-panel {
-  padding: 0 20px 18px;
-}
-
 #config-screen .ts-device-panel .settings-status-text {
-  margin-bottom: 12px;
+  padding: 0 20px 18px;
   font-size: 15px;
   line-height: 1.45;
   color: #9a9aa6;
@@ -10928,8 +10903,7 @@ html.apple-device {
    плеер играет файл напрямую, настройки серверного потока там не нужны.
    !important: часть этих строк показывает и прячет скрипт (Dolby Vision,
    многоканальный звук) */
-#player-tab-content.apple-device-player .checkbox-container:not(#auto-switch-episodes-container),
-#player-tab-content.apple-device-player #choose-player-container,
+#player-tab-content.apple-device-player .checkbox-container:not(#auto-switch-episodes-container):not(#apple-player-section),
 #player-tab-content.apple-device-player #dv-support-section {
   display: none !important;
 }
@@ -11066,6 +11040,100 @@ html.apple-device {
   background: #0c0c10;
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 12px;
+}
+
+/* ---- Профили (js/account.js: renderProfiles) ---- */
+.profile-avatar {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #5d6b82;
+  color: #fff;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 44px;
+  text-align: center;
+}
+
+/* Цвета спокойные и не оранжевые: оранжевым подсвечен фокус */
+.profile-avatar[data-color="0"] { background: #3d6fd8; }
+.profile-avatar[data-color="1"] { background: #b8487e; }
+.profile-avatar[data-color="2"] { background: #2f8f6b; }
+.profile-avatar[data-color="3"] { background: #7a55c7; }
+.profile-avatar[data-color="4"] { background: #3a8ea8; }
+.profile-avatar[data-color="5"] { background: #a8453f; }
+.profile-avatar[data-color="6"] { background: #7c8a3c; }
+.profile-avatar[data-color="add"] {
+  background: rgba(255, 255, 255, 0.12);
+  font-weight: 400;
+}
+
+#config-screen .profile-tiles {
+  /* Кружок в плитке по центру — ряд сдвинут, чтобы первый встал по краю текста */
+  margin: 0 0 20px -20px;
+}
+
+#config-screen .profile-tile {
+  width: 132px;
+  margin: 0 12px 12px 0;
+  padding: 8px 0;
+  background: none;
+  border: 0;
+  color: #9a9aa6;
+  font-family: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+#config-screen .profile-tile .profile-avatar {
+  width: 92px;
+  height: 92px;
+  font-size: 40px;
+  line-height: 92px;
+}
+
+#config-screen .profile-tile:hover .profile-avatar {
+  opacity: 0.85;
+}
+
+#config-screen .profile-tile.active,
+#config-screen .profile-tile.focused {
+  color: #fff;
+}
+
+/* Кольцо фокуса — вокруг кружка, а не всей плитки с подписью */
+#config-screen .profile-tile.focused {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+#config-screen .profile-tile.focused .profile-avatar {
+  box-shadow: 0 0 0 4px #000, 0 0 0 7px var(--focus-color, #ff8c00);
+}
+
+.profile-name,
+.profile-note {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-name {
+  margin-top: 14px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+/* Высота — и у пустой подписи: плитки в ряду одного роста */
+.profile-note {
+  height: 18px;
+  margin-top: 3px;
+  font-size: 14px;
+  line-height: 18px;
+  color: #8a8a96;
 }
 
 /* ---- Аккаунт (js/account.js) ---- */

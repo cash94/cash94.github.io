@@ -122,13 +122,25 @@
     location.replace('/' + location.search);
   }
 
+  /**
+   * Чьи данные этого устройства отдать входящему. Устройство уже чьё-то
+   * (profiles.js: profileOwner) — только ему: иначе история одного человека
+   * попала бы в профиль другого
+   */
+  function mergeId(login) {
+    var owner = null;
+    try { owner = JSON.parse(ls('profileOwner') || 'null'); } catch (e) { }
+    if (owner && String(owner.login).toLowerCase() !== login.toLowerCase()) return undefined;
+    return ls('clientId') || undefined;
+  }
+
   function submit() {
     var login = loginEl.value.replace(/^\s+|\s+$/g, '');
     var password = passEl.value;
     if (!login || !password) { message('Введите логин и пароль', true); return; }
     btn.disabled = true;
     message('Входим…');
-    request('POST', '/api/account/login', { login: login, password: password, clientId: ls('clientId') || undefined }, null, function (d) {
+    request('POST', '/api/account/login', { login: login, password: password, clientId: mergeId(login) }, null, function (d) {
       btn.disabled = false;
       if (!d.success) {
         message(d._status === 0 ? 'Сервер недоступен' : (d.error || 'Не удалось войти'), true);

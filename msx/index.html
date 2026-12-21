@@ -126,15 +126,15 @@
       // ASSET_V:begin
       "css/flex-gap-fallback.css": "8acd2bbb",
       "css/inter.css": "4f905e88",
-      "css/legacy.css": "100d5c5a",
-      "css/styles.css": "9c5793fb",
+      "css/legacy.css": "357db329",
+      "css/styles.css": "ddfbd1db",
       "css/uicons-regular-rounded.css": "feee56fb",
       "css/uicons-thin-chubby.css": "1d6159cb",
       "css/uicons-thin-rounded.css": "365fbd61",
       "js-legacy/legacy-polyfills.js": "e0e9de38",
-      "js/account.js": "65c22e09",
+      "js/account.js": "ab26259a",
       "js/animations.js": "f547dc7f",
-      "js/app.js": "740d4e35",
+      "js/app.js": "212e6e94",
       "js/best-torrents-pick.js": "cd63487a",
       "js/best-torrents.js": "b0a98d04",
       "js/catalog-idb-patch.js": "69aa346b",
@@ -149,8 +149,8 @@
       "js/control.js": "666be7d2",
       "js/donate.js": "3066627f",
       "js/episode-picker.js": "06c66e2c",
-      "js/extensions.js": "7f93ab97",
-      "js/favorites-db.js": "8772a3b7",
+      "js/extensions.js": "36a35b24",
+      "js/favorites-db.js": "179611fe",
       "js/home.js": "51326320",
       "js/magnet-store.js": "804dc285",
       "js/nav.js": "02a98d5e",
@@ -161,6 +161,7 @@
       "js/player.js": "df3b2720",
       "js/poster-db.js": "5133286b",
       "js/poster-prefetch.js": "2a856e18",
+      "js/profiles.js": "cc191461",
       "js/screensaver.js": "ad009126",
       "js/smooth-scroll.js": "848c548e",
       "js/speedtest.js": "d34582a2",
@@ -172,9 +173,9 @@
       "js/torrents-worker-bridge.js": "84a127e9",
       "js/torrents-worker-patch.js": "367f78ec",
       "js/torrents-worker.js": "f76474cd",
-      "js/torrents.js": "718e74d6",
+      "js/torrents.js": "8fbcf06b",
       "js/torrserverstats.js": "7d076126",
-      "js/ui-customizer.js": "b42352b0",
+      "js/ui-customizer.js": "95bb0beb",
       "js/wasm-audio-worker.js": "3349af4e",
       "js/wasm-playback.js": "160a17dc"
       // ASSET_V:end
@@ -843,12 +844,12 @@
                 </div>
                 <!-- Поиск TorrServer в сети по mDNS — только в Android-приложении
                      (AndroidJS.tsDiscover*, torrents.js: setupTorrServerDiscovery) -->
-                <div class="ts-discover" id="ts-discover" hidden>
-                  <div class="action-row">
-                    <button class="btn" id="ts-discover-btn">Найти TorrServer в сети</button>
+                <div class="settings-list ts-discover" id="ts-discover" hidden>
+                  <div class="checkbox-container clock-zone-row no-chevron">
+                    <button type="button" id="ts-discover-btn" aria-labelledby="ts-discover-label"></button>
+                    <span><span id="ts-discover-label">Найти TorrServer в сети</span><small class="setting-desc" id="ts-discover-status">Адрес найденного сервера подставится сам</small></span>
                   </div>
-                  <div class="settings-status-text" id="ts-discover-status" hidden></div>
-                  <div class="ts-discover-list" id="ts-discover-list"></div>
+                  <div id="ts-discover-list"></div>
                 </div>
               </div>
 
@@ -867,13 +868,26 @@
                      setupDeviceTorrServerPanel). В APK без этих методов не показывается -->
                 <div class="ts-device-panel" id="ts-device-panel" hidden>
                   <div class="settings-status-text" id="ts-device-status"></div>
-                  <div class="action-row">
-                    <button class="btn btn-primary" id="ts-device-install" hidden>Скачать TorrServer</button>
-                    <button class="btn btn-primary" id="ts-device-start" hidden>Запустить</button>
-                    <button class="btn" id="ts-device-update" hidden>Обновить</button>
-                    <button class="btn" id="ts-device-stop" hidden>Остановить</button>
-                    <!-- webOS: работает TorrServer, а не MonoServer — перейти на него -->
-                    <button class="btn" id="ts-device-replace" hidden>Перейти на MonoServer</button>
+                  <div class="checkbox-container clock-zone-row no-chevron" hidden>
+                    <button type="button" id="ts-device-install" aria-labelledby="ts-device-install-label"></button>
+                    <span><span id="ts-device-install-label">Скачать TorrServer</span></span>
+                  </div>
+                  <div class="checkbox-container clock-zone-row no-chevron" hidden>
+                    <button type="button" id="ts-device-start" aria-labelledby="ts-device-start-label"></button>
+                    <span><span id="ts-device-start-label">Запустить</span></span>
+                  </div>
+                  <div class="checkbox-container clock-zone-row no-chevron" hidden>
+                    <button type="button" id="ts-device-update" aria-labelledby="ts-device-update-label"></button>
+                    <span><span id="ts-device-update-label">Обновить</span></span>
+                  </div>
+                  <div class="checkbox-container clock-zone-row no-chevron" hidden>
+                    <button type="button" id="ts-device-stop" aria-labelledby="ts-device-stop-label"></button>
+                    <span><span id="ts-device-stop-label">Остановить</span></span>
+                  </div>
+                  <!-- webOS: работает TorrServer, а не MonoServer — перейти на него -->
+                  <div class="checkbox-container clock-zone-row no-chevron" hidden>
+                    <button type="button" id="ts-device-replace" aria-labelledby="ts-device-replace-label"></button>
+                    <span><span id="ts-device-replace-label">Перейти на MonoServer</span></span>
                   </div>
                   <!-- Только webOS (torrents.js: WebOSTorrServer.setStopOnExit, подписка hold) -->
                   <div class="checkbox-container" id="ts-device-exit-row" hidden>
@@ -963,6 +977,19 @@
               <p class="settings-lead">Воспроизведение, звук и поведение плеера.</p>
 
               <div class="settings-list">
+                <!-- Плеер по умолчанию — строка выбора, как остальные. Android: список
+                     показывает само приложение (AndroidJS.choosePlayer, app.js) -->
+                <div class="checkbox-container clock-zone-row" id="choose-player-container" hidden>
+                  <button type="button" id="choose-player-btn" aria-labelledby="choose-player-label"></button>
+                  <span><span id="choose-player-label">Плеер по умолчанию</span><small class="setting-desc">Чем открывать фильмы и сериалы — встроенным плеером или другим приложением</small></span>
+                </div>
+                <!-- Устройства Apple: внешний плеер по URL-схеме (player.js: APPLE_PLAYERS,
+                     app.js: setupApplePlayerChoice) -->
+                <div class="checkbox-container clock-zone-row filter-group" id="apple-player-section" hidden>
+                  <button type="button" id="apple-player-btn" data-menu-title="Плеер для видео" aria-labelledby="apple-player-label apple-player-value"></button>
+                  <span><span class="filter-label" id="apple-player-label">Плеер для видео</span><small class="setting-desc" id="apple-player-value"></small><small class="setting-desc">Внешний плеер должен быть установлен; позицию просмотра он обратно не сообщает</small></span>
+                  <select id="apple-player-select" hidden></select>
+                </div>
                 <div class="checkbox-container" hidden>
                   <input type="checkbox" id="auto-fullscreen">
                   <span>Автоматический полноэкранный режим при запуске</span>
@@ -1050,19 +1077,6 @@
                   <select id="online-subs-lang-select" multiple hidden></select>
                 </div>
               </div>
-              <div class="action-row" id="choose-player-container" hidden>
-                <button class="btn btn-primary" id="choose-player-btn">Выбрать плеер по умолчанию</button>
-              </div>
-              <!-- Устройства Apple: внешний плеер по URL-схеме (player.js: APPLE_PLAYERS,
-                   app.js: setupApplePlayerChoice). Кнопка открывает список плееров
-                   этого устройства -->
-              <div class="settings-group" id="apple-player-section" hidden>
-                <h2 class="settings-group-title">Плеер для видео</h2>
-                <p class="settings-lead settings-group-description">Чем открывать фильмы и сериалы. Внешний плеер должен быть установлен; позицию просмотра он обратно не сообщает.</p>
-                <div class="action-row" id="apple-player-choices">
-                  <button class="btn btn-primary" id="apple-player-btn">Плеер</button>
-                </div>
-              </div>
             </div>
 
             <!-- Проверка поддержки Dolby Vision. В Android-приложении прячется
@@ -1094,16 +1108,20 @@
 
           <!-- Синхронизация -->
           <!-- Аккаунт (js/account.js). Четыре состояния, переключаются атрибутом
-               hidden: вход, «вы вошли», код восстановления после регистрации,
+               hidden: вход, профили, код восстановления после регистрации,
                восстановление пароля. Пульт ходит по видимым полям и кнопкам
                вкладки сам (getConfigContentItems). -->
           <div id="account-tab-content" class="tab-content" style="display: none;">
             <div class="settings-section">
               <h2>Аккаунт</h2>
-              <p class="settings-lead">Общие на всех ваших устройствах история просмотров, позиции просмотра, выбор озвучки и субтитров и настройки TorrServer.</p>
+              <p class="settings-lead">У каждого профиля свои история, избранное, настройки приложения и TorrServer. История, позиции просмотра и TorrServer — общие на всех устройствах, где вы вошли.</p>
 
-              <!-- Вход и регистрация -->
+              <!-- Профили этого устройства: рисует js/account.js (renderProfiles) -->
+              <div id="account-profiles" hidden></div>
+
+              <!-- Вход и регистрация: первый вход и «Добавить профиль» -->
               <div id="account-signed-out">
+                <h3 class="settings-subtitle" id="account-form-title" hidden></h3>
                 <div class="settings-field">
                   <div class="field-label">Логин</div>
                   <input type="text" class="text-input" id="account-login" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="32" placeholder="Латинские буквы и цифры">
@@ -1112,20 +1130,18 @@
                   <div class="field-label">Пароль</div>
                   <input type="password" class="text-input" id="account-password" autocomplete="current-password" maxlength="128" placeholder="Не меньше 6 символов">
                 </div>
+                <div class="settings-list" id="account-copy-row" hidden>
+                  <div class="checkbox-container">
+                    <input type="checkbox" id="account-copy-settings" checked>
+                    <span>Начать с настроек текущего профиля<small class="setting-desc">Внешний вид, плеер, трекеры и адрес TorrServer скопируются один раз, дальше у каждого свои. История и избранное не копируются</small></span>
+                  </div>
+                </div>
                 <div class="action-row">
                   <button class="btn btn-primary" id="account-login-btn">Войти</button>
                   <button class="btn" id="account-register-btn">Регистрация</button>
                   <button class="btn" id="account-forgot-btn">Забыли пароль?</button>
+                  <button class="btn" id="account-cancel-btn" hidden>Отмена</button>
                 </div>
-              </div>
-
-              <!-- Вошли -->
-              <div id="account-signed-in" hidden>
-                <p class="account-status">Вы вошли как <b id="account-current-login"></b></p>
-                <div class="action-row">
-                  <button class="btn" id="account-logout-btn">Выйти</button>
-                </div>
-                <div class="help-text">После выхода устройство вернётся к своей прежней истории. Всё, что вы смотрели под аккаунтом, останется в нём.</div>
               </div>
 
               <!-- Код восстановления — один раз, сразу после регистрации -->
@@ -1270,13 +1286,18 @@
             <!-- Только в Android-приложении (app.js: setupAndroidAppSettings, AndroidJS.*BackExitMode).
                  В APK без этих методов не показывается, поэтому веб можно выложить раньше приложения -->
             <div class="settings-section settings-group" id="android-app-settings" hidden>
-              <h2 class="settings-group-title">Выход из приложения</h2>
-              <p class="settings-lead settings-group-description">Удержанием «Назад» — закрыть приложение на любом экране. Двойным нажатием — только с главной, когда «Назад» больше некуда вести: первое нажатие покажет подсказку, второе в течение 2 секунд закроет приложение. Когда удержание не занято выходом, оно открывает меню приложения; меню есть и на кнопке ниже, и на кнопке «Меню» пульта.</p>
-              <div class="action-row">
-                <button class="btn btn-primary" id="android-back-exit-btn">Выход из приложения</button>
-              </div>
-              <div class="action-row" id="android-app-menu-row" hidden>
-                <button class="btn" id="android-app-menu-btn">Меню приложения</button>
+              <h2 class="settings-group-title">Приложение</h2>
+              <p class="settings-lead settings-group-description">Кнопка «Назад» и меню приложения.</p>
+              <div class="settings-list">
+                <div class="checkbox-container clock-zone-row filter-group">
+                  <button type="button" id="android-back-exit-btn" data-menu-title="Выход из приложения" aria-labelledby="android-back-exit-label android-back-exit-value"></button>
+                  <span><span class="filter-label" id="android-back-exit-label">Выход из приложения</span><small class="setting-desc" id="android-back-exit-value"></small><small class="setting-desc">Удержанием — на любом экране. Двойным нажатием — только с главной, второе нажатие в течение 2 секунд</small></span>
+                  <select id="android-back-exit-select" hidden></select>
+                </div>
+                <div class="checkbox-container clock-zone-row" id="android-app-menu-row" hidden>
+                  <button type="button" id="android-app-menu-btn" aria-labelledby="android-app-menu-label"></button>
+                  <span><span id="android-app-menu-label">Меню приложения</span><small class="setting-desc">Открывается и кнопкой «Меню» пульта, а если удержание «Назад» не занято выходом — и удержанием</small></span>
+                </div>
               </div>
             </div>
           </div>
@@ -1862,6 +1883,8 @@
       setTimeout(function () { window.hideModuleLoader(); }, 12000);
     })();
 
+    // Первым: подставляет данные выбранного профиля до того, как их прочтут модули
+    document.write('<script src="https://cash94.github.io/msx/js/profiles.js?v=' + assetV('js/profiles.js') + '"><\/script>');
     document.write('<script src="https://cash94.github.io/msx/js/config.js?v=' + assetV('js/config.js') + '"><\/script>');
     // Заставка — сразу после config: её слушатели клавиш должны встать на window
     // раньше всех остальных, чтобы нажатие, будящее заставку, не разобрал никто другой

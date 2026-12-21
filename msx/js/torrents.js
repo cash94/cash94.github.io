@@ -1613,7 +1613,15 @@ var deviceTorrServerPanel = (function () {
 
     function show(id, on) {
         var el = getEl(id);
+        // Действия — кнопки на всю строку списка: прячем строку целиком
+        if (el && el.tagName === 'BUTTON') el = el.parentNode;
         if (el) el.hidden = !on;
+    }
+
+    /** Подпись действия — в строке рядом с кнопкой, сама кнопка пустая */
+    function setLabel(id, text) {
+        var el = getEl(id + '-label');
+        if (el && el.textContent !== text) el.textContent = text;
     }
 
     /**
@@ -1665,13 +1673,9 @@ var deviceTorrServerPanel = (function () {
             (mono ? !!st.canUpdate : /^MatriX\./.test(st.latest || '') && st.latest !== st.version));
         show('ts-device-replace', external && !!st.canReplace && !busy);
         if (st.labels) {
-            for (var key in st.labels) {
-                var lb = getEl('ts-device-' + key);
-                if (lb && lb.textContent !== st.labels[key]) lb.textContent = st.labels[key];
-            }
+            for (var key in st.labels) setLabel('ts-device-' + key, st.labels[key]);
         }
-        var upd = getEl('ts-device-update');
-        if (upd && st.latest) upd.textContent = 'Обновить до ' + st.latest;
+        if (st.latest) setLabel('ts-device-update', 'Обновить до ' + st.latest);
 
         // Сервер поднялся — сразу проверяем адрес, не дожидаясь, пока это сделает человек
         if (st.running && wasRunning === false) checkServer(true);
@@ -1680,7 +1684,7 @@ var deviceTorrServerPanel = (function () {
         // Кнопка под фокусом пропала (нажали «Скачать» — началась загрузка):
         // фокус на сам переключатель, иначе он остался бы на скрытом элементе
         var f = document.querySelector('#ts-device-panel .focused');
-        if (f && f.hidden) focusEl(getEl('ts-device-server'));
+        if (f && (f.hidden || f.parentNode.hidden)) focusEl(getEl('ts-device-server'));
     }
 
     function tick() {
@@ -1786,6 +1790,7 @@ else deviceTorrServerPanel.setup();
 function setupTorrServerDiscovery() {
     var box = getEl('ts-discover');
     var btn = getEl('ts-discover-btn');
+    var label = getEl('ts-discover-label');
     var status = getEl('ts-discover-status');
     var list = getEl('ts-discover-list');
     if (!box || !btn || !window.AndroidJS || typeof AndroidJS.tsDiscoverStart !== 'function') return;
@@ -1809,18 +1814,20 @@ function setupTorrServerDiscovery() {
         list.innerHTML = '';
         for (var i = 0; i < servers.length; i++) {
             var s = servers[i];
-            var item = document.createElement('button');
-            item.className = 'btn';
-            item.dataset.url = s.url;
             var meta = s.url.replace(/^http:\/\//, '') + (s.version ? ' · ' + s.version : '') + (s.self ? ' · это устройство' : '');
-            item.innerHTML = escapeHtml(s.name || 'TorrServer') + '<span class="ts-discover-meta">' + escapeHtml(meta) + '</span>';
+            var item = document.createElement('div');
+            item.className = 'checkbox-container clock-zone-row no-chevron';
+            item.innerHTML = '<button type="button" aria-labelledby="ts-discover-item-' + i + '"></button>' +
+                '<span id="ts-discover-item-' + i + '">' + escapeHtml(s.name || 'TorrServer') +
+                '<small class="setting-desc">' + escapeHtml(meta) + '</small></span>';
+            item.firstChild.dataset.url = s.url;
             list.appendChild(item);
         }
         if (st.error) setStatus(st.error);
         else if (st.discovering) setStatus(servers.length ? 'Ищу… найдено: ' + servers.length : 'Ищу TorrServer в сети…');
         else setStatus(servers.length ? 'Найдено: ' + servers.length + '. Выберите сервер' :
             'TorrServer в сети не найден. Он должен быть в той же сети, с включённым Bonjour (mDNS) в его настройках');
-        btn.textContent = st.discovering ? 'Поиск…' : 'Найти TorrServer в сети';
+        label.textContent = st.discovering ? 'Поиск…' : 'Найти TorrServer в сети';
     }
 
     function poll() {
@@ -1835,7 +1842,7 @@ function setupTorrServerDiscovery() {
         try { AndroidJS.tsDiscoverStart(); } catch (e) { setStatus('Поиск недоступен'); return; }
         list.innerHTML = '';
         setStatus('Ищу TorrServer в сети…');
-        btn.textContent = 'Поиск…';
+        label.textContent = 'Поиск…';
         // Первый опрос — после того как приложение начнёт поиск: иначе прочли
         // бы прошлое «поиск закончен» и сразу остановились
         setTimeout(function () { poll(); timer = setInterval(poll, 700); }, 400);
@@ -7757,7 +7764,8 @@ window.revealSearchResultItem = revealSearchResultItem;
  * IndexedDB там нечего.
  */
 var SearchPicks = (function () {
-    var DB_NAME = 'SearchPicksDB';
+    // У каждого профиля своя (profiles.js)
+    var DB_NAME = Profiles.dbName('SearchPicksDB');
     var STORE_NAME = 'picks';
     var TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
