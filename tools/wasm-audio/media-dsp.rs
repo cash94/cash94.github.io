@@ -39,7 +39,8 @@ pub unsafe extern "C" fn mix_stereo(
 /// # Safety
 /// Как `mix_stereo`, но выходов `outputs` (AC3 до 5.1): матрица — `outputs`
 /// строк по `channels` весов, выход — `count` групп по `outputs` чередующихся
-/// сэмплов.
+/// сэмплов. Сразу за матрицей — свободный рабочий блок на `BLOCK` f32: своего
+/// стека у модуля в чужой памяти нет.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mix(
     input: *const u32,
@@ -51,6 +52,10 @@ pub unsafe extern "C" fn mix(
     format: u32,
     planar: u32,
 ) {
+    if format == 3 && planar != 0 {
+        unsafe { mix_planar_f32(input, matrix, output, count, channels, outputs) };
+        return;
+    }
     for i in 0..count {
         for side in 0..outputs {
             let mut value = 0.0_f32;
@@ -67,6 +72,52 @@ pub unsafe extern "C" fn mix(
                 }
             }
             unsafe { ptr::write(output.add(i * outputs + side), value) };
+        }
+    }
+}
+
+const BLOCK: usize = 256;
+
+/// Плоский f32 — почти весь звук (AC3, E-AC3, DTS, AAC). Канал за каналом
+/// блоками: формат, вес и адрес берутся раз на блок, а не на каждый сэмпл.
+unsafe fn mix_planar_f32(
+    input: *const u32,
+    matrix: *const f64,
+    output: *mut f32,
+    count: usize,
+    channels: usize,
+    outputs: usize,
+) {
+    unsafe {
+        let sum = matrix.add(channels * outputs) as *mut f32;
+        let mut start = 0;
+        while start < count {
+            let length = if count - start < BLOCK { count - start } else { BLOCK };
+            for side in 0..outputs {
+                let mut empty = true;
+                for channel in 0..channels {
+                    let gain = ptr::read(matrix.add(side * channels + channel)) as f32;
+                    if gain == 0.0 {
+                        continue;
+                    }
+                    let source = (ptr::read(input.add(channel)) as usize as *const f32).add(start);
+                    if empty {
+                        for i in 0..length {
+                            ptr::write(sum.add(i), ptr::read(source.add(i)) * gain);
+                        }
+                        empty = false;
+                    } else {
+                        for i in 0..length {
+                            ptr::write(sum.add(i), ptr::read(sum.add(i)) + ptr::read(source.add(i)) * gain);
+                        }
+                    }
+                }
+                let target = output.add(start * outputs + side);
+                for i in 0..length {
+                    ptr::write(target.add(i * outputs), if empty { 0.0 } else { ptr::read(sum.add(i)) });
+                }
+            }
+            start += length;
         }
     }
 }
@@ -129,11 +180,19 @@ pub unsafe extern "C" fn resample_stereo(
 pub unsafe extern "C" fn pcm_s16(input: *const f32, output: *mut i16, count: usize) {
     for index in 0..count {
         let value = unsafe { ptr::read(input.add(index)) };
-        let scaled = f64::from(value.clamp(-1.0, 1.0)) * 32767.0;
-        let integer = scaled as i32;
-        let fraction = scaled - f64::from(integer);
-        // Половины округляем вверх, как Math.round в исходном тракте.
-        let rounded = integer + i32::from(fraction >= 0.5) - i32::from(fraction < -0.5);
+        let value = if value > 1.0 {
+            1.0
+        } else if value >= -1.0 {
+            value
+        } else if value < -1.0 {
+            -1.0
+        } else {
+            0.0 // не число (битый поток) — тишина
+        };
+        // Половины округляем вверх, как Math.round в исходном тракте: сдвиг в
+        // положительные числа, где отбрасывание дроби — то же, что floor
+        let shifted = f64::from(value) * 32767.0 + 32768.5;
+        let rounded = unsafe { shifted.to_int_unchecked::<i32>() } - 32768;
         unsafe { ptr::write(output.add(index), rounded as i16) };
     }
 }

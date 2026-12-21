@@ -108,7 +108,7 @@ var opusLevel = 5;   // сложность libopus (0–10), m.opusLevel
 // Версия воркера — в «Диагностику» и «Об устройстве»: сервер TorrStream отдаёт
 // воркер из своего кэша зеркала (5 мин), а без зеркала — свою копию из
 // установки, и тогда страница новее воркера. Повышать при заметных правках
-var WORKER_REV = '1.0.69-thumbs';
+var WORKER_REV = '1.0.74-fastmux';
 var dec = null, enc = null, mux = null;
 var gen = 0, playhead = 0, outTime = 0, eof = false;
 var pending = null;           // {kind:'seek'|'audio', time, gen, index}
@@ -1344,8 +1344,8 @@ function pushSharedPcm(frames, firstPts) {
   if (!sharedPcm) {
     sharedPcm = { samples: 0, pts: firstPts, stride: stride };
     // config: 32 Б — адреса каналов входа, 32 Б — плоскостей кадра кодера,
-    // дальше матрица outputs × channels (f64)
-    var addr = reserveSharedPcm('config', 64 + channels * outputs * 8);
+    // дальше матрица outputs × channels (f64) и рабочий блок mix (256 × f32)
+    var addr = reserveSharedPcm('config', 64 + channels * outputs * 8 + 1024);
     var weights = new Float64Array(libav.HEAPU8.buffer, addr + 64, channels * outputs);
     weights.fill(0);
     if (enc.mix) for (var o = 0; o < outputs; o++) weights.set(enc.mix[o], o * channels);
@@ -1472,11 +1472,9 @@ async function openMuxer(g, strictFallback, firstAs) {
   // frag_discont + use_editlist=0: tfdt первого фрагмента = DTS первого
   // пакета (как у сегментатора HLS в ffmpeg). Без этого mov сдвигает начало
   // каждой дорожки к нулю — рассинхрон и время «с нуля» после перемотки.
-  // AC3/EAC3 как есть: настройку кодека (dac3/dec3) mov берёт из первого
-  // пакета — moov пишем вместе с первым фрагментом (delay_moov), иначе
-  // «Cannot write moov atom before AC3 packets»
-  // AC3 из своего кодера — так же (extradata mov для AC3 не читает), но moov
-  // выталкиваем сразу первыми пакетами звука (firstAs, см. ниже)
+  // AC3/E-AC3 (как есть и из своего кодера): настройку кодека (dac3/dec3) mov
+  // берёт из первого пакета, иначе «Cannot write moov atom before AC3 packets»,
+  // — moov с delay_moov выталкиваем первыми пакетами звука (firstAs, см. ниже)
   var ac3Enc = !copyAudio && !!enc && outCodec === 'ac3';
   var delay = (copyAudio && aIdx >= 0 && /^e?ac3$/.test(streams[aIdx].name)) || ac3Enc ? '+delay_moov' : '';
   var prime = !!delay && primeAudio();
@@ -1497,8 +1495,7 @@ async function openMuxer(g, strictFallback, firstAs) {
   // метки дальше переводим сами — в time_base, который выбрал мультиплексор
   mux.vTbOut = [await libav.AVStream_time_base_num(await libav.AVFormatContext_streams_a(oc, 0)), await libav.AVStream_time_base_den(await libav.AVFormatContext_streams_a(oc, 0))];
   if (cfg.length > 1) mux.aTbOut = [await libav.AVStream_time_base_num(await libav.AVFormatContext_streams_a(oc, 1)), await libav.AVStream_time_base_den(await libav.AVFormatContext_streams_a(oc, 1))];
-  // AC3 из своего кодера (и AC3 как есть при раздельном выходе): первые
-  // пакеты звука (копии — у самих пакетов метки не трогаем, они пойдут в
+  // AC3/E-AC3: первые пакеты звука (копии — у самих пакетов метки не трогаем, они пойдут в
   // первый фрагмент) и сброс av_write_frame(NULL) — mov с delay_moov пишет
   // ftyp+moov с dac3 и выходит, не начиная фрагмент. Пакеты остаются в libav
   // и пропадают вместе с ним, а фрагменты дальше собирает jsWrite — тот же
@@ -1514,9 +1511,16 @@ async function openMuxer(g, strictFallback, firstAs) {
   // moov после avformat_write_header ещё в буфере AVIO — вытолкнуть
   if ((!delay || primed) && !jsMuxOff) { try { await libav.avio_flush(pb); } catch (e) { } }
   var hasMoov = topBoxes().indexOf('moov') >= 0;
+  // AC3/E-AC3 как есть: из первых пакетов moov не вышел — заново без них, иначе
+  // они ушли бы в libav дважды; заголовок запишет libav с первым фрагментом
+  if (primed && !hasMoov && copyAudio && !splitOut) {
+    log('заголовок по первым пакетам звука не вышел — фрагменты собирает libav');
+    await closeMuxer();
+    return openMuxer(g, strictFallback, null);
+  }
   var initBytes = splitOut && hasMoov ? flushSplitInit(g) : flushOut(g, 0);   // init-сегмент (ftyp+moov)
-  // Дальше фрагменты собираем сами (jsWrite), если заголовок вышел целиком.
-  // AC3/E-AC3 как есть (delay_moov): moov ещё не записан — остаётся libav
+  // Дальше фрагменты собираем сами (jsWrite), если заголовок вышел целиком;
+  // не вышел (AC3/E-AC3: первых пакетов mov не хватило) — остаётся libav
   if ((!delay || primed) && !jsMuxOff && hasMoov && initBytes > 0 && out.len === 0) {
     var tb = { v: mux.vTbOut, a: mux.aTbOut };
     await closeMuxer();
@@ -1528,12 +1532,13 @@ async function openMuxer(g, strictFallback, firstAs) {
 
 /**
  * Звук, ради которого mov ждёт пакеты (delay_moov), прогоняем через libav
- * заранее: свой кодер AC3 всегда, AC3 как есть — при раздельном выходе
+ * заранее: AC3 из своего кодера, AC3/E-AC3 как есть. Иначе фрагменты собирал
+ * бы libav — на старых ТВ это вдвое больше работы всего воркера на 4K
  */
 function primeAudio() {
   if (aIdx < 0) return false;
   if (!copyAudio) return outCodec === 'ac3';
-  return splitOut && /^e?ac3$/.test(streams[aIdx].name);
+  return /^e?ac3$/.test(streams[aIdx].name);
 }
 
 async function closeMuxer() {
@@ -1891,7 +1896,7 @@ async function run() {
       atEof = atEof && xcodeIdle();
     }
     if (!mux && (vOut.length || aOut.length)) {
-      // AC3 (свой кодер или как есть при раздельном выходе) — ещё и первые
+      // AC3/E-AC3 (свой кодер или как есть) — ещё и первые
       // пакеты: из них mov берёт dac3
       if (aIdx >= 0 && ((!copyAudio && !enc) || (primeAudio() && !aOut.length))) {
         // звук ещё не пошёл (видео впереди звука) — подождём кодер, видео придержим

@@ -57,22 +57,23 @@
  *     …torrstream.wasm.js сборки -Oz). У неё к списку выше добавлены
  *     parser-vc1 и bsf-mpeg4_unpack_bframes (задел под AVI/VC-1). Отладка на
  *     ПК: ?wasm=mvp у страницы.
+ *     С 2026-12-21 горячие файлы звука в ней — с -O3 (build-mvp.sh): целиком
+ *     -Oz кодировала AAC на ~25 % медленнее, .wasm больше на ~2 %.
  * Лёгкая сборка без звуковых кодеков (2026-12-11, проба) не пошла: с нужными
  * декодерами h264/hevc — 2,6 МБ и в Chrome 66 лишь ~1 с быстрее полной, а
  * прогретый заранее воркер (wasm-playback.js: warm) убирает задержку целиком.
- * Совместимая — после make, на VPS:
- *   B=../emsdk/upstream/bin; W=dist/libav-6.11.9.0.2-torrstream.wasm.wasm
- *   $B/wasm-opt $W --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int \
- *     --enable-mutable-globals --llvm-memory-copy-fill-lowering --signext-lowering \
- *     --llvm-nontrapping-fptoint-lowering -o step1.wasm
- *   $B/wasm-opt step1.wasm --mvp-features -o libav-mvp.wasm   (заодно проверка: только MVP)
- * и libav-mvp.wasm → msx/js/wasm-audio/libav-6.11.9.0.2-torrstream.mvp.wasm.
+ * Совместимая собирается целиком одной командой (≈3 мин), папку libav.js
+ * давать копией — её сборка ffmpeg переделывается:
+ *   bash tools/wasm-audio/build-mvp.sh ~/wasm-build/emsdk <копия libav.js> <выход>
+ * Из <выход>: .mvp.wasm → msx/js/wasm-audio/, .mvp.src.js → tools/wasm-audio/.
  * Секций должно быть 1–7, 9–11, без 12 (DataCount). Цена — ~16 % скорости
  * воркера на ПК (×7,4 вместо ×8,8 на 1080p 40 Мбит/с), запас всё равно большой.
  *
  * Запуск: node tools/wasm-audio/build.js --dsp, потом tools/legacy-build (ASSET_V).
  * Для рабочего public/ из этой копии зеркала — --local --dsp.
- * --dsp требует Rust с wasm32v1-none. Компилятор можно задать через TORRSTREAM_RUSTC.
+ * --dsp требует Rust с wasm32v1-none (или TORRSTREAM_RUST_TARGET=wasm32-unknown-unknown
+ * — ядра свои, из std ничего не берут). Что в модуле только базовый
+ * WebAssembly, проверяет wasm-opt media-dsp.wasm --mvp-features -o /dev/null. Компилятор можно задать через TORRSTREAM_RUSTC.
  */
 'use strict';
 var fs = require('fs');
@@ -93,7 +94,8 @@ function buildDsp() {
   var target = path.join(output, 'js/wasm-audio/media-dsp.wasm');
   var temporary = target + '.tmp';
   require('node:child_process').execFileSync(compiler, [
-    '--edition=2024', '--crate-type=cdylib', '--target=wasm32v1-none', '-Copt-level=3',
+    '--edition=2024', '--crate-type=cdylib', '--target=' + (process.env.TORRSTREAM_RUST_TARGET || 'wasm32v1-none'), '-Copt-level=3',
+    '-Ctarget-cpu=mvp',   // Chrome 57–74: без bulk memory, sign-ext и trunc_sat
     '-Cpanic=abort', '-Cstrip=symbols', '-Clto=fat', '-Ccodegen-units=1',
     '-Clink-arg=--import-memory', '-Clink-arg=-zstack-size=0', '-o', temporary,
     path.join(__dirname, 'media-dsp.rs')

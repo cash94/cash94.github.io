@@ -3084,7 +3084,7 @@ var LibAVFactory = (_globalThis$document => {
       return (...args) => ccall(ident, returnType, argTypes, args, opts);
     };
     var ASM_CONSTS = {
-      715395: () => {
+      714435: () => {
         Fibers.trampolineRunning = false;
       }
     };
@@ -3526,13 +3526,13 @@ var LibAVFactory = (_globalThis$document => {
       dynCalls["viiif"] = wasmExports["Nh"];
       dynCalls["viiiif"] = wasmExports["Oh"];
       dynCalls["viiiiiiifi"] = wasmExports["Ph"];
-      dynCalls["viifi"] = wasmExports["Qh"];
-      dynCalls["diii"] = wasmExports["Rh"];
-      dynCalls["fiii"] = wasmExports["Sh"];
-      dynCalls["viiiii"] = wasmExports["Th"];
-      dynCalls["viidi"] = wasmExports["Uh"];
-      dynCalls["iiijiiii"] = wasmExports["Vh"];
-      dynCalls["viiiiiiff"] = wasmExports["Wh"];
+      dynCalls["viiiiiiff"] = wasmExports["Qh"];
+      dynCalls["iiijiiii"] = wasmExports["Rh"];
+      dynCalls["viifi"] = wasmExports["Sh"];
+      dynCalls["diii"] = wasmExports["Th"];
+      dynCalls["fiii"] = wasmExports["Uh"];
+      dynCalls["viiiii"] = wasmExports["Vh"];
+      dynCalls["viidi"] = wasmExports["Wh"];
       dynCalls["viiiiiiii"] = wasmExports["Xh"];
       dynCalls["viiiiiifi"] = wasmExports["Yh"];
       dynCalls["iiiiiiii"] = wasmExports["Zh"];
