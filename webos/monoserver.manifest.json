@@ -1,6 +1,6 @@
 {
   "id": "online.torrstream.monoserver",
-  "version": "2.0.11",
+  "version": "2.0.13",
   "type": "web",
   "title": "MonoServer",
   "appDescription": "TorrServer для телевизора: служба с API TorrServer MatriX на порту 8099, автозапуск, страница с адресом и состоянием.",
@@ -9,7 +9,7 @@
   "rootRequired": false,
   "ipkUrl": "https://github.com/cash94/MonoServer/releases/latest/download/MonoServer-webOS.ipk",
   "ipkHash": {
-    "sha256": "e2046d607b46851b3f6668394048b862b366935c9e49f3c05f2e4f6e5d4fb6ec"
+    "sha256": "4180a862ed16c3c63cef50aa9b485e7b59a29a3610c7dc78bc3a6d66b96d2f33"
   },
-  "ipkSize": 5431252
+  "ipkSize": 5437972
 }
