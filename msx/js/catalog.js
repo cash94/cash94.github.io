@@ -34,6 +34,14 @@ var CATALOG_CONSTANTS = {
     // карточки, а постеры — ещё позже. Два ряда дают запасу примерно на два
     // нажатия, и подгрузка успевает пройти незаметно.
     PREFETCH_ROWS: 2,
+    // То же для пульта: страница вставляется по строке и только в паузах между
+    // шагами (scheduleGridRow), поэтому начинать надо с запасом
+    LOAD_AHEAD_ROWS: 5,
+    // Промежуток между строками, вставляемыми впрок: новая страница — примерно
+    // строка на шаг пульта (столько же, сколько за шаг уходит), возврат
+    // свёрнутого чанка — быстрее, до него четыре строки
+    APPEND_ROW_PACE_MS: 250,
+    HYDRATE_ROW_PACE_MS: 70,
     POSTER_OBSERVER_MARGIN_PX: 1200,
     // Ряды: запас по горизонтали держим маленьким. Вертикальные 1200px — это
     // «следующие ряды», их надо готовить заранее. По горизонтали же 1200px дают
@@ -3188,12 +3196,18 @@ function readGridRowGap() {
  * Поэтому отдельно слушаем сам scroll. Обработчик только пишет отметку
  * времени, ничего не читает из layout и потому ничего не форсирует. */
 var _gridScrollAt = 0;
+var _gridFreeScrollAt = 0;      // листали не пультом
 
 function initChunkScrollWatch() {
     var mc = getEl('main-container');
     if (!mc || mc._chunkScrollWatch) return;
     mc._chunkScrollWatch = true;
-    mc.addEventListener('scroll', function () { _gridScrollAt = Date.now(); }, false);
+    mc.addEventListener('scroll', function () {
+        _gridScrollAt = Date.now();
+        // Шаг пульта (FLIP, control.js) тоже ставит scrollTop, но при нём едет
+        // переход; без перехода — это палец, колесо или полоса прокрутки
+        if (!isCatalogScrollAnimating()) _gridFreeScrollAt = _gridScrollAt;
+    }, false);
 }
 
 function isGridScrolling() {
@@ -3498,10 +3512,9 @@ function hydrateChunk(ch, immediate) {
     ch.hydrating = {
         cols: cols,
         h: h,
-        rowH: stride,
-        raf: 0
+        rowH: stride
     };
-    hydrationStep(ch);
+    scheduleHydrationStep(ch, ch.hydrating);
     return true;
 }
 
@@ -3557,7 +3570,6 @@ function observeNewGridCards(cards) {
 function hydrationStep(ch) {
     var st = ch.hydrating;
     if (!st) return;
-    st.raf = 0;
 
     var grid = getCatalogGridEl();
     if (!grid || !ch.spacer || ch.spacer.parentNode !== grid) {
@@ -3578,14 +3590,20 @@ function hydrationStep(ch) {
     st.h -= st.rowH;
     ch.spacer.style.height = Math.max(0, st.h) + 'px';
 
-    st.raf = requestAnimationFrame(function () { hydrationStep(ch); });
+    scheduleHydrationStep(ch, st);
+}
+
+/** Следующая порция; разворот за это время могли отменить или закончить разом */
+function scheduleHydrationStep(ch, st) {
+    scheduleGridRow(ch.filled, ch.end, st.cols, CATALOG_CONSTANTS.HYDRATE_ROW_PACE_MS, function () {
+        if (ch.hydrating === st) hydrationStep(ch);
+    });
 }
 
 /** Долить остаток чанка синхронно — фокус пришёл раньше, чем мы дотекли */
 function finishHydrationNow(ch) {
     var st = ch.hydrating;
     if (!st) return;
-    if (st.raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(st.raf);
     insertChunkCards(ch, ch.filled, ch.end);
     finishHydration(ch);
 }
@@ -3618,9 +3636,6 @@ function finishHydration(ch) {
 /** Отменить недотёкший разворот (чанк сворачивают или сетку выбрасывают) */
 function cancelHydration(ch) {
     if (!ch || !ch.hydrating) return;
-    if (ch.hydrating.raf && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(ch.hydrating.raf);
-    }
     ch.hydrating = null;
 }
 
@@ -3705,8 +3720,9 @@ function trimGridChunks() {
     for (var i = 0; i < chunks.length; i++) if (!chunks[i].spacer) live.push(chunks[i]);
     if (live.length <= CHUNK_HYDRATED_MAX) return;
 
-    // Пока кнопку держат, едет твин или палец тянет список — DOM не трогаем
-    if (window.navHold || isCatalogScrollAnimating() || isGridScrolling()) {
+    // Пока кнопку держат, едет твин, палец тянет список или дописывается
+    // страница — DOM не трогаем
+    if (catalogState.isLoadingMore || window.navHold || isCatalogScrollAnimating() || isGridScrolling()) {
         scheduleChunkTrim();
         return;
     }
@@ -3870,12 +3886,46 @@ function renderCatalogGrid() {
 }
 
 /**
+ * Вставить следующую строку карточек [from, to), когда это не помешает движению.
+ *
+ * Движение ведёт композитор, но каждая вставка — это новый коммит и
+ * растеризация, и на слабом GPU они отбирают кадры у прокрутки. Проектор
+ * Changhong M4000: обычный шаг шёл ровно, а шаг, на который приходилась
+ * догрузка страницы, — с паузами 110–160 мс. Поэтому, пока до этих карточек
+ * от фокуса больше двух строк, вставляем только на стоящей сетке и с
+ * промежутком pace: строки подряд копят очередь на GPU, и она достаётся
+ * следующим нажатиям. Фокус подошёл вплотную или листают пальцем, колесом —
+ * по строке за кадр.
+ */
+function scheduleGridRow(from, to, cols, pace, cb) {
+    var paced = false;
+    function check() {
+        if (gridRowsToFocus(from, to, cols) > 2 && !document.hidden) {
+            if (isGridNavBusy()) { paced = false; requestAnimationFrame(check); return; }
+            if (!paced) { paced = true; setTimeout(check, pace); return; }
+        }
+        cb();
+    }
+    requestAnimationFrame(check);
+}
+
+/** Сколько строк от фокуса до карточек [from, to); 0 — вплотную, фокуса нет или листают не пультом */
+function gridRowsToFocus(from, to, cols) {
+    if (Date.now() - _gridFreeScrollAt < 3000) return 0;
+    var f = document.querySelector('#catalog-grid .catalog-card.focused');
+    var idx = f ? parseInt(f.dataset.catalogIndex, 10) : NaN;
+    if (isNaN(idx)) return 0;
+    return (idx < from ? from - idx : (idx >= to ? idx - to + 1 : 0)) / cols;
+}
+
+/**
  * Дописать страницу в конец сетки — по строке за кадр.
  *
  * Раньше все 50 карточек вставлялись разом. При 8 колонках это рывок каждые
  * шесть строк: задача в 90–190 мс (Chrome, процессор замедлен вшестеро) против
- * обычных ~50 на нажатие. Догрузка начинается за PREFETCH_ROWS строк до конца,
- * так что порции успевают встать раньше, чем до них дойдёт фокус.
+ * обычных ~50 на нажатие. Догрузка начинается за LOAD_AHEAD_ROWS строк до конца,
+ * так что порции успевают встать раньше, чем до них дойдёт фокус, даже
+ * дожидаясь пауз между шагами (scheduleGridRow).
  *
  * Разом — когда страницы нужны немедленно (extendCatalogToSelected) и когда
  * приложение свёрнуто: requestAnimationFrame там не приходит.
@@ -3936,11 +3986,13 @@ function appendCatalogItems(newItems) {
             observeNewGridCards(added);
             if (typeof invalidateFocusCache === 'function') invalidateFocusCache();
 
-            if (pos < newItems.length) { requestAnimationFrame(step); return; }
+            if (pos < newItems.length) { next(); return; }
             finishAppendCatalogItems(grid);
             resolve(true);
         }
-        step();
+        function next() { scheduleGridRow(start + pos, items.length, cols, CATALOG_CONSTANTS.APPEND_ROW_PACE_MS, step); }
+        if (catalogState.appendAtOnce || document.hidden || typeof requestAnimationFrame !== 'function') step();
+        else next();
     });
 }
 
@@ -7582,6 +7634,8 @@ function ensureItemMediaType(item) {
     if (item && !item.media_type) item.media_type = 'movie';
 }
 
+var detailOpenToken = 0;
+
 async function showCatalogDetail(item, index, posterUrl) {
     ensureItemMediaType(item);
     // Прямой режим через WASM (VIDAA ниже 9.5, браузер): воркер с libav.js
@@ -7594,7 +7648,11 @@ async function showCatalogDetail(item, index, posterUrl) {
     // карточке значит показать её развалившейся, а следом ещё и моргнуть
     // чёрным. При открытии с нуля гасить нечего, и промис уже выполнен.
     if (typeof Animations !== 'undefined' && typeof Animations.beginDetailSwap === 'function') {
+        var openToken = ++detailOpenToken;
         await Animations.beginDetailSwap();
+        // Пока закрывалась шторка, открыли ещё одну карточку (два ОК подряд) —
+        // показывает последняя
+        if (openToken !== detailOpenToken) return;
     }
     // Остатки прошлой карточки (заголовок, постер, подзаголовок, метаданные,
     // блоки торрентного режима) снимаем ЗДЕСЬ, а не у вызывающей стороны:
@@ -10050,7 +10108,7 @@ function backToCatalogList() {
 
 /**
  * Догрузить следующую порцию заранее, если фокус подошёл к концу загруженного
- * ближе чем на PREFETCH_ROWS рядов.
+ * ближе чем на LOAD_AHEAD_ROWS рядов.
  *
  * Возвращает true, если подгрузка запущена (или уже идёт). Фокус не трогает —
  * в этом весь смысл: карточки и постеры успевают приехать до того, как
@@ -10073,7 +10131,7 @@ window.prefetchCatalogIfNearEnd = function (card, cols) {
     if (!cols || cols < 1) cols = 1;
 
     var rowsLeft = Math.floor((total - 1 - index) / cols);
-    if (rowsLeft > CATALOG_CONSTANTS.PREFETCH_ROWS) return false;
+    if (rowsLeft > CATALOG_CONSTANTS.LOAD_AHEAD_ROWS) return false;
     if (catalogState.isLoadingMore) return true;
     window.checkAndLoadMoreOnNavigation();
     return true;
@@ -10130,7 +10188,9 @@ window.prefetchChunkAhead = function (card, cols) {
         // За время ожидания могли уехать в другой каталог или свернуть сетку
         if (!pending || window.navHold) return;
         if (!pending.spacer && !pending.hydrating) return;
-        hydrateChunk(pending, true);   // достраиваем целиком, но в паузе
+        // Порциями: целиком это 20–40 карточек одной задачей посреди шага.
+        // Подойдёт фокус вплотную — scheduleGridRow перестанет ждать пауз
+        hydrateChunk(pending);
     }, 0);
     return true;
 };

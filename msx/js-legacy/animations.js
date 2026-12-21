@@ -15,21 +15,28 @@ var Animations = function () {
     }
   };
   var DETAIL_FADE = {
-    show: 0.38,
-    hide: 0.40,
-    swapOut: 0.16,
+    closeShow: 0.2,
+    closeHide: 0.16,
+    openShow: 0.32,
+    openHide: 0.28,
+    calmShowMs: 600,
+    calmHideMs: 350,
     revealMaxMs: 4000,
     loader: 0.18,
     loaderDelayMs: 160,
     loaderMaxMs: 4000,
     easeOut: 'cubic-bezier(0.22, 0.61, 0.36, 1)',
-    easeIn: 'cubic-bezier(0.4, 0, 0.6, 1)'
+    easeIn: 'cubic-bezier(0.4, 0, 0.6, 1)',
+    easeShade: 'ease-in-out'
   };
   var detailHideTween = null;
-  var detailRevealPending = false;
+  var detailOpening = null;
   var detailRevealTimer = null;
   var detailShadeEl = null;
-  var detailSwapFaded = false;
+  var detailShadeWaiters = [];
+  var detailShadeGen = 0;
+  var detailShadeGuard = null;
+  var detailPlainTimer = null;
   var detailLoaderEl = null;
   var detailLoaderShowTimer = null;
   var detailLoaderMaxTimer = null;
@@ -132,17 +139,106 @@ var Animations = function () {
     if (!host) return null;
     detailShadeEl = document.createElement('div');
     detailShadeEl.id = 'detail-swap-shade';
-    detailShadeEl.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;' + 'background:#000;z-index:99;display:none;pointer-events:none;';
+    detailShadeEl.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;' + 'background:#000;z-index:101;display:none;opacity:0;pointer-events:none;';
     host.appendChild(detailShadeEl);
     return detailShadeEl;
   }
+  function isDetailShadeClosed() {
+    var el = getDetailShade(false);
+    return !!el && el.style.display !== 'none' && !el._fadeHandle && parseFloat(el.style.opacity) === 1;
+  }
+  function guardDetailShade() {
+    if (detailShadeGuard) clearTimeout(detailShadeGuard);
+    detailShadeGuard = setTimeout(function () {
+      detailShadeGuard = null;
+      if (!detailOpening && !detailHideTween && isDetailShadeClosed()) dropDetailShade();
+    }, DETAIL_FADE.revealMaxMs + 1000);
+  }
+  function closeDetailShade(duration, done) {
+    detailShadeGen++;
+    if (isDetailShadeClosed()) {
+      if (done) done();
+      return;
+    }
+    var el = getDetailShade(true);
+    if (!el) {
+      if (done) done();
+      return;
+    }
+    if (done) detailShadeWaiters.push(done);
+    if (el._fadeHandle && el._fadeHandle.to === 1) return;
+    guardDetailShade();
+    if (el.style.display === 'none') {
+      el.style.opacity = '0';
+      el.style.display = 'block';
+    }
+    fadeElement(el, 1, duration, DETAIL_FADE.easeShade, function () {
+      var list = detailShadeWaiters;
+      detailShadeWaiters = [];
+      for (var i = 0; i < list.length; i++) list[i]();
+    });
+  }
+  function openDetailShade(duration, maxWaitMs, isReady, done) {
+    var el = getDetailShade(false);
+    if (!el || el.style.display === 'none') {
+      if (done) done();
+      return;
+    }
+    var gen = ++detailShadeGen;
+    stopFade(el);
+    if (parseFloat(el.style.opacity) > 0.99) el.style.opacity = '0.99';
+    whenFramesCalm(maxWaitMs, isReady, function () {
+      if (gen !== detailShadeGen) return;
+      fadeElement(el, 0, duration, DETAIL_FADE.easeShade, function () {
+        el.style.display = 'none';
+        if (done) done();
+      });
+    });
+  }
+  function whenFramesCalm(maxMs, isReady, cb) {
+    var finished = false,
+      last = 0,
+      even = 0;
+    function finish() {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      cb();
+    }
+    var timer = setTimeout(finish, maxMs);
+    if (typeof requestAnimationFrame !== 'function') return;
+    requestAnimationFrame(function frame(t) {
+      if (finished) return;
+      if (last) even = t - last < 24 ? even + 1 : 0;
+      last = t;
+      if (even >= 2 && (!isReady || isReady())) {
+        finish();
+        return;
+      }
+      requestAnimationFrame(frame);
+    });
+  }
   function raiseDetailShade() {
     var el = getDetailShade(true);
-    if (el) el.style.display = 'block';
+    if (!el) return;
+    detailShadeGen++;
+    stopFade(el);
+    el.style.transition = '';
+    el.style.opacity = '1';
+    el.style.display = 'block';
+    guardDetailShade();
   }
   function dropDetailShade() {
+    detailShadeGen++;
+    detailShadeWaiters = [];
+    detailOpening = null;
+    clearDetailRevealTimer();
     var el = getDetailShade(false);
-    if (el) el.style.display = 'none';
+    if (!el) return;
+    stopFade(el);
+    el.style.transition = '';
+    el.style.opacity = '0';
+    el.style.display = 'none';
   }
   function clearDetailLoaderTimers() {
     if (detailLoaderShowTimer) {
@@ -195,7 +291,6 @@ var Animations = function () {
     clearDetailEnter(detailView);
     detailView.style.display = 'none';
     detailView.style.pointerEvents = 'none';
-    dropDetailShade();
     if (detailView.dataset) delete detailView.dataset.hiding;
     detailView.style.transition = '';
     detailView.style.opacity = '1';
@@ -207,50 +302,19 @@ var Animations = function () {
       } catch (e) {}
     }
   }
-  var DETAIL_ENTER_MS = 800;
-  var detailEnterTimer = null;
-  var detailEnterGen = 0;
+  var DETAIL_PLAIN_MS = 1500;
   function beginDetailEnter(detailView) {
-    detailEnterGen++;
-    if (detailEnterTimer) {
-      clearTimeout(detailEnterTimer);
-      detailEnterTimer = null;
-    }
-    detailView.classList.remove('detail-enter');
+    clearDetailEnter(detailView);
     detailView.classList.add('detail-entering');
   }
-  function playDetailEnter(detailView, animate) {
-    if (!detailView || !detailView.classList.contains('detail-entering')) return;
-    if (detailEnterTimer) {
-      clearTimeout(detailEnterTimer);
-      detailEnterTimer = null;
-    }
-    if (!animate || typeof requestAnimationFrame !== 'function') {
-      detailView.classList.remove('detail-entering');
-      return;
-    }
-    var gen = detailEnterGen;
-    requestAnimationFrame(function () {
-      requestAnimationFrame(function () {
-        if (gen !== detailEnterGen || !detailView.classList.contains('detail-entering')) return;
-        detailView.classList.remove('detail-entering');
-        detailView.classList.add('detail-enter');
-        detailEnterTimer = setTimeout(function () {
-          detailEnterTimer = null;
-          detailView.classList.remove('detail-enter');
-        }, DETAIL_ENTER_MS);
-      });
-    });
-  }
   function clearDetailEnter(detailView) {
-    detailEnterGen++;
-    if (detailEnterTimer) {
-      clearTimeout(detailEnterTimer);
-      detailEnterTimer = null;
+    if (detailPlainTimer) {
+      clearTimeout(detailPlainTimer);
+      detailPlainTimer = null;
     }
     if (detailView) {
       detailView.classList.remove('detail-entering');
-      detailView.classList.remove('detail-enter');
+      detailView.classList.remove('detail-plain');
     }
   }
   function clearDetailRevealTimer() {
@@ -259,38 +323,60 @@ var Animations = function () {
       detailRevealTimer = null;
     }
   }
-  function revealDetail(detailView) {
-    if (!detailRevealPending) return null;
-    detailRevealPending = false;
+  function isDetailBackdropShown() {
+    var box = getEl('catalog-detail-backdrop');
+    return !box || !box.classList.contains('hidden');
+  }
+  function tryRevealDetail() {
+    var o = detailOpening;
+    if (!o || !o.ready || !o.closed || o.warming) return;
+    o.warming = true;
     clearDetailRevealTimer();
-    detailView = detailView || getEl('detail-view');
-    if (!detailView || detailView.style.display === 'none') {
-      dropDetailShade();
-      return null;
+    var detailView = getEl('detail-view');
+    var plain = false;
+    function passVeil() {
+      if (plain || !detailView || !isDetailBackdropShown()) return plain;
+      plain = true;
+      detailView.classList.add('detail-plain');
+      detailPlainTimer = setTimeout(function () {
+        detailPlainTimer = null;
+        detailView.classList.remove('detail-plain');
+      }, DETAIL_PLAIN_MS);
+      return true;
     }
-    playDetailEnter(detailView, true);
-    return fadeElement(detailView, 1, DETAIL_FADE.show, DETAIL_FADE.easeOut, function () {
-      dropDetailShade();
+    passVeil();
+    if (detailView) detailView.classList.remove('detail-entering');
+    openDetailShade(DETAIL_FADE.openShow, DETAIL_FADE.calmShowMs, passVeil, function () {
+      if (detailOpening === o) detailOpening = null;
     });
   }
   function beginDetailSwap() {
     var detailView = getEl('detail-view');
+    if (detailOpening && !detailOpening.warming) return Promise.resolve(false);
     if (!detailView || isElementHidden(detailView) || detailView.style.display !== 'block') {
-      return Promise.resolve(false);
+      if (isDetailShadeClosed() || typeof requestAnimationFrame !== 'function' || document.hidden) {
+        return Promise.resolve(false);
+      }
+      closeDetailShade(DETAIL_FADE.closeShow);
+      return new Promise(function (resolve) {
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            resolve(false);
+          });
+        });
+      });
     }
-    if (detailRevealPending) return Promise.resolve(false);
     var titleEl = getEl('detail-title-text');
     if (titleEl && !String(titleEl.textContent || '').trim()) {
       raiseDetailShade();
       return Promise.resolve(false);
     }
     cancelDetailHide(detailView);
+    detailOpening = null;
     hideDetailLoading(true);
     detailView.style.pointerEvents = 'none';
-    raiseDetailShade();
-    detailSwapFaded = true;
     return new Promise(function (resolve) {
-      fadeElement(detailView, 0, DETAIL_FADE.swapOut, DETAIL_FADE.easeIn, function () {
+      closeDetailShade(DETAIL_FADE.closeHide, function () {
         resolve(true);
       });
     });
@@ -298,8 +384,6 @@ var Animations = function () {
   function animateDetailShow() {
     var detailView = getEl('detail-view');
     if (!detailView) return null;
-    var afterSwap = detailSwapFaded;
-    detailSwapFaded = false;
     cancelDetailHide(detailView);
     detailView.style.display = 'block';
     detailView.style.zIndex = '100';
@@ -308,51 +392,46 @@ var Animations = function () {
     clearTransform(detailView);
     detailView.style.backgroundColor = 'rgb(0, 0, 0)';
     detailView.style.transition = '';
-    detailView.style.opacity = '0';
+    detailView.style.opacity = isDetailShadeClosed() ? '1' : '0';
     beginDetailEnter(detailView);
     showDetailLoading();
-    if (!afterSwap) {
-      detailRevealPending = false;
-      clearDetailRevealTimer();
-      detailEnterTimer = setTimeout(function () {
-        detailEnterTimer = null;
-        playDetailEnter(detailView, true);
-      }, DETAIL_FADE.revealMaxMs);
-      return fadeElement(detailView, 1, DETAIL_FADE.show, DETAIL_FADE.easeOut, function () {
-        dropDetailShade();
-      });
-    }
-    detailRevealPending = true;
+    var o = detailOpening = {
+      ready: false,
+      closed: false,
+      warming: false
+    };
     clearDetailRevealTimer();
     detailRevealTimer = setTimeout(function () {
       detailRevealTimer = null;
-      revealDetail();
+      o.ready = true;
+      tryRevealDetail();
     }, DETAIL_FADE.revealMaxMs);
+    closeDetailShade(DETAIL_FADE.closeShow, function () {
+      if (detailOpening !== o) return;
+      detailView.style.opacity = '1';
+      o.closed = true;
+      tryRevealDetail();
+    });
     return null;
   }
   function detailContentReady() {
     hideDetailLoading();
-    var detailView = getEl('detail-view');
-    if (!detailView || detailView.style.display === 'none') return;
-    if (detailRevealPending) {
-      revealDetail(detailView);
+    if (detailOpening) {
+      detailOpening.ready = true;
+      tryRevealDetail();
       return;
     }
-    playDetailEnter(detailView, true);
-    if (!detailView._fadeHandle && !detailHideTween) {
-      detailView.style.transition = '';
-      detailView.style.opacity = '1';
-    }
-    dropDetailShade();
+    var detailView = getEl('detail-view');
+    if (!detailView || detailView.style.display === 'none' || detailHideTween) return;
+    clearDetailEnter(detailView);
+    detailView.style.transition = '';
+    detailView.style.opacity = '1';
   }
   function ensureDetailVisible() {
     var detailView = getEl('detail-view');
     if (!detailView) return null;
     cancelDetailHide(detailView);
     hideDetailLoading(true);
-    detailRevealPending = false;
-    detailSwapFaded = false;
-    clearDetailRevealTimer();
     dropDetailShade();
     clearDetailEnter(detailView);
     detailView.style.display = 'block';
@@ -373,11 +452,9 @@ var Animations = function () {
       return null;
     }
     hideDetailLoading(true);
-    detailRevealPending = false;
-    detailSwapFaded = false;
-    clearDetailRevealTimer();
-    dropDetailShade();
     if (detailHideTween) return detailHideTween;
+    detailOpening = null;
+    clearDetailRevealTimer();
     if (detailView.style.display === 'none' || !detailView.style.display) {
       finishDetailHide(detailView, keepContent);
       if (onDone) onDone();
@@ -385,12 +462,19 @@ var Animations = function () {
     }
     detailView.dataset.hiding = '1';
     detailView.style.pointerEvents = 'none';
-    detailHideTween = fadeElement(detailView, 0, DETAIL_FADE.hide, DETAIL_FADE.easeIn, function () {
+    var tween = detailHideTween = {
+      kill: function () {
+        if (detailHideTween === tween) detailHideTween = null;
+      }
+    };
+    closeDetailShade(DETAIL_FADE.closeHide, function () {
+      if (detailHideTween !== tween) return;
       detailHideTween = null;
       finishDetailHide(detailView, keepContent);
       if (onDone) onDone();
+      openDetailShade(DETAIL_FADE.openHide, DETAIL_FADE.calmHideMs);
     });
-    return detailHideTween;
+    return tween;
   }
   var UI_FADE = {
     screen: 0.44,

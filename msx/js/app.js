@@ -8,7 +8,9 @@ var APP_CONSTANTS = {
   TOUCH_MOVE_THRESHOLD_PX: 10,
   INITIAL_CHECK_DELAY_MS: 1000,
   NAVIGATION_DELAY_MS: 300,
-  DETAIL_HIDE_DELAY_MS: 250,
+  // Пока шторка закрывает карточку (animations.js: DETAIL_FADE.closeHide = 160 мс):
+  // прокрутка и фокус экрана под ней встают невидимо и до её открытия
+  DETAIL_HIDE_DELAY_MS: 100,
   FILTER_PANEL_DELAY_MS: 60,
   ZOOM_TOAST_DURATION_MS: 1500,
   JACRED_SAVE_DELAY_MS: 500

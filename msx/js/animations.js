@@ -30,24 +30,26 @@ var Animations = (function () {
     // Анимация для фокуса (TV пульт)
 
     // ==================== ДЕТАЛЬНЫЙ ПРОСМОТР: ОТКРЫТИЕ / ЗАКРЫТИЕ ====================
-    // Длительности: переход должен читаться как движение, а не как подмена
-    // кадра. Прежние 0.26–0.32 с на телевизоре выглядели рывком — особенно
-    // закрытие: под картой в это же время раскладывается список, и короткое
-    // затухание успевало кончиться раньше, чем список вставал на место.
+    // Все три перехода — открыть карточку, закрыть, перейти в другую — ведёт одна
+    // чёрная шторка поверх карточки: закрылась → под ней поменяли экран →
+    // открылась. Сама карточка по прозрачности не анимируется.
     //
-    // Всё держится на opacity и только на ней: transform по #detail-view выглядел
-    // бы приятнее, но поднял бы карточку в отдельный слой композитора — на
-    // 1920x1080 это лишние мегабайты видеопамяти на каждом открытии, чего этот
-    // проект как раз избегает.
+    // Раньше растворяли саму #detail-view, и анимация шла одновременно с самой
+    // тяжёлой работой. Трасса с проектора Changhong M4000: пока карточка таяла
+    // или проявлялась, GPU растеризовал ленты и сетку под ней (задачи по 50–94
+    // мс, выделение каждой порции тайлов — 30–40), и на выходе терялся каждый
+    // пятый кадр, с паузами до 64 мс. Шторка — сплошной цвет без текстуры, её
+    // композитор ведёт почти даром, а сборка, раскладка и растеризация уходят
+    // на время, когда на экране ничего не движется.
     var DETAIL_FADE = {
-        show: 0.38,          // появление #detail-view
-        hide: 0.40,          // закрытие
-        // Уход старой карточки при переходе карточка→карточка (рекомендация,
-        // актёр, «назад» по цепочке). Короче обычного закрытия: это не выход из
-        // карточки, а подмена содержимого, и пауза между ними должна быть
-        // минимальной — иначе вместо мягкой смены получается моргание чёрным.
-        swapOut: 0.16,
-        // Страховка: карточка не имеет права остаться невидимой, если
+        closeShow: 0.2,      // шторка закрывает экран, с которого открывают карточку
+        closeHide: 0.16,     // шторка закрывает карточку: «назад» и переход в другую
+        openShow: 0.32,      // шторка открывает готовую карточку
+        openHide: 0.28,      // шторка открывает экран под карточкой
+        // Сколько самое большее ждать ровных кадров под закрытой шторкой
+        calmShowMs: 600,
+        calmHideMs: 350,
+        // Страховка: шторка не имеет права остаться закрытой, если
         // detailContentReady так и не позвали (ранний выход по
         // isDetailStillCurrent, оборванная загрузка)
         revealMaxMs: 4000,
@@ -55,17 +57,18 @@ var Animations = (function () {
         loaderDelayMs: 160,  // пауза перед показом индикатора: если всё из кэша, он не мигнёт
         loaderMaxMs: 4000,   // страховка — индикатор не должен зависнуть насовсем
         easeOut: 'cubic-bezier(0.22, 0.61, 0.36, 1)',   // аналог power2.out
-        // Прежняя кривая (0.55, 0.09, 0.68, 0.53) стартовала почти отвесно:
-        // первые кадры съедали половину прозрачности, и уход читался как щелчок.
-        // Эта трогается мягко и тормозит к концу.
-        easeIn: 'cubic-bezier(0.4, 0, 0.6, 1)'
+        easeIn: 'cubic-bezier(0.4, 0, 0.6, 1)',
+        easeShade: 'ease-in-out'
     };
 
-    var detailHideTween = null;        // текущее затухание при закрытии
-    var detailRevealPending = false;   // ждём detailContentReady, чтобы проявить карточку
-    var detailRevealTimer = null;      // страховка на случай, если его не позовут
-    var detailShadeEl = null;          // подложка на время подмены карточки
-    var detailSwapFaded = false;       // beginDetailSwap увёл карточку — ждём новую под подложкой
+    var detailHideTween = null;        // идёт закрытие карточки (есть kill())
+    var detailOpening = null;          // идёт открытие: { ready, closed, warming }
+    var detailRevealTimer = null;      // страховка на случай, если detailContentReady не позовут
+    var detailShadeEl = null;          // шторка
+    var detailShadeWaiters = [];       // кого позвать, когда шторка закроется
+    var detailShadeGen = 0;            // поколение: отложенное открытие не должно сработать поверх нового
+    var detailShadeGuard = null;       // страховка от забытой шторки
+    var detailPlainTimer = null;
     var detailLoaderEl = null;         // оверлей «Загрузка…» (в body, поверх карточки)
     var detailLoaderShowTimer = null;  // отложенный показ индикатора
     var detailLoaderMaxTimer = null;   // страховочное скрытие индикатора
@@ -215,21 +218,8 @@ var Animations = (function () {
     }
 
     /**
-     * Непрозрачная подложка под карточкой на время её подмены.
-     *
-     * Подмена идёт через прозрачность самого #detail-view, а под ним лежит
-     * #main-container с рядами или сеткой каталога (z-index 1 против 100). На
-     * середине перехода карточка полупрозрачна — и сквозь неё было видно
-     * каталог: при ходьбе по рекомендациям вперёд и назад он «просвечивал»
-     * снизу на каждом шаге.
-     *
-     * Прятать каталог нельзя: display:none обнуляет scrollTop, и позиция, к
-     * которой человек вернётся, потеряется. Поэтому просто закрываем его
-     * чёрным слоем ровно между ним и карточкой — z-index 99.
-     *
-     * Слой поднимается, пока карточка ещё непрозрачна, и опускается, только
-     * когда новая уже проявилась. Сам он не анимируется: его никто не видит,
-     * его задача — быть фоном перехода вместо каталога.
+     * Чёрная шторка карточки: поверх #detail-view (100), ниже «Загрузка…» (120).
+     * Нажатия и указатель сквозь неё проходят.
      */
     function getDetailShade(create) {
         if (detailShadeEl && detailShadeEl.parentNode) return detailShadeEl;
@@ -242,19 +232,118 @@ var Animations = (function () {
         detailShadeEl.id = 'detail-swap-shade';
         // inset не используем — Chrome 66 его не знает (как и у индикатора выше)
         detailShadeEl.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;' +
-            'background:#000;z-index:99;display:none;pointer-events:none;';
+            'background:#000;z-index:101;display:none;opacity:0;pointer-events:none;';
         host.appendChild(detailShadeEl);
         return detailShadeEl;
     }
 
-    function raiseDetailShade() {
-        var el = getDetailShade(true);
-        if (el) el.style.display = 'block';
+    /** Закрыта наглухо и никуда не едет */
+    function isDetailShadeClosed() {
+        var el = getDetailShade(false);
+        return !!el && el.style.display !== 'none' && !el._fadeHandle && parseFloat(el.style.opacity) === 1;
     }
 
-    function dropDetailShade() {
+    /**
+     * Страховка: шторку закрыли, а карточку так и не показали (сборка упала
+     * раньше animateDetailShow) — чёрный экран не должен остаться навсегда.
+     */
+    function guardDetailShade() {
+        if (detailShadeGuard) clearTimeout(detailShadeGuard);
+        detailShadeGuard = setTimeout(function () {
+            detailShadeGuard = null;
+            if (!detailOpening && !detailHideTween && isDetailShadeClosed()) dropDetailShade();
+        }, DETAIL_FADE.revealMaxMs + 1000);
+    }
+
+    /** Закрыть шторку; done — когда закроется. Уже закрывается — просто встаём в очередь */
+    function closeDetailShade(duration, done) {
+        detailShadeGen++;                       // отложенное открытие отменяется
+        if (isDetailShadeClosed()) { if (done) done(); return; }
+        var el = getDetailShade(true);
+        if (!el) { if (done) done(); return; }
+        if (done) detailShadeWaiters.push(done);
+        if (el._fadeHandle && el._fadeHandle.to === 1) return;
+        guardDetailShade();
+        if (el.style.display === 'none') { el.style.opacity = '0'; el.style.display = 'block'; }
+        fadeElement(el, 1, duration, DETAIL_FADE.easeShade, function () {
+            var list = detailShadeWaiters;
+            detailShadeWaiters = [];
+            for (var i = 0; i < list.length; i++) list[i]();
+        });
+    }
+
+    /**
+     * Открыть шторку, когда экран под ней дорисуется.
+     *
+     * Непрозрачный слой композитор считает перекрывающим: того, что под ним, он
+     * не растеризует, и вся эта работа пришлась бы на первые кадры открытия.
+     * Поэтому сначала шторка становится чуть прозрачной (0.99 — на глаз тот же
+     * чёрный), экран под ней рисуется, и только когда кадры пошли ровно,
+     * начинается движение.
+     */
+    function openDetailShade(duration, maxWaitMs, isReady, done) {
         var el = getDetailShade(false);
-        if (el) el.style.display = 'none';
+        if (!el || el.style.display === 'none') { if (done) done(); return; }
+        var gen = ++detailShadeGen;
+        stopFade(el);
+        if (parseFloat(el.style.opacity) > 0.99) el.style.opacity = '0.99';
+        whenFramesCalm(maxWaitMs, isReady, function () {
+            if (gen !== detailShadeGen) return;
+            fadeElement(el, 0, duration, DETAIL_FADE.easeShade, function () {
+                el.style.display = 'none';
+                if (done) done();
+            });
+        });
+    }
+
+    /**
+     * Позвать cb, когда кадры пошли ровно: два промежутка подряд короче 24 мс
+     * (и isReady, если задан). На быстром устройстве это три кадра, на слабом —
+     * столько, сколько нужно, но не дольше maxMs.
+     */
+    function whenFramesCalm(maxMs, isReady, cb) {
+        var finished = false, last = 0, even = 0;
+        function finish() {
+            if (finished) return;
+            finished = true;
+            clearTimeout(timer);
+            cb();
+        }
+        var timer = setTimeout(finish, maxMs);
+        if (typeof requestAnimationFrame !== 'function') return;
+        requestAnimationFrame(function frame(t) {
+            if (finished) return;
+            if (last) even = (t - last < 24) ? even + 1 : 0;
+            last = t;
+            if (even >= 2 && (!isReady || isReady())) { finish(); return; }
+            requestAnimationFrame(frame);
+        });
+    }
+
+    /** Закрыть экран чёрным сразу, без движения */
+    function raiseDetailShade() {
+        var el = getDetailShade(true);
+        if (!el) return;
+        detailShadeGen++;
+        stopFade(el);
+        el.style.transition = '';
+        el.style.opacity = '1';
+        el.style.display = 'block';
+        guardDetailShade();
+    }
+
+    /** Убрать шторку сразу и забыть всё, что её ждало */
+    function dropDetailShade() {
+        detailShadeGen++;
+        detailShadeWaiters = [];
+        detailOpening = null;
+        clearDetailRevealTimer();
+        var el = getDetailShade(false);
+        if (!el) return;
+        stopFade(el);
+        el.style.transition = '';
+        el.style.opacity = '0';
+        el.style.display = 'none';
     }
 
     function clearDetailLoaderTimers() {
@@ -323,7 +412,6 @@ var Animations = (function () {
         clearDetailEnter(detailView);
         detailView.style.display = 'none';
         detailView.style.pointerEvents = 'none';
-        dropDetailShade();
         if (detailView.dataset) delete detailView.dataset.hiding;
 
         // Готовим элемент к следующему открытию — он должен быть непрозрачным
@@ -359,69 +447,21 @@ var Animations = (function () {
     }
 
     /*
-     * Вход содержимого карточки.
-     *
-     * Сама карточка проявляется чёрной подложкой поверх уходящего экрана, а её
-     * содержимое (шапка, кнопки, ленты) до готовности спрятано и потом
-     * появлялось разом, за кадр-два, — это и читалось как «открылась резко».
-     * Теперь до готовности на карточке класс detail-entering (содержимое
-     * прозрачно), а по готовности — detail-enter: содержимое поднимается и
-     * проявляется CSS-анимацией (styles.css, блок «Вход в карточку»). Только
-     * opacity и transform — это ведёт композитор, основной поток в это время
-     * свободен для постеров и фона. У каталожной карточки («сцена») — подъём и
-     * проявление лесенкой, у карточки раздачи — то же для шапки, кнопок,
-     * актёров и ряда файлов (готовность — waitTorrentDetailSettled, torrents.js).
+     * Содержимое карточки до готовности прозрачно (класс detail-entering,
+     * styles.css): под чуть приоткрытой шторкой не нужно рисовать то, что ещё
+     * собирается. Кадр фона при показе растворяет свою вуаль (::after); если он
+     * готов ещё под шторкой, вуаль лишняя — detail-plain проходит её мгновенно.
      */
-    var DETAIL_ENTER_MS = 800;      // дольше самой анимации (0.6 с + задержка лент)
-    var detailEnterTimer = null;
-    // Поколение входа: отложенный на кадр старт не должен сработать поверх
-    // уже закрытой или заново открытой карточки
-    var detailEnterGen = 0;
+    var DETAIL_PLAIN_MS = 1500;     // дольше вуали: снятый раньше класс запустил бы её с середины
 
     function beginDetailEnter(detailView) {
-        detailEnterGen++;
-        if (detailEnterTimer) { clearTimeout(detailEnterTimer); detailEnterTimer = null; }
-        detailView.classList.remove('detail-enter');
+        clearDetailEnter(detailView);
         detailView.classList.add('detail-entering');
     }
 
-    /**
-     * Содержимое готово — запустить вход. animate:false — сразу, без анимации.
-     *
-     * Старт — через два кадра, а не в той же задаче: готовность объявляется
-     * посреди сборки карточки, и до конца задачи основной поток ещё десятки
-     * миллисекунд (на ТВ — сотни) раскладывает и рисует её. Анимация, начатая
-     * тут же, отсчитывала время с этого момента, и к первому кадру на экране
-     * шапка и кнопки были уже почти проявлены — вход снова выглядел рывком.
-     * Через кадр тяжёлая работа уже в коммите, и первые кадры анимации
-     * действительно показываются.
-     */
-    function playDetailEnter(detailView, animate) {
-        if (!detailView || !detailView.classList.contains('detail-entering')) return;
-        if (detailEnterTimer) { clearTimeout(detailEnterTimer); detailEnterTimer = null; }
-        if (!animate || typeof requestAnimationFrame !== 'function') {
-            detailView.classList.remove('detail-entering');
-            return;
-        }
-        var gen = detailEnterGen;
-        requestAnimationFrame(function () {
-            requestAnimationFrame(function () {
-                if (gen !== detailEnterGen || !detailView.classList.contains('detail-entering')) return;
-                detailView.classList.remove('detail-entering');
-                detailView.classList.add('detail-enter');
-                // Класс снимаем после анимации: следующее открытие должно начать её заново
-                detailEnterTimer = setTimeout(function () {
-                    detailEnterTimer = null;
-                    detailView.classList.remove('detail-enter');
-                }, DETAIL_ENTER_MS);
-            });
-        });
-    }
-
     function clearDetailEnter(detailView) {
-        detailEnterGen++;
-        if (detailEnterTimer) { clearTimeout(detailEnterTimer); detailEnterTimer = null; }
-        if (detailView) { detailView.classList.remove('detail-entering'); detailView.classList.remove('detail-enter'); }
+        if (detailPlainTimer) { clearTimeout(detailPlainTimer); detailPlainTimer = null; }
+        if (detailView) { detailView.classList.remove('detail-entering'); detailView.classList.remove('detail-plain'); }
     }
 
     function clearDetailRevealTimer() {
@@ -431,62 +471,75 @@ var Animations = (function () {
         }
     }
 
-    /**
-     * Проявить карточку. Зовётся из detailContentReady, то есть когда шапка,
-     * актёры и похожие уже отрисованы, — и из страховочного таймера.
-     */
-    function revealDetail(detailView) {
-        if (!detailRevealPending) return null;
-        detailRevealPending = false;
+    /** Кадр фона на месте (или его у этой карточки нет) */
+    function isDetailBackdropShown() {
+        var box = getEl('catalog-detail-backdrop');
+        return !box || !box.classList.contains('hidden');
+    }
+
+    /** Содержимое собрано и шторка закрыта — показываем карточку */
+    function tryRevealDetail() {
+        var o = detailOpening;
+        if (!o || !o.ready || !o.closed || o.warming) return;
+        o.warming = true;
         clearDetailRevealTimer();
 
-        detailView = detailView || getEl('detail-view');
-        if (!detailView || detailView.style.display === 'none') {
-            dropDetailShade();
-            return null;
+        var detailView = getEl('detail-view');
+        var plain = false;
+        function passVeil() {
+            if (plain || !detailView || !isDetailBackdropShown()) return plain;
+            plain = true;
+            detailView.classList.add('detail-plain');
+            detailPlainTimer = setTimeout(function () {
+                detailPlainTimer = null;
+                detailView.classList.remove('detail-plain');
+            }, DETAIL_PLAIN_MS);
+            return true;
         }
-        playDetailEnter(detailView, true);
-
-        return fadeElement(detailView, 1, DETAIL_FADE.show, DETAIL_FADE.easeOut, function () {
-            // Только теперь: пока карточка не стала непрозрачной, снятие слоя
-            // снова открыло бы каталог — ровно на те кадры, ради которых он и
-            // поднимался
-            dropDetailShade();
+        passVeil();
+        if (detailView) detailView.classList.remove('detail-entering');
+        // Кадр фона ждём вместе с ровными кадрами: так карточка открывается
+        // целиком. Не успел за calmShowMs — проявится сам, своей вуалью
+        openDetailShade(DETAIL_FADE.openShow, DETAIL_FADE.calmShowMs, passVeil, function () {
+            if (detailOpening === o) detailOpening = null;
         });
     }
 
     /**
-     * Увести с экрана карточку, которую сейчас заменят другой.
+     * Закрыть шторку перед открытием карточки. Зовётся ПЕРЕД тем, как тронуть
+     * содержимое: переход по рекомендации или по актёру начинается с
+     * setupDetailLayout и resetDetailBackdrop, а те чистят заголовок, фон и
+     * ряды прямо под носом у зрителя.
      *
-     * Зовётся ПЕРЕД тем, как тронуть содержимое: переход по рекомендации или по
-     * актёру начинается с setupDetailLayout и resetDetailBackdrop, а те чистят
-     * заголовок, фон и ряды прямо под носом у зрителя. Дальше animateDetailShow
-     * обнулял прозрачность одним кадром — вместе это и давало моргание чёрным
-     * на каждом переходе между карточками.
+     * Подмена карточки — ждём, пока шторка закроется. Открытие с нуля (из
+     * сетки, с главной, из поиска) — только пока она тронется: сборка карточки
+     * дальше занимает основной поток, а движение шторки уже ведёт композитор.
+     * Без этой паузы первый кадр анимации ждал бы всю раскладку карточки
+     * (~150 мс после нажатия вместо ~70).
      *
-     * Открытие с нуля (из сетки, из рядов, из поиска) сюда не попадает: гасить
-     * нечего, промис отдаётся выполненным и переход идёт как раньше.
-     *
-     * @returns {Promise<boolean>} true, если карточку действительно гасили
+     * @returns {Promise<boolean>} true — это подмена
      */
     function beginDetailSwap() {
         var detailView = getEl('detail-view');
+        // Прошлое открытие ещё под шторкой, а его перебили новым
+        if (detailOpening && !detailOpening.warming) return Promise.resolve(false);
+
         if (!detailView || isElementHidden(detailView) || detailView.style.display !== 'block') {
-            return Promise.resolve(false);
+            if (isDetailShadeClosed() || typeof requestAnimationFrame !== 'function' || document.hidden) {
+                return Promise.resolve(false);
+            }
+            closeDetailShade(DETAIL_FADE.closeShow);
+            return new Promise(function (resolve) {
+                requestAnimationFrame(function () {
+                    requestAnimationFrame(function () { resolve(false); });
+                });
+            });
         }
-        // Карточка уже невидима и ждёт проявления: предыдущее открытие не
-        // дошло до detailContentReady, а его перебили новым. Гасить нечего —
-        // затухание из нуля в ноль только задержало бы новую карточку.
-        if (detailRevealPending) return Promise.resolve(false);
 
         // Карточка выпотрошена и её сейчас соберут заново (возврат из поиска
         // торрентов, ветка detailGutted в torrents.js: заголовок пуст, потому
         // что resetDetailBackground прошёлся по ней, пока она стояла под
-        // оверлеем). Уводить пустоту не из чего — и незачем задерживать сборку.
-        //
-        // Но подложку всё равно поднимаем: карточка сейчас видима и через кадр
-        // станет прозрачной, а оверлей поиска над ней уже уходит. Без подложки
-        // в этот зазор было бы видно каталог. Снимет её проявление карточки.
+        // оверлеем). Уводить пустоту не из чего — закрываем сразу.
         var titleEl = getEl('detail-title-text');
         if (titleEl && !String(titleEl.textContent || '').trim()) {
             raiseDetailShade();
@@ -494,46 +547,23 @@ var Animations = (function () {
         }
 
         cancelDetailHide(detailView);
+        detailOpening = null;
         hideDetailLoading(true);
         detailView.style.pointerEvents = 'none';   // на время подмены карточка не кликается
 
-        // Поднимаем ДО начала затухания, пока карточка ещё непрозрачна: слой
-        // встаёт незаметно, и сквозь тающую карточку виден он, а не каталог
-        raiseDetailShade();
-
-        detailSwapFaded = true;
-
         return new Promise(function (resolve) {
-            // У fadeElement свой доводчик по таймеру, поэтому промис
-            // выполнится даже если переход не стартует (окно в фоне)
-            fadeElement(detailView, 0, DETAIL_FADE.swapOut, DETAIL_FADE.easeIn, function () {
-                resolve(true);
-            });
+            closeDetailShade(DETAIL_FADE.closeHide, function () { resolve(true); });
         });
     }
 
     /**
-     * Появление детального просмотра.
-     *
-     * Два разных случая, и ведут они себя намеренно по-разному.
-     *
-     * ПОДМЕНА (перед этим отработал beginDetailSwap). Старая карточка уже
-     * погасла, под ней стоит подложка, и показывать нечего, пока новая не
-     * собрана: проявление откладывается до detailContentReady. Иначе на
-     * подмене было видно, как проявляется пустая карточка, а потом в неё по
-     * очереди впрыгивают шапка, актёры и похожие.
-     *
-     * ОТКРЫТИЕ С НУЛЯ (из сетки, из рядов, с главной). Здесь ждать нельзя:
-     * уходящий экран остаётся на виду, а он живой — на главной в баннере как
-     * раз останавливается трейлер. Карточка обязана закрыть его сразу, поэтому
-     * переход стартует здесь же, а содержимое доезжает под индикатором.
+     * Показать карточку под шторкой. Откроет её detailContentReady, когда
+     * содержимое собрано. Пока шторка закрывается, карточка прозрачна: уходящий
+     * экран ещё виден, а рисовать карточку рано.
      */
     function animateDetailShow() {
         var detailView = getEl('detail-view');
         if (!detailView) return null;
-
-        var afterSwap = detailSwapFaded;
-        detailSwapFaded = false;
 
         cancelDetailHide(detailView);
 
@@ -543,65 +573,48 @@ var Animations = (function () {
         // Могла остаться спрятанной под настройками (prepareOverlayOverDetail)
         detailView.style.visibility = '';
 
-        // Убираем остатки прошлых анимаций (сдвиг/масштаб), прозрачность ведём
-        // сами — CSS-переходом в fadeElement
+        // Убираем остатки прошлых анимаций (сдвиг/масштаб)
         clearTransform(detailView);
         detailView.style.backgroundColor = 'rgb(0, 0, 0)';
         detailView.style.transition = '';
-        detailView.style.opacity = '0';
+        detailView.style.opacity = isDetailShadeClosed() ? '1' : '0';
         beginDetailEnter(detailView);
 
         // «Загрузка…» — до вызова detailContentReady() из torrents.js / catalog.js
         showDetailLoading();
 
-        if (!afterSwap) {
-            detailRevealPending = false;
-            clearDetailRevealTimer();
-            // Содержимое не имеет права остаться прозрачным, если
-            // detailContentReady так и не позовут (оборванная загрузка)
-            detailEnterTimer = setTimeout(function () {
-                detailEnterTimer = null;
-                playDetailEnter(detailView, true);
-            }, DETAIL_FADE.revealMaxMs);
-            // dropDetailShade в конце: при обычном открытии подложки нет и
-            // вызов холостой, а вот восстановление выпотрошенной карточки её
-            // поднимает (см. beginDetailSwap) — и снять её может только тот,
-            // кто довёл карточку до непрозрачности
-            return fadeElement(detailView, 1, DETAIL_FADE.show, DETAIL_FADE.easeOut, function () {
-                dropDetailShade();
-            });
-        }
-
-        detailRevealPending = true;
+        var o = detailOpening = { ready: false, closed: false, warming: false };
         clearDetailRevealTimer();
-        // Карточка не имеет права остаться невидимой, если detailContentReady
-        // так и не позовут: showCatalogDetail выходит досрочно, когда за время
-        // загрузки успели открыть другую карточку (isDetailStillCurrent)
+        // showCatalogDetail выходит досрочно, когда за время загрузки успели
+        // открыть другую карточку (isDetailStillCurrent), — страховка
         detailRevealTimer = setTimeout(function () {
             detailRevealTimer = null;
-            revealDetail();
+            o.ready = true;
+            tryRevealDetail();
         }, DETAIL_FADE.revealMaxMs);
+
+        closeDetailShade(DETAIL_FADE.closeShow, function () {
+            if (detailOpening !== o) return;
+            detailView.style.opacity = '1';
+            o.closed = true;
+            tryRevealDetail();
+        });
         return null;
     }
 
-    // Содержимое отрисовано — снимаем индикатор и проявляем карточку
+    // Содержимое отрисовано — снимаем индикатор и открываем карточку
     function detailContentReady() {
         hideDetailLoading();
 
+        if (detailOpening) { detailOpening.ready = true; tryRevealDetail(); return; }
+
+        // Открытия нет: карточку уже закрывают или показали сразу
+        // (ensureDetailVisible). Во втором случае она обязана быть видна целиком
         var detailView = getEl('detail-view');
-        if (!detailView || detailView.style.display === 'none') return;
-
-        if (detailRevealPending) { revealDetail(detailView); return; }
-        playDetailEnter(detailView, true);
-
-        // Страховка от полупрозрачного экрана: если появление уже не идёт
-        // (переход снят или не стартовал), карточка обязана быть непрозрачной
-        if (!detailView._fadeHandle && !detailHideTween) {
-            detailView.style.transition = '';
-            detailView.style.opacity = '1';
-        }
-        // Проявления не было — значит и подложку снимать больше некому
-        dropDetailShade();
+        if (!detailView || detailView.style.display === 'none' || detailHideTween) return;
+        clearDetailEnter(detailView);
+        detailView.style.transition = '';
+        detailView.style.opacity = '1';
     }
 
     /**
@@ -616,11 +629,8 @@ var Animations = (function () {
 
         cancelDetailHide(detailView);
         hideDetailLoading(true);
-        // Показываем немедленно — отложенное проявление больше не нужно и не
-        // должно сработать позже поверх уже показанной карточки
-        detailRevealPending = false;
-        detailSwapFaded = false;
-        clearDetailRevealTimer();
+        // Показываем немедленно — отложенное открытие не должно сработать позже
+        // поверх уже показанной карточки
         dropDetailShade();
         // Содержимое на месте — показываем как есть, без входа
         clearDetailEnter(detailView);
@@ -661,38 +671,39 @@ var Animations = (function () {
         }
 
         hideDetailLoading(true);
-        // Карточку закрывают — проявлять больше нечего, и подложка обязана
-        // уйти вместе с ней: за карточкой должен показаться каталог, ради
-        // которого её и закрывают
-        detailRevealPending = false;
-        detailSwapFaded = false;
-        clearDetailRevealTimer();
-        dropDetailShade();
 
         // Закрытие уже идёт — второй вызов ничего не перезапускает
         if (detailHideTween) return detailHideTween;
 
+        // Карточку закрывают — показывать больше нечего
+        detailOpening = null;
+        clearDetailRevealTimer();
+
         if (detailView.style.display === 'none' || !detailView.style.display) {
             // Уже скрыт (display ставит animateDetailShow, поэтому пустое значение
-            // тоже означает «не показан») — анимировать нечего
+            // тоже означает «не показан») — анимировать нечего. Шторку, если она
+            // ещё не открылась после прошлого закрытия, не трогаем: откроется сама
             finishDetailHide(detailView, keepContent);
             if (onDone) onDone();
             return null;
         }
 
         // Для навигации экран уже «не существует» (control.js: _isScreenVisible),
-        // хотя физически ещё виден: иначе нажатия пульта во время затухания уйдут
+        // хотя физически ещё виден: иначе нажатия пульта во время закрытия уйдут
         // в detail, а не в список под ним.
         detailView.dataset.hiding = '1';
         detailView.style.pointerEvents = 'none';
 
-        detailHideTween = fadeElement(detailView, 0, DETAIL_FADE.hide, DETAIL_FADE.easeIn, function () {
+        var tween = detailHideTween = { kill: function () { if (detailHideTween === tween) detailHideTween = null; } };
+        closeDetailShade(DETAIL_FADE.closeHide, function () {
+            if (detailHideTween !== tween) return;     // карточку открыли снова
             detailHideTween = null;
             finishDetailHide(detailView, keepContent);
             if (onDone) onDone();
+            openDetailShade(DETAIL_FADE.openHide, DETAIL_FADE.calmHideMs);
         });
 
-        return detailHideTween;
+        return tween;
     }
 
     // ==================== ПЛАВНОЕ ПОЯВЛЕНИЕ / ЗАТУХАНИЕ ЭКРАНОВ ====================
@@ -722,7 +733,7 @@ var Animations = (function () {
     // inline-прозрачность и переход убираем, дальше решает CSS
     /*
      * Вход содержимого экрана — тот же приём, что у карточки-«сцены»
-     * (beginDetailEnter / playDetailEnter), для любого контейнера: пока
+     * (detail-entering), для любого контейнера: пока
      * содержимое собирается, на нём класс content-entering (прозрачно), по
      * готовности — content-enter (подъём и проявление, styles.css, «Вход
      * содержимого»). Старт — через два кадра: в задаче готовности основной

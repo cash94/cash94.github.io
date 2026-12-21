@@ -15265,15 +15265,15 @@ html.apple-device #detail-view.catalog-detail-mode.detail-cinema #catalog-detail
   }
 }
 
-/* ===== Вход в карточку-«сцену» (Animations: beginDetailEnter / playDetailEnter) =====
-   Пока содержимое собирается — detail-entering: шапка, кнопки, описание и
-   ленты прозрачны (раньше они появлялись разом, за кадр-два, — «резко»).
-   Готово — detail-enter: они поднимаются и проявляются лесенкой, кадр фона
-   проявляется из чёрного. Только opacity и transform — их ведёт композитор.
-   У кадра фона opacity задана с !important (её анимация не перебьёт), поэтому
-   поверх него растворяется чёрная вуаль ::after — то же самое на вид. Она же
-   срабатывает и при каждом показе кадра (снятие .hidden перезапускает
-   анимацию): фон, пришедший позже содержимого, не впрыгивает. */
+/* ===== Вход в карточку (Animations: beginDetailEnter / tryRevealDetail) =====
+   Карточку закрывает и открывает чёрная шторка (animations.js, DETAIL_FADE).
+   Пока содержимое собирается — detail-entering: оно прозрачно, чтобы не
+   растеризовать недособранное. Готово — класс снят, и под шторкой всё уже
+   нарисовано к моменту, когда она откроется.
+   Кадр фона может прийти позже: поверх него чёрная вуаль ::after, которая
+   растворяется при каждом показе кадра (снятие .hidden перезапускает
+   анимацию), — фон не впрыгивает. Кадр готов ещё под шторкой — detail-plain
+   проходит вуаль мгновенно. */
 @keyframes detailRiseIn {
   from { -webkit-transform: translate3d(0, 2.6vh, 0); transform: translate3d(0, 2.6vh, 0); }
   to { -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
@@ -15297,33 +15297,6 @@ html.apple-device #detail-view.catalog-detail-mode.detail-cinema #catalog-detail
   opacity: 0;
 }
 
-#detail-view.catalog-detail-mode.detail-cinema.detail-enter .detail-cinema-head,
-#detail-view.catalog-detail-mode.detail-cinema.detail-enter #catalog-detail-actions,
-#detail-view.catalog-detail-mode.detail-cinema.detail-enter #catalog-detail-overview,
-#detail-view.catalog-detail-mode.detail-cinema.detail-enter .detail-cinema-score > div {
-  /* Прозрачность — плавно с обеих сторон: кривая с быстрым стартом
-     проявляла текст почти целиком за первые 50–70 мс, и вход снова читался
-     рывком. Подъём — с торможением у места */
-  -webkit-animation: detailFadeIn 0.55s ease-in-out both, detailRiseIn 0.6s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-  animation: detailFadeIn 0.55s ease-in-out both, detailRiseIn 0.6s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-
-#detail-view.catalog-detail-mode.detail-cinema.detail-enter #catalog-detail-actions {
-  -webkit-animation-delay: 0.06s;
-  animation-delay: 0.06s;
-}
-
-#detail-view.catalog-detail-mode.detail-cinema.detail-enter #catalog-detail-overview,
-#detail-view.catalog-detail-mode.detail-cinema.detail-enter .detail-cinema-score > div {
-  -webkit-animation-delay: 0.1s;
-  animation-delay: 0.1s;
-}
-
-#detail-view.catalog-detail-mode.detail-cinema.detail-enter .detail-cinema-below {
-  -webkit-animation: detailFadeIn 0.5s ease-in-out 0.15s both;
-  animation: detailFadeIn 0.5s ease-in-out 0.15s both;
-}
-
 #detail-view.catalog-detail-mode.detail-cinema .catalog-detail-backdrop::after {
   content: '';
   position: absolute;
@@ -15338,39 +15311,28 @@ html.apple-device #detail-view.catalog-detail-mode.detail-cinema #catalog-detail
   animation: detailVeilOut 0.7s ease-in-out both;
 }
 
-/* Пока содержимое собирается, вуаль кадра стоит непрозрачной: иначе её
-   растворение стартовало бы посреди тяжёлой задачи готовности и к первому
-   кадру было бы пройдено наполовину. Снят detail-entering — анимация из
-   правила выше начинается заново, вместе с текстом */
+/* Меняем длительность, а не саму анимацию: снятие класса тогда не запускает
+   вуаль заново */
+#detail-view.catalog-detail-mode.detail-cinema.detail-plain .catalog-detail-backdrop::after {
+  -webkit-animation-duration: 1ms;
+  animation-duration: 1ms;
+}
+
+/* Пока содержимое собирается, вуаль кадра стоит непрозрачной */
 #detail-view.catalog-detail-mode.detail-cinema.detail-entering .catalog-detail-backdrop::after {
   -webkit-animation: none;
   animation: none;
   opacity: 1;
 }
 
-/* Карточка раздачи («Мои торренты»): то же самое. Без этого она собиралась на
-   глазах — плитка файла в углу, потом описание и актёры, потом логотип и
-   «Играть», сдвигающие всё вниз, — и выглядела так, будто грузится дважды.
-   Готовность объявляет showDetail (torrents.js), когда всё это на месте */
+/* Карточка раздачи («Мои торренты»): то же самое. Готовность объявляет
+   showDetail (torrents.js), когда всё на месте */
 #detail-view.torrent-detail-mode.detail-entering .detail-header,
 #detail-view.torrent-detail-mode.detail-entering .catalog-detail-panel,
 #detail-view.torrent-detail-mode.detail-entering #catalog-detail-actors-wrap,
 #detail-view.torrent-detail-mode.detail-entering #files-list-title,
 #detail-view.torrent-detail-mode.detail-entering #files-list {
   opacity: 0;
-}
-
-#detail-view.torrent-detail-mode.detail-enter .detail-header,
-#detail-view.torrent-detail-mode.detail-enter .catalog-detail-panel {
-  -webkit-animation: detailFadeIn 0.55s ease-in-out both, detailRiseIn 0.6s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-  animation: detailFadeIn 0.55s ease-in-out both, detailRiseIn 0.6s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-
-#detail-view.torrent-detail-mode.detail-enter #catalog-detail-actors-wrap,
-#detail-view.torrent-detail-mode.detail-enter #files-list-title,
-#detail-view.torrent-detail-mode.detail-enter #files-list {
-  -webkit-animation: detailFadeIn 0.5s ease-in-out 0.1s both;
-  animation: detailFadeIn 0.5s ease-in-out 0.1s both;
 }
 
 /* ===== Вход содержимого экрана (Animations.beginContentEnter / playContentEnter) =====
@@ -16563,15 +16525,9 @@ html.apple-tv-ui #loading-player-overlay {
   color: #000;
 }
 
-/* Вход в карточку: строка оценок проявляется вместе с описанием и кнопками
-   (detail-entering / detail-enter выше), между ними по задержке */
+/* Вход в карточку: строка оценок — вместе с остальным (detail-entering выше) */
 #detail-view.catalog-detail-mode.detail-cinema.detail-entering .catalog-user-ratings {
   opacity: 0;
-}
-
-#detail-view.catalog-detail-mode.detail-cinema.detail-enter .catalog-user-ratings {
-  -webkit-animation: detailFadeIn 0.55s ease-in-out 0.08s both, detailRiseIn 0.6s cubic-bezier(0.22, 0.61, 0.36, 1) 0.08s both;
-  animation: detailFadeIn 0.55s ease-in-out 0.08s both, detailRiseIn 0.6s cubic-bezier(0.22, 0.61, 0.36, 1) 0.08s both;
 }
 
 /* Телефон боком: высоты в обрез — без оценок кнопки с подписями встают ровно

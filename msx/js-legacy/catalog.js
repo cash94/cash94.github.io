@@ -18,6 +18,9 @@ var CATALOG_CONSTANTS = {
   MAX_TRAILERS: 6,
   LOAD_MORE_MARGIN_PX: 300,
   PREFETCH_ROWS: 2,
+  LOAD_AHEAD_ROWS: 5,
+  APPEND_ROW_PACE_MS: 250,
+  HYDRATE_ROW_PACE_MS: 70,
   POSTER_OBSERVER_MARGIN_PX: 1200,
   ROW_POSTER_MARGIN_X_PX: 400,
   DETAIL_POSTER_MARGIN_PX: 300,
@@ -2716,12 +2719,14 @@ function readGridRowGap() {
   return !isNaN(gap) && gap >= 0 ? gap : 0;
 }
 var _gridScrollAt = 0;
+var _gridFreeScrollAt = 0;
 function initChunkScrollWatch() {
   var mc = getEl('main-container');
   if (!mc || mc._chunkScrollWatch) return;
   mc._chunkScrollWatch = true;
   mc.addEventListener('scroll', function () {
     _gridScrollAt = Date.now();
+    if (!isCatalogScrollAnimating()) _gridFreeScrollAt = _gridScrollAt;
   }, false);
 }
 function isGridScrolling() {
@@ -2893,10 +2898,9 @@ function hydrateChunk(ch, immediate) {
   ch.hydrating = {
     cols: cols,
     h: h,
-    rowH: stride,
-    raf: 0
+    rowH: stride
   };
-  hydrationStep(ch);
+  scheduleHydrationStep(ch, ch.hydrating);
   return true;
 }
 function insertChunkCards(ch, from, to) {
@@ -2939,7 +2943,6 @@ function observeNewGridCards(cards) {
 function hydrationStep(ch) {
   var st = ch.hydrating;
   if (!st) return;
-  st.raf = 0;
   var grid = getCatalogGridEl();
   if (!grid || !ch.spacer || ch.spacer.parentNode !== grid) {
     ch.hydrating = null;
@@ -2955,14 +2958,16 @@ function hydrationStep(ch) {
   }
   st.h -= st.rowH;
   ch.spacer.style.height = Math.max(0, st.h) + 'px';
-  st.raf = requestAnimationFrame(function () {
-    hydrationStep(ch);
+  scheduleHydrationStep(ch, st);
+}
+function scheduleHydrationStep(ch, st) {
+  scheduleGridRow(ch.filled, ch.end, st.cols, CATALOG_CONSTANTS.HYDRATE_ROW_PACE_MS, function () {
+    if (ch.hydrating === st) hydrationStep(ch);
   });
 }
 function finishHydrationNow(ch) {
   var st = ch.hydrating;
   if (!st) return;
-  if (st.raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(st.raf);
   insertChunkCards(ch, ch.filled, ch.end);
   finishHydration(ch);
 }
@@ -2980,9 +2985,6 @@ function finishHydration(ch) {
 }
 function cancelHydration(ch) {
   if (!ch || !ch.hydrating) return;
-  if (ch.hydrating.raf && typeof cancelAnimationFrame === 'function') {
-    cancelAnimationFrame(ch.hydrating.raf);
-  }
   ch.hydrating = null;
 }
 function viewportChunkIndex() {
@@ -3038,7 +3040,7 @@ function trimGridChunks() {
   var live = [];
   for (var i = 0; i < chunks.length; i++) if (!chunks[i].spacer) live.push(chunks[i]);
   if (live.length <= CHUNK_HYDRATED_MAX) return;
-  if (window.navHold || isCatalogScrollAnimating() || isGridScrolling()) {
+  if (catalogState.isLoadingMore || window.navHold || isCatalogScrollAnimating() || isGridScrolling()) {
     scheduleChunkTrim();
     return;
   }
@@ -3145,6 +3147,32 @@ function renderCatalogGrid() {
     }
   });
 }
+function scheduleGridRow(from, to, cols, pace, cb) {
+  var paced = false;
+  function check() {
+    if (gridRowsToFocus(from, to, cols) > 2 && !document.hidden) {
+      if (isGridNavBusy()) {
+        paced = false;
+        requestAnimationFrame(check);
+        return;
+      }
+      if (!paced) {
+        paced = true;
+        setTimeout(check, pace);
+        return;
+      }
+    }
+    cb();
+  }
+  requestAnimationFrame(check);
+}
+function gridRowsToFocus(from, to, cols) {
+  if (Date.now() - _gridFreeScrollAt < 3000) return 0;
+  var f = document.querySelector('#catalog-grid .catalog-card.focused');
+  var idx = f ? parseInt(f.dataset.catalogIndex, 10) : NaN;
+  if (isNaN(idx)) return 0;
+  return (idx < from ? from - idx : idx >= to ? idx - to + 1 : 0) / cols;
+}
 function appendCatalogItems(newItems) {
   var grid = getCatalogGridEl();
   if (!grid) return Promise.resolve(false);
@@ -3179,13 +3207,16 @@ function appendCatalogItems(newItems) {
       observeNewGridCards(added);
       if (typeof invalidateFocusCache === 'function') invalidateFocusCache();
       if (pos < newItems.length) {
-        requestAnimationFrame(step);
+        next();
         return;
       }
       finishAppendCatalogItems(grid);
       resolve(true);
     }
-    step();
+    function next() {
+      scheduleGridRow(start + pos, items.length, cols, CATALOG_CONSTANTS.APPEND_ROW_PACE_MS, step);
+    }
+    if (catalogState.appendAtOnce || document.hidden || typeof requestAnimationFrame !== 'function') step();else next();
   });
 }
 function finishAppendCatalogItems(grid) {
@@ -5983,6 +6014,7 @@ function isDetailStillCurrent(item) {
 function ensureItemMediaType(item) {
   if (item && !item.media_type) item.media_type = 'movie';
 }
+var detailOpenToken = 0;
 function showCatalogDetail(_x40, _x41, _x42) {
   return _showCatalogDetail.apply(this, arguments);
 }
@@ -5991,7 +6023,9 @@ function _showCatalogDetail() {
     ensureItemMediaType(item);
     if (window.WasmPlayback && WasmPlayback.warm) setTimeout(WasmPlayback.warm, 1500);
     if (typeof Animations !== 'undefined' && typeof Animations.beginDetailSwap === 'function') {
+      var openToken = ++detailOpenToken;
       yield Animations.beginDetailSwap();
+      if (openToken !== detailOpenToken) return;
     }
     if (typeof window.resetDetailBackground === 'function') {
       try {
@@ -7558,7 +7592,7 @@ window.prefetchCatalogIfNearEnd = function (card, cols) {
   if (isNaN(index) || total <= 0) return false;
   if (!cols || cols < 1) cols = 1;
   var rowsLeft = Math.floor((total - 1 - index) / cols);
-  if (rowsLeft > CATALOG_CONSTANTS.PREFETCH_ROWS) return false;
+  if (rowsLeft > CATALOG_CONSTANTS.LOAD_AHEAD_ROWS) return false;
   if (catalogState.isLoadingMore) return true;
   window.checkAndLoadMoreOnNavigation();
   return true;
@@ -7594,7 +7628,7 @@ window.prefetchChunkAhead = function (card, cols) {
     _chunkAheadTimer = null;
     if (!pending || window.navHold) return;
     if (!pending.spacer && !pending.hydrating) return;
-    hydrateChunk(pending, true);
+    hydrateChunk(pending);
   }, 0);
   return true;
 };
