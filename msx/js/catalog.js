@@ -2168,7 +2168,7 @@ function showPersonCatalog(personId, personName) {
     abortCatalogRequests();
 
     // Уходим из карточки: без этого сетка отрисуется под открытым detail-view.
-    if (typeof hideCatalogDetailView === 'function') hideCatalogDetailView();
+    if (typeof hideCatalogDetailView === 'function') hideCatalogDetailView(true);
     // hideCatalogDetailView снимает только свой класс раскладки. Уйти сюда
     // можно и из торрентной карточки — её класс тогда остался бы на #detail-view,
     // и isTorrentDetailMode() врал бы про режим до следующего открытия.
@@ -2183,10 +2183,11 @@ function showPersonCatalog(personId, personName) {
     var mcEl = getEl('main-container');
     if (mcEl) mcEl.style.pointerEvents = 'auto';
     if (typeof Animations !== 'undefined' && typeof Animations.animateDetailHide === 'function') {
-        Animations.animateDetailHide();
+        Animations.animateDetailHide(dropCatalogDetailLayout);
     } else {
         var dv = getEl('detail-view');
         if (dv) dv.style.display = 'none';
+        dropCatalogDetailLayout();
     }
 
     // Каждая фильмография помнит свою карточку отдельно. Тот же актёр — это
@@ -5364,11 +5365,11 @@ var USER_RATING_KINDS = [
     { id: 'poo', title: 'Какашка', path: 'M12 2.5c.7 1.1.5 2.1-.3 2.8 2.3.1 3.9 1.3 3.9 2.9 0 .3 0 .5-.1.8 1.6.4 2.7 1.6 2.7 3 0 .4-.1.8-.3 1.1 1.9.4 3.2 1.8 3.2 3.4 0 2.1-2.1 3.8-4.6 3.8H7.5c-2.5 0-4.6-1.7-4.6-3.8 0-1.6 1.3-3 3.2-3.4-.2-.3-.3-.7-.3-1.1 0-1.4 1.1-2.6 2.7-3-.1-.3-.1-.5-.1-.8 0-1.4 1.3-2.5 3.1-2.8.5-.7.6-1.6.5-2.9z' }
 ];
 var userRatingsUnavailable = false;   // 404 / 501: модуля нет или сервер старый
-// Модуль на этом сервере уже отвечал — место под строку держим сразу, до ответа:
-// иначе она появлялась в уже показанной карточке и поднимала название вверх
+// Место под строку держим сразу, до ответа: иначе она появлялась в уже показанной
+// карточке и поднимала название вверх. '0' — модуля на этом сервере нет (404)
 var USER_RATINGS_SEEN_KEY = 'tsUserRatingsSeen';
 var userRatingsSeen = (function () {
-    try { return localStorage.getItem(USER_RATINGS_SEEN_KEY) === '1'; } catch (e) { return false; }
+    try { return localStorage.getItem(USER_RATINGS_SEEN_KEY) !== '0'; } catch (e) { return true; }
 })();
 var userRatingsCache = {};            // «type_id» → ответ сервера
 var userRatingsKey = null;            // карточка, для которой показан блок
@@ -5486,10 +5487,7 @@ function refreshCinemaRatings() {
 function rememberUserRatingsSeen(seen) {
     if (userRatingsSeen === seen) return;
     userRatingsSeen = seen;
-    try {
-        if (seen) localStorage.setItem(USER_RATINGS_SEEN_KEY, '1');
-        else localStorage.removeItem(USER_RATINGS_SEEN_KEY);
-    } catch (e) { }
+    try { localStorage.setItem(USER_RATINGS_SEEN_KEY, seen ? '1' : '0'); } catch (e) { }
 }
 
 /** Ответа ещё нет: строка на месте, цифры прошлой карточки не показываем */
@@ -8057,12 +8055,13 @@ function exitDetailForSectionNav(btnId) {
     clearDetailReturnPath();
 
     stopTrailerBackground();
-    hideCatalogDetailView();
+    hideCatalogDetailView(true);
 
     if (typeof Animations !== 'undefined' && typeof Animations.animateDetailHide === 'function') {
-        Animations.animateDetailHide();
+        Animations.animateDetailHide(dropCatalogDetailLayout);
     } else if (dv) {
         dv.style.display = 'none';
+        dropCatalogDetailLayout();
     }
     if (dv) dv.style.pointerEvents = 'none';
     if (mc) mc.style.pointerEvents = 'auto';
@@ -8131,14 +8130,25 @@ window.dropDetailUnderOverlay = dropDetailUnderOverlay;
 window.detailTopbarNavigate = detailTopbarNavigate;
 window.restoreDetailAfterOverlay = restoreDetailAfterOverlay;
 
-function hideCatalogDetailView() {
+/** Снять раскладку карточки каталога — когда она уже погасла */
+function dropCatalogDetailLayout() {
+    var dv = getEl('detail-view');
+    if (dv) dv.classList.remove('catalog-detail-mode');
+}
+
+/**
+ * keepLayout — карточка ещё гаснет (animateDetailHide): раскладку снимет
+ * dropCatalogDetailLayout в конце. Снятая сразу, она на пару кадров
+ * превращала «сцену» в старую вёрстку, и карточка прыгала перед уходом
+ */
+function hideCatalogDetailView(keepLayout) {
     var dv = getEl('detail-view');
     if (!dv) return;
 
     stopTrailerBackground();
     if (window.BestTorrents) BestTorrents.leave();
 
-    dv.classList.remove('catalog-detail-mode');
+    if (!keepLayout) dv.classList.remove('catalog-detail-mode');
     dv.style.backgroundImage = '';
     var se = getEl('detail-title-subtitle');
     if (se) se.textContent = '';

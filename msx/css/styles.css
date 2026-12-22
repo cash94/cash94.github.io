@@ -12719,7 +12719,8 @@ html.apple-device {
     margin-left: 12px;
   }
 
-  html.topbar-icons #home-topbar #home-nav-drawer .home-nav-btn.active::after {
+  /* Черта под подписью — только у шапки: в меню раздел отмечен полосой слева */
+  #home-topbar #home-nav-drawer .home-nav-btn.active::after {
     display: none;
   }
 
@@ -15125,7 +15126,9 @@ html.apple-device #detail-view.catalog-detail-mode.detail-cinema #catalog-detail
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
 }
 
-#detail-view.catalog-detail-mode.detail-cinema .detail-cinema-chip + .detail-cinema-chip::before {
+/* Точка — за плашкой, а не перед следующей: при переносе строка не
+   начинается с точки */
+#detail-view.catalog-detail-mode.detail-cinema .detail-cinema-chip:not(:last-child)::after {
   content: "·";
   margin: 0 0.5em;
   color: rgba(255, 255, 255, 0.5);
@@ -16604,14 +16607,18 @@ html.apple-tv-ui #loading-player-overlay {
 
 /* Телефон книжно: оценки — всегда своей строкой. КП и IMDb приходят уже после
    показа, в строку к сведениям не влезают и переносились — карточка прыгала
-   вниз на ряд. Кнопки оценок зрителей ниже 44px: область касания растим
-   невидимой накладкой, раскладку не трогаем */
+   вниз на ряд */
 @media screen and (max-width: 600px) and (orientation: portrait) {
   #detail-view.catalog-detail-mode.detail-cinema .detail-cinema-head > .detail-cinema-score {
     display: -webkit-flex !important;
     display: flex !important;
   }
+}
 
+/* Телефон: кнопки оценок зрителей ниже 44px — область касания растим
+   невидимой накладкой, раскладку не трогаем */
+@media screen and (max-width: 600px) and (orientation: portrait),
+  screen and (orientation: landscape) and (max-height: 500px) {
   #detail-view.catalog-detail-mode.detail-cinema .catalog-user-rating-btn {
     position: relative;
   }

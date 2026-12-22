@@ -7644,6 +7644,18 @@ function buildMediaRow(result) {
 }
 
 /**
+ * Дата раздачи «21.10.2026». Не toLocaleDateString: первый вызов поднимает
+ * таблицы Intl (54 мс при CPU x4 — в кадре, когда выдача открывается), а на ТВ
+ * без русской локали дата выходила по-американски
+ */
+function formatResultDate(value) {
+    var d = value ? new Date(value) : null;
+    if (!d || isNaN(d.getTime())) return 'N/A';
+    var day = d.getDate(), month = d.getMonth() + 1;
+    return (day < 10 ? '0' : '') + day + '.' + (month < 10 ? '0' : '') + month + '.' + d.getFullYear();
+}
+
+/**
  * Раздача в выдаче — по макету «Список раздач» в Figma, за образец взята Lampa.
  *
  * Слева три строки: название (с меткой «Выбирали …»), строка текста «трекер ·
@@ -7668,7 +7680,7 @@ function buildSearchResultMarkup(result, index) {
         '<div class="search-result-title">' + (pickedAt ? buildPickedBadge(pickedAt) : '') + escapeHtml(result.title || 'Без названия') + '</div>' +
         '<div class="search-result-meta">' +
         '<span class="search-result-meta-tracker">' + escapeHtml(trackerDisplay) + '</span>' + dot +
-        '<span class="search-result-meta-year">' + (result.released || 'N/A') + ' (' + (result.createTime ? new Date(result.createTime).toLocaleDateString() : 'N/A') + ')</span>' + dot +
+        '<span class="search-result-meta-year">' + (result.released || 'N/A') + ' (' + formatResultDate(result.createTime) + ')</span>' + dot +
         '<span class="search-result-meta-type">' + ((result.types && result.types.indexOf('tv') !== -1) ? 'Сериал' : 'Фильм') + ' / ' + (result.quality || 'N/A') + 'p</span>' +
         '</div>' +
         buildMediaRow(result) +

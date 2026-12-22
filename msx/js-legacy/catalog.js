@@ -1986,16 +1986,17 @@ function loadPersonCatalog(personId, personName) {
 }
 function showPersonCatalog(personId, personName) {
   abortCatalogRequests();
-  if (typeof hideCatalogDetailView === 'function') hideCatalogDetailView();
+  if (typeof hideCatalogDetailView === 'function') hideCatalogDetailView(true);
   var dvEl = getEl('detail-view');
   if (dvEl) dvEl.classList.remove('torrent-detail-mode');
   var mcEl = getEl('main-container');
   if (mcEl) mcEl.style.pointerEvents = 'auto';
   if (typeof Animations !== 'undefined' && typeof Animations.animateDetailHide === 'function') {
-    Animations.animateDetailHide();
+    Animations.animateDetailHide(dropCatalogDetailLayout);
   } else {
     var dv = getEl('detail-view');
     if (dv) dv.style.display = 'none';
+    dropCatalogDetailLayout();
   }
   var samePerson = catalogState.person && String(catalogState.person.id) === String(personId);
   if (!samePerson) {
@@ -4155,9 +4156,9 @@ var userRatingsUnavailable = false;
 var USER_RATINGS_SEEN_KEY = 'tsUserRatingsSeen';
 var userRatingsSeen = function () {
   try {
-    return localStorage.getItem(USER_RATINGS_SEEN_KEY) === '1';
+    return localStorage.getItem(USER_RATINGS_SEEN_KEY) !== '0';
   } catch (e) {
-    return false;
+    return true;
   }
 }();
 var userRatingsCache = {};
@@ -4236,7 +4237,7 @@ function rememberUserRatingsSeen(seen) {
   if (userRatingsSeen === seen) return;
   userRatingsSeen = seen;
   try {
-    if (seen) localStorage.setItem(USER_RATINGS_SEEN_KEY, '1');else localStorage.removeItem(USER_RATINGS_SEEN_KEY);
+    localStorage.setItem(USER_RATINGS_SEEN_KEY, seen ? '1' : '0');
   } catch (e) {}
 }
 function reserveUserRatings(row) {
@@ -6281,11 +6282,12 @@ function exitDetailForSectionNav(btnId) {
   }
   clearDetailReturnPath();
   stopTrailerBackground();
-  hideCatalogDetailView();
+  hideCatalogDetailView(true);
   if (typeof Animations !== 'undefined' && typeof Animations.animateDetailHide === 'function') {
-    Animations.animateDetailHide();
+    Animations.animateDetailHide(dropCatalogDetailLayout);
   } else if (dv) {
     dv.style.display = 'none';
+    dropCatalogDetailLayout();
   }
   if (dv) dv.style.pointerEvents = 'none';
   if (mc) mc.style.pointerEvents = 'auto';
@@ -6329,12 +6331,16 @@ window.exitDetailForSectionNav = exitDetailForSectionNav;
 window.dropDetailUnderOverlay = dropDetailUnderOverlay;
 window.detailTopbarNavigate = detailTopbarNavigate;
 window.restoreDetailAfterOverlay = restoreDetailAfterOverlay;
-function hideCatalogDetailView() {
+function dropCatalogDetailLayout() {
+  var dv = getEl('detail-view');
+  if (dv) dv.classList.remove('catalog-detail-mode');
+}
+function hideCatalogDetailView(keepLayout) {
   var dv = getEl('detail-view');
   if (!dv) return;
   stopTrailerBackground();
   if (window.BestTorrents) BestTorrents.leave();
-  dv.classList.remove('catalog-detail-mode');
+  if (!keepLayout) dv.classList.remove('catalog-detail-mode');
   dv.style.backgroundImage = '';
   var se = getEl('detail-title-subtitle');
   if (se) se.textContent = '';

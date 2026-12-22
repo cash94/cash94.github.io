@@ -6313,12 +6313,19 @@ function buildMediaRow(result) {
   if (!chips) return '';
   return '<div class="search-result-media-row">' + chips + '</div>';
 }
+function formatResultDate(value) {
+  var d = value ? new Date(value) : null;
+  if (!d || isNaN(d.getTime())) return 'N/A';
+  var day = d.getDate(),
+    month = d.getMonth() + 1;
+  return (day < 10 ? '0' : '') + day + '.' + (month < 10 ? '0' : '') + month + '.' + d.getFullYear();
+}
 function buildSearchResultMarkup(result, index) {
   var hash = extractHashFromMagnet(result.magnet);
   var trackerDisplay = result.tracker || 'Unknown';
   var pickedAt = SearchPicks.pickedAt(hash);
   var dot = '<span class="search-result-dot">·</span><wbr>';
-  return '<div class="search-result-item' + (pickedAt ? ' search-result-picked' : '') + '" data-index="' + index + '">' + '<div class="search-result-info">' + '<div class="search-result-title">' + (pickedAt ? buildPickedBadge(pickedAt) : '') + escapeHtml(result.title || 'Без названия') + '</div>' + '<div class="search-result-meta">' + '<span class="search-result-meta-tracker">' + escapeHtml(trackerDisplay) + '</span>' + dot + '<span class="search-result-meta-year">' + (result.released || 'N/A') + ' (' + (result.createTime ? new Date(result.createTime).toLocaleDateString() : 'N/A') + ')</span>' + dot + '<span class="search-result-meta-type">' + (result.types && result.types.indexOf('tv') !== -1 ? 'Сериал' : 'Фильм') + ' / ' + (result.quality || 'N/A') + 'p</span>' + '</div>' + buildMediaRow(result) + '</div>' + '<div class="search-result-stats">' + '<div class="search-result-size">' + escapeHtml(result.sizeName || formatBytes(result.size)) + '</div>' + '<div class="search-result-peers">' + '<span class="search-result-sid"><i class="fi fi-rr-arrow-small-up"></i>' + (result.sid !== undefined ? result.sid : 0) + '</span>' + '<span class="search-result-pir"><i class="fi fi-rr-arrow-small-down"></i>' + (result.pir !== undefined ? result.pir : 0) + '</span>' + '</div>' + '</div>' + '<button class="search-result-play" data-hash="' + hash + '" data-magnet="' + escapeAttr(result.magnet) + '" data-index="' + index + '" ' + (!hash ? 'disabled' : '') + '>' + (hash ? '▶' : '❌ Нет hash') + '</button>' + '</div>';
+  return '<div class="search-result-item' + (pickedAt ? ' search-result-picked' : '') + '" data-index="' + index + '">' + '<div class="search-result-info">' + '<div class="search-result-title">' + (pickedAt ? buildPickedBadge(pickedAt) : '') + escapeHtml(result.title || 'Без названия') + '</div>' + '<div class="search-result-meta">' + '<span class="search-result-meta-tracker">' + escapeHtml(trackerDisplay) + '</span>' + dot + '<span class="search-result-meta-year">' + (result.released || 'N/A') + ' (' + formatResultDate(result.createTime) + ')</span>' + dot + '<span class="search-result-meta-type">' + (result.types && result.types.indexOf('tv') !== -1 ? 'Сериал' : 'Фильм') + ' / ' + (result.quality || 'N/A') + 'p</span>' + '</div>' + buildMediaRow(result) + '</div>' + '<div class="search-result-stats">' + '<div class="search-result-size">' + escapeHtml(result.sizeName || formatBytes(result.size)) + '</div>' + '<div class="search-result-peers">' + '<span class="search-result-sid"><i class="fi fi-rr-arrow-small-up"></i>' + (result.sid !== undefined ? result.sid : 0) + '</span>' + '<span class="search-result-pir"><i class="fi fi-rr-arrow-small-down"></i>' + (result.pir !== undefined ? result.pir : 0) + '</span>' + '</div>' + '</div>' + '<button class="search-result-play" data-hash="' + hash + '" data-magnet="' + escapeAttr(result.magnet) + '" data-index="' + index + '" ' + (!hash ? 'disabled' : '') + '>' + (hash ? '▶' : '❌ Нет hash') + '</button>' + '</div>';
 }
 var SEARCH_OFFSCREEN_CLASS = 'search-offscreen';
 var SEARCH_VISIBILITY_WINDOW_ROWS = 5;
