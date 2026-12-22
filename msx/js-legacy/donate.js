@@ -30,6 +30,8 @@ var DONATE_SWIPE_ANIM_MS = 200;
 function setupDonateSwipe(panel, backdrop) {
   if (!panel) return;
   var drag = null;
+  var settleTimer = null;
+  var closing = false;
   function setOffset(dy, animate) {
     var t = animate ? 'transform ' + DONATE_SWIPE_ANIM_MS + 'ms ease-out' : 'none';
     panel.style.webkitTransition = animate ? '-webkit-' + t : 'none';
@@ -49,6 +51,12 @@ function setupDonateSwipe(panel, backdrop) {
   }
   panel.addEventListener('touchstart', function (e) {
     drag = null;
+    if (closing) return;
+    if (settleTimer) {
+      clearTimeout(settleTimer);
+      settleTimer = null;
+      clearOffset();
+    }
     if (!e.touches || e.touches.length !== 1) return;
     if (!(window.matchMedia && window.matchMedia(DONATE_SHEET_MQ).matches)) return;
     var onHandle = !!(e.target && e.target.closest && e.target.closest('.donate-handle'));
@@ -97,15 +105,22 @@ function setupDonateSwipe(panel, backdrop) {
     drag = null;
     if (!d || !d.active) return;
     var h = panel.offsetHeight || 1;
+    if (Date.now() - d.lastAt > 100) d.v = 0;
     if (d.dy > h * DONATE_SWIPE_CLOSE_SHARE || d.v > DONATE_SWIPE_FLICK_PX_MS && d.dy > DONATE_SWIPE_START_PX) {
       setOffset(h, true);
-      setTimeout(function () {
+      closing = true;
+      settleTimer = setTimeout(function () {
+        settleTimer = null;
+        closing = false;
         closeDonateOverlay();
         clearOffset();
       }, DONATE_SWIPE_ANIM_MS);
     } else {
       setOffset(0, true);
-      setTimeout(clearOffset, DONATE_SWIPE_ANIM_MS);
+      settleTimer = setTimeout(function () {
+        settleTimer = null;
+        clearOffset();
+      }, DONATE_SWIPE_ANIM_MS);
     }
   }
   panel.addEventListener('touchend', finish, {

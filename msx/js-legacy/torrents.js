@@ -2023,6 +2023,17 @@ function monoServerPreloadPos() {
 }
 window.monoServerPreloadPos = monoServerPreloadPos;
 var MONOSERVER_TITLE_TAG = '[TorrStream]';
+var LAMPA_TITLE_TAG = '[LAMPA]';
+function applyLampaMeta(t) {
+  if (t.tmdbId || typeof t.data !== 'string' || t.data.indexOf('"lampa"') === -1) return;
+  try {
+    var data = JSON.parse(t.data);
+    var m = data && data.lampa && data.movie;
+    if (!m || !(Number(m.id) > 0) || m.source && m.source !== 'tmdb' && m.source !== 'cub') return;
+    t.tmdbId = String(m.id);
+    if (!t.media_type) t.media_type = m.name || m.original_name || m.first_air_date || m.number_of_seasons ? 'tv' : 'movie';
+  } catch (e) {}
+}
 function normalizeServerTorrents(list) {
   if (!Array.isArray(list)) return [];
   for (var i = 0; i < list.length; i++) {
@@ -2031,8 +2042,9 @@ function normalizeServerTorrents(list) {
     if (t.tmdb_id && !t.tmdbId) t.tmdbId = String(t.tmdb_id);
     if (t.tmdb_id && !t.media_type && (t.category === 'tv' || t.category === 'movie')) t.media_type = t.category;
     if (!Array.isArray(t.seasons)) delete t.seasons;
+    applyLampaMeta(t);
     var title = String(t.title || '');
-    if (title.indexOf(MONOSERVER_TITLE_TAG) === 0) t.title = title.slice(MONOSERVER_TITLE_TAG.length).trim();
+    if (title.indexOf(MONOSERVER_TITLE_TAG) === 0) t.title = title.slice(MONOSERVER_TITLE_TAG.length).trim();else if (title.indexOf(LAMPA_TITLE_TAG) === 0) t.title = title.slice(LAMPA_TITLE_TAG.length).trim();
   }
   return list;
 }
@@ -6305,7 +6317,7 @@ function buildSearchResultMarkup(result, index) {
   var hash = extractHashFromMagnet(result.magnet);
   var trackerDisplay = result.tracker || 'Unknown';
   var pickedAt = SearchPicks.pickedAt(hash);
-  var dot = '<span class="search-result-dot">·</span>';
+  var dot = '<span class="search-result-dot">·</span><wbr>';
   return '<div class="search-result-item' + (pickedAt ? ' search-result-picked' : '') + '" data-index="' + index + '">' + '<div class="search-result-info">' + '<div class="search-result-title">' + (pickedAt ? buildPickedBadge(pickedAt) : '') + escapeHtml(result.title || 'Без названия') + '</div>' + '<div class="search-result-meta">' + '<span class="search-result-meta-tracker">' + escapeHtml(trackerDisplay) + '</span>' + dot + '<span class="search-result-meta-year">' + (result.released || 'N/A') + ' (' + (result.createTime ? new Date(result.createTime).toLocaleDateString() : 'N/A') + ')</span>' + dot + '<span class="search-result-meta-type">' + (result.types && result.types.indexOf('tv') !== -1 ? 'Сериал' : 'Фильм') + ' / ' + (result.quality || 'N/A') + 'p</span>' + '</div>' + buildMediaRow(result) + '</div>' + '<div class="search-result-stats">' + '<div class="search-result-size">' + escapeHtml(result.sizeName || formatBytes(result.size)) + '</div>' + '<div class="search-result-peers">' + '<span class="search-result-sid"><i class="fi fi-rr-arrow-small-up"></i>' + (result.sid !== undefined ? result.sid : 0) + '</span>' + '<span class="search-result-pir"><i class="fi fi-rr-arrow-small-down"></i>' + (result.pir !== undefined ? result.pir : 0) + '</span>' + '</div>' + '</div>' + '<button class="search-result-play" data-hash="' + hash + '" data-magnet="' + escapeAttr(result.magnet) + '" data-index="' + index + '" ' + (!hash ? 'disabled' : '') + '>' + (hash ? '▶' : '❌ Нет hash') + '</button>' + '</div>';
 }
 var SEARCH_OFFSCREEN_CLASS = 'search-offscreen';

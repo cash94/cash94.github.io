@@ -13,7 +13,7 @@
     src: url("https://cash94.github.io/msx/fonts/uicons-regular-rounded.woff2") format("woff2"),
     url("https://cash94.github.io/msx/fonts/uicons-regular-rounded.woff") format("woff"),
     url("https://cash94.github.io/msx/fonts/uicons-regular-rounded.eot#iefix") format("embedded-opentype");
-    font-display: swap;
+    font-display: block;
 }
     i[class^="fi-rr-"]:before, i[class*=" fi-rr-"]:before, span[class^="fi-rr-"]:before, span[class*="fi-rr-"]:before {
 font-family: uicons-regular-rounded !important;

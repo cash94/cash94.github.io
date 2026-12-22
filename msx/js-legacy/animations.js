@@ -113,7 +113,7 @@ var Animations = function () {
       }
     };
     el._fadeHandle = handle;
-    void el.offsetWidth;
+    if (window.getComputedStyle) window.getComputedStyle(el).opacity;else void el.offsetWidth;
     el.style.transition = 'opacity ' + duration + 's ' + (ease || 'ease');
     el.style.opacity = String(toOpacity);
     if (el.addEventListener) el.addEventListener('transitionend', onTransitionEnd, false);

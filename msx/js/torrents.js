@@ -2143,6 +2143,24 @@ window.monoServerPreloadPos = monoServerPreloadPos;
 // Метка в названии торрента, добавленного из TorrStream в MonoServer: её видно
 // в других клиентах и в веб-интерфейсе сервера, а TorrStream её снимает
 var MONOSERVER_TITLE_TAG = '[TorrStream]';
+var LAMPA_TITLE_TAG = '[LAMPA]';
+
+/**
+ * Раздача, добавленная из Lampa: id TMDB лежит не в названии, а в torrent.data
+ * ({"lampa":true,"movie":{…}}). Без него карточка оставалась чёрной — без
+ * описания, фона и логотипа. Ставим те же поля, что присылает MonoServer
+ */
+function applyLampaMeta(t) {
+    if (t.tmdbId || typeof t.data !== 'string' || t.data.indexOf('"lampa"') === -1) return;
+    try {
+        var data = JSON.parse(t.data);
+        var m = data && data.lampa && data.movie;
+        // У карточек из других источников Lampa id не от TMDB
+        if (!m || !(Number(m.id) > 0) || (m.source && m.source !== 'tmdb' && m.source !== 'cub')) return;
+        t.tmdbId = String(m.id);
+        if (!t.media_type) t.media_type = (m.name || m.original_name || m.first_air_date || m.number_of_seasons) ? 'tv' : 'movie';
+    } catch (e) { }
+}
 
 /**
  * Список с сервера — к виду, который читает весь фронтенд: у MonoServer
@@ -2161,8 +2179,10 @@ function normalizeServerTorrents(list) {
         // TorrStream сам прислал при добавлении (movie / tv)
         if (t.tmdb_id && !t.media_type && (t.category === 'tv' || t.category === 'movie')) t.media_type = t.category;
         if (!Array.isArray(t.seasons)) delete t.seasons;
+        applyLampaMeta(t);
         var title = String(t.title || '');
         if (title.indexOf(MONOSERVER_TITLE_TAG) === 0) t.title = title.slice(MONOSERVER_TITLE_TAG.length).trim();
+        else if (title.indexOf(LAMPA_TITLE_TAG) === 0) t.title = title.slice(LAMPA_TITLE_TAG.length).trim();
     }
     return list;
 }
@@ -7639,7 +7659,9 @@ function buildSearchResultMarkup(result, index) {
     var hash = extractHashFromMagnet(result.magnet);
     var trackerDisplay = result.tracker || 'Unknown';
     var pickedAt = SearchPicks.pickedAt(hash);
-    var dot = '<span class="search-result-dot">·</span>';
+    // <wbr> — строка переносится после точки: без него на телефоне рвался
+    // список трекеров, а точка оставалась висеть в начале следующей строки
+    var dot = '<span class="search-result-dot">·</span><wbr>';
 
     return '<div class="search-result-item' + (pickedAt ? ' search-result-picked' : '') + '" data-index="' + index + '">' +
         '<div class="search-result-info">' +

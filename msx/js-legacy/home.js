@@ -3990,6 +3990,12 @@
         layoutHome();
       }, 150);
     });
+    if (document.fonts && document.fonts.addEventListener) {
+      document.fonts.addEventListener('loadingdone', function () {
+        invalidateHeroTop();
+        if (homeState.built && isHomeVisible()) layoutHome();
+      });
+    }
   }
   function scheduleFocusAfterOverlay() {
     setTimeout(function () {

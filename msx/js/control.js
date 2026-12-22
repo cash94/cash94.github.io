@@ -512,7 +512,9 @@ function startTitleMarquee(el) {
     if (!box) return;
     var span = box.firstElementChild;
     if (!span) return;                      // старая разметка без span
-    var overflow = span.scrollWidth - box.clientWidth;
+    // Меряем по рамке, а не по span: до запуска он строчный (иначе не
+    // ставится многоточие), а у строчного элемента scrollWidth всегда 0
+    var overflow = box.scrollWidth - box.clientWidth;
     if (overflow <= 4) return;              // помещается целиком
     box.style.setProperty('--mq-shift', -(overflow + 4) + 'px');
     box.style.setProperty('--mq-dur', Math.min(20, Math.max(6, (overflow + 4) / 30 * 2 + 3)).toFixed(1) + 's');
@@ -4289,8 +4291,11 @@ function setScrollXImmediate(container, left) {
     clearPendingScroll(container, '_navPendX');
     // Жест перебивает твин навигации, иначе тот продолжит тянуть к своей цели
     if (isTxScroller(container)) {
-        // scrollLeft браузер обрезает по краям сам, transform — нет
-        txApply(container, Math.max(0, Math.min(getMaxScrollX(container), left)), 0);
+        // scrollLeft браузер обрезает по краям сам, transform — нет.
+        // В начало ленты (карточка открывается, resetDetailRowScroll) правый край
+        // не нужен: getMaxScrollX меряет плитки, и посреди сборки карточки это
+        // две лишние раскладки — на слабом ТВ до 200 мс
+        txApply(container, left <= 0 ? 0 : Math.max(0, Math.min(getMaxScrollX(container), left)), 0);
         return;
     }
     if (typeof Animations !== 'undefined' && Animations.stopScrollTween) {

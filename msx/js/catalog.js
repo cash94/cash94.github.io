@@ -1847,7 +1847,9 @@ function syncFavoriteButton(item) {
 
     var active = FavoritesDB.has(item.id, item.media_type || 'movie');
     var icon = btn.querySelector('.favorite-btn-icon');
-    if (icon) icon.textContent = active ? '★' : '☆';
+    // Пустая звезда — та же ★ контуром (styles.css). ☆ нет в наших шрифтах, и
+    // поиск запасного системного стоил рывка при первом открытии карточки
+    if (icon) icon.textContent = '★';
     btn.classList.toggle('is-favorite', active);
     btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     btn.classList.remove('hidden');
@@ -5194,20 +5196,30 @@ function renderCinemaLogo(item, src) {
 
     var queue = _detailBackdropQueue(url);
     var at = 0;
-    name.style.visibility = 'hidden';
+    // Рамка логотипа — жёсткого размера (styles.css), поэтому место под него
+    // занимаем сразу: раньше его держало невидимое название, оно ниже, и по
+    // приходу картинки шапка вырастала, а кнопки и описание прыгали вниз
+    img.style.visibility = 'hidden';
+    img.classList.remove('hidden');
+    name.classList.add('hidden');
+    function showName() {
+        img.classList.add('hidden');
+        name.classList.remove('hidden');
+    }
     var timer = setTimeout(function () {
-        if (mine === cinemaLogoGen) name.style.visibility = '';
+        if (mine === cinemaLogoGen) showName();
     }, CINEMA_LOGO_WAIT_MS);
 
     function next() {
         if (mine !== cinemaLogoGen) return;
-        if (at >= queue.length) { clearTimeout(timer); name.style.visibility = ''; return; }
+        if (at >= queue.length) { clearTimeout(timer); showName(); return; }
         img.src = queue[at++];
     }
     img.onload = function () {
         if (mine !== cinemaLogoGen) return;
         if (!img.naturalWidth) { next(); return; }
         clearTimeout(timer);
+        img.style.visibility = '';
         img.classList.remove('hidden');
         name.classList.add('hidden');
     };
@@ -5352,6 +5364,12 @@ var USER_RATING_KINDS = [
     { id: 'poo', title: 'Какашка', path: 'M12 2.5c.7 1.1.5 2.1-.3 2.8 2.3.1 3.9 1.3 3.9 2.9 0 .3 0 .5-.1.8 1.6.4 2.7 1.6 2.7 3 0 .4-.1.8-.3 1.1 1.9.4 3.2 1.8 3.2 3.4 0 2.1-2.1 3.8-4.6 3.8H7.5c-2.5 0-4.6-1.7-4.6-3.8 0-1.6 1.3-3 3.2-3.4-.2-.3-.3-.7-.3-1.1 0-1.4 1.1-2.6 2.7-3-.1-.3-.1-.5-.1-.8 0-1.4 1.3-2.5 3.1-2.8.5-.7.6-1.6.5-2.9z' }
 ];
 var userRatingsUnavailable = false;   // 404 / 501: модуля нет или сервер старый
+// Модуль на этом сервере уже отвечал — место под строку держим сразу, до ответа:
+// иначе она появлялась в уже показанной карточке и поднимала название вверх
+var USER_RATINGS_SEEN_KEY = 'tsUserRatingsSeen';
+var userRatingsSeen = (function () {
+    try { return localStorage.getItem(USER_RATINGS_SEEN_KEY) === '1'; } catch (e) { return false; }
+})();
 var userRatingsCache = {};            // «type_id» → ответ сервера
 var userRatingsKey = null;            // карточка, для которой показан блок
 var userRatingsBusy = false;          // голос в пути — второй клик не шлём
@@ -5465,7 +5483,29 @@ function refreshCinemaRatings() {
     updateCinemaScoreVisibility();
 }
 
+function rememberUserRatingsSeen(seen) {
+    if (userRatingsSeen === seen) return;
+    userRatingsSeen = seen;
+    try {
+        if (seen) localStorage.setItem(USER_RATINGS_SEEN_KEY, '1');
+        else localStorage.removeItem(USER_RATINGS_SEEN_KEY);
+    } catch (e) { }
+}
+
+/** Ответа ещё нет: строка на месте, цифры прошлой карточки не показываем */
+function reserveUserRatings(row) {
+    var btns = row.querySelectorAll('.catalog-user-rating-btn');
+    for (var i = 0; i < btns.length; i++) {
+        btns[i].querySelector('.catalog-user-rating-count').textContent = '0';
+        btns[i].classList.remove('is-mine');
+    }
+    row.classList.remove('is-voted');
+    row.classList.add('is-pending');
+    setUserRatingsVisible(row, true);
+}
+
 function paintUserRatings(row, data) {
+    row.classList.remove('is-pending');
     var btns = row.querySelectorAll('.catalog-user-rating-btn');
     for (var i = 0; i < btns.length; i++) {
         var id = btns[i].getAttribute('data-rating');
@@ -5481,19 +5521,24 @@ function paintUserRatings(row, data) {
 function loadUserRatings(key, type, id) {
     var url = '/api/user-ratings?type=' + encodeURIComponent(type) + '&id=' + encodeURIComponent(id);
     fetch(url, { headers: userRatingsHeaders() }).then(function (resp) {
-        if (resp.status === 404 || resp.status === 501) { userRatingsUnavailable = true; return null; }
+        if (resp.status === 404 || resp.status === 501) { userRatingsUnavailable = true; rememberUserRatingsSeen(false); return null; }
         return resp.ok ? resp.json() : null;
     }).then(function (data) {
         var row = getEl('catalog-user-ratings');
         if (!row) return;
         if (!data || !data.success) {
-            if (userRatingsUnavailable) setUserRatingsVisible(row, false);
+            if (userRatingsUnavailable || (userRatingsKey === key && !userRatingsCache[key])) setUserRatingsVisible(row, false);
             return;
         }
+        rememberUserRatingsSeen(true);
         userRatingsCache[key] = data;
         // Пока ждали, могли открыть другую карточку
         if (userRatingsKey === key) paintUserRatings(row, data);
-    })['catch'](function () { });
+    })['catch'](function () {
+        // Сети нет — место под строку не держим
+        var row = getEl('catalog-user-ratings');
+        if (row && userRatingsKey === key && !userRatingsCache[key]) setUserRatingsVisible(row, false);
+    });
 }
 
 /** Показать оценки карточки (зовёт renderCinemaScore на каждое открытие) */
@@ -5508,6 +5553,7 @@ function renderUserRatings(type, id) {
         row.setAttribute('data-id', String(id));
         // Из кэша — сразу, а свежие счётчики догрузятся: голосуют и другие
         if (userRatingsCache[key]) paintUserRatings(row, userRatingsCache[key]);
+        else if (userRatingsSeen) reserveUserRatings(row);
         else setUserRatingsVisible(row, false);
     }
     loadUserRatings(key, type, id);

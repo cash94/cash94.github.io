@@ -282,7 +282,7 @@ function startTitleMarquee(el) {
   if (!box) return;
   var span = box.firstElementChild;
   if (!span) return;
-  var overflow = span.scrollWidth - box.clientWidth;
+  var overflow = box.scrollWidth - box.clientWidth;
   if (overflow <= 4) return;
   box.style.setProperty('--mq-shift', -(overflow + 4) + 'px');
   box.style.setProperty('--mq-dur', Math.min(20, Math.max(6, (overflow + 4) / 30 * 2 + 3)).toFixed(1) + 's');
@@ -3748,7 +3748,7 @@ function setScrollXImmediate(container, left) {
   if (!container) return;
   clearPendingScroll(container, '_navPendX');
   if (isTxScroller(container)) {
-    txApply(container, Math.max(0, Math.min(getMaxScrollX(container), left)), 0);
+    txApply(container, left <= 0 ? 0 : Math.max(0, Math.min(getMaxScrollX(container), left)), 0);
     return;
   }
   if (typeof Animations !== 'undefined' && Animations.stopScrollTween) {

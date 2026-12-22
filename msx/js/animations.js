@@ -177,8 +177,11 @@ var Animations = (function () {
         el._fadeHandle = handle;
 
         // Начальное значение должно попасть в стиль до включения перехода,
-        // иначе браузер сразу применит конечное. offsetWidth форсирует пересчёт.
-        void el.offsetWidth;
+        // иначе браузер сразу применит конечное. Хватает пересчёта стилей:
+        // offsetWidth вдобавок заставлял разложить весь экран прямо в обработчике
+        // нажатия, а раскладка всё равно будет в этом же кадре.
+        if (window.getComputedStyle) window.getComputedStyle(el).opacity;
+        else void el.offsetWidth;
 
         el.style.transition = 'opacity ' + duration + 's ' + (ease || 'ease');
         el.style.opacity = String(toOpacity);

@@ -13,7 +13,7 @@
     src: url("https://cash94.github.io/msx/fonts/uicons-thin-rounded.woff2") format("woff2"),
     url("https://cash94.github.io/msx/fonts/uicons-thin-rounded.woff") format("woff"),
     url("https://cash94.github.io/msx/fonts/uicons-thin-rounded.eot#iefix") format("embedded-opentype");
-    font-display: swap;
+    font-display: block;
 }
     i[class^="fi-tr-"]:before, i[class*=" fi-tr-"]:before, span[class^="fi-tr-"]:before, span[class*="fi-tr-"]:before {
 font-family: uicons-thin-rounded !important;

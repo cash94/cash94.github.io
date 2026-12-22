@@ -5054,6 +5054,16 @@
                 layoutHome();
             }, 150);
         });
+
+        // Шапку мерили ещё запасным шрифтом, с Inter она выше на пару пикселей.
+        // Без пересчёта замер оставался старым до первого возврата из карточки,
+        // и там все плитки меняли размер — вся главная раскладывалась заново
+        if (document.fonts && document.fonts.addEventListener) {
+            document.fonts.addEventListener('loadingdone', function () {
+                invalidateHeroTop();
+                if (homeState.built && isHomeVisible()) layoutHome();
+            });
+        }
     }
 
     /** Оверлей закрылся — если под ним главная и фокус потерян, возвращаем его */

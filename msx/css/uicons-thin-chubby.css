@@ -13,7 +13,7 @@
     src: url("https://cash94.github.io/msx/fonts/uicons-thin-chubby.woff2") format("woff2"),
     url("https://cash94.github.io/msx/fonts/uicons-thin-chubby.woff") format("woff"),
     url("https://cash94.github.io/msx/fonts/uicons-thin-chubby.eot#iefix") format("embedded-opentype");
-    font-display: swap;
+    font-display: block;
 }
     i[class^="fi-tc-"]:before, i[class*=" fi-tc-"]:before, span[class^="fi-tc-"]:before, span[class*="fi-tc-"]:before {
 font-family: uicons-thin-chubby !important;

@@ -1127,8 +1127,10 @@ textarea {
   text-overflow: ellipsis;
 }
 
+/* Строчный: внутри inline-block многоточие не ставится, название обрывалось
+   на полубукве. Блоком он становится только на время бегущей строки */
 .card-modern .torrent-title>span {
-  display: inline-block;
+  display: inline;
 }
 
 /* ── Сетка категории: редизайн по макету в Figma («Сетка категории») ──────
@@ -1239,7 +1241,7 @@ textarea {
    раскладки; сдвиг и длительность ставит applyTitleMarquee() в control.js,
    и только для элемента под фокусом. */
 .marquee-text>span {
-  display: inline-block;
+  display: inline;
 }
 
 .focused .marquee-text.marquee {
@@ -1247,6 +1249,7 @@ textarea {
 }
 
 .focused .marquee-text.marquee>span {
+  display: inline-block;
   animation: title-marquee var(--mq-dur, 8s) linear 0.85s infinite;
 }
 
@@ -4893,6 +4896,12 @@ html.tizen-avplay #video-player {
 .catalog-favorite-btn .favorite-btn-icon {
   font-size: 1.15em;
   line-height: 1;
+}
+
+/* Не в избранном — контур вместо заливки, цвет берётся от кнопки */
+.catalog-favorite-btn:not(.is-favorite) .favorite-btn-icon {
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 0.09em currentColor;
 }
 
 .catalog-favorite-btn.is-favorite .favorite-btn-icon {
@@ -10909,15 +10918,17 @@ html.apple-device {
 }
 
 /* ---- Кнопки — как на карточке фильма ---- */
+/* 12px снизу у каждой кнопки: на телефоне они переносятся на вторую строку
+   и без отступа слипались. Вместе с отступом ряда — прежние 16px */
 #config-screen .action-row {
   display: flex;
   flex-wrap: wrap;
   gap: 0;
-  margin: 0 0 16px;
+  margin: 0 0 4px;
 }
 
 #config-screen .action-row > * {
-  margin: 0 12px 0 0;
+  margin: 0 12px 12px 0;
 }
 
 #config-screen .action-row > *:last-child {
@@ -16525,6 +16536,12 @@ html.apple-tv-ui #loading-player-overlay {
   color: #000;
 }
 
+/* Счётчики ещё едут с сервера (catalog.js, reserveUserRatings): место под
+   строку уже занято, а чужих цифр не показываем */
+.catalog-user-ratings.is-pending .catalog-user-rating-count {
+  visibility: hidden;
+}
+
 /* Вход в карточку: строка оценок — вместе с остальным (detail-entering выше) */
 #detail-view.catalog-detail-mode.detail-cinema.detail-entering .catalog-user-ratings {
   opacity: 0;
@@ -16583,6 +16600,30 @@ html.apple-tv-ui #loading-player-overlay {
 
 #detail-view.catalog-detail-mode.detail-cinema .detail-cinema-head > .detail-cinema-score {
   margin-bottom: calc(var(--cs) * 0.65);
+}
+
+/* Телефон книжно: оценки — всегда своей строкой. КП и IMDb приходят уже после
+   показа, в строку к сведениям не влезают и переносились — карточка прыгала
+   вниз на ряд. Кнопки оценок зрителей ниже 44px: область касания растим
+   невидимой накладкой, раскладку не трогаем */
+@media screen and (max-width: 600px) and (orientation: portrait) {
+  #detail-view.catalog-detail-mode.detail-cinema .detail-cinema-head > .detail-cinema-score {
+    display: -webkit-flex !important;
+    display: flex !important;
+  }
+
+  #detail-view.catalog-detail-mode.detail-cinema .catalog-user-rating-btn {
+    position: relative;
+  }
+
+  #detail-view.catalog-detail-mode.detail-cinema .catalog-user-rating-btn::before {
+    content: "";
+    position: absolute;
+    top: -8px;
+    right: 0;
+    bottom: -8px;
+    left: 0;
+  }
 }
 
 /* Телефон боком: сведения и группа оценок не влезли в одну строку
