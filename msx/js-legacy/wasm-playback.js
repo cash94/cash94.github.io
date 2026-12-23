@@ -487,6 +487,7 @@ var WasmPlayback = function () {
       encode: st.encode,
       opusLevel: st.opusLevel,
       dtsToAc3: st.dtsToAc3,
+      stereo: !!st.opts.stereo,
       split: st.split,
       parallel: parallelWanted(),
       pace: location.search.indexOf('wasm=nopace') === -1,
@@ -1244,6 +1245,15 @@ var WasmPlayback = function () {
     s.video.currentTime = t;
     return true;
   }
+  function setStereo(value) {
+    if (!s || !s.worker) return false;
+    if (!!s.opts.stereo === !!value) return true;
+    s.opts.stereo = !!value;
+    restartAtPosition({
+      forceSplit: false
+    });
+    return true;
+  }
   var FREEZE_MS = 700;
   function frameCount(v) {
     try {
@@ -1760,6 +1770,7 @@ var WasmPlayback = function () {
     detach: detach,
     warm: warm,
     switchAudio: switchAudio,
+    setStereo: setStereo,
     active: function () {
       return !!s;
     },

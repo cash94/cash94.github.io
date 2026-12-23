@@ -601,6 +601,9 @@ var nativeAudio = {};
 // ПК (wasm-playback.js: pcNative): как есть — только то, что страница
 // проверила в MSE (nativeAudio), без правила COPY_OK «стерео — как есть»
 var nativeOnly = false;
+// Плагин Lampa, «Стерео 2.0»: на выходе не больше двух каналов — как есть только
+// моно и стерео, остальное сводим (downmixMatrix), и в AC3 тоже
+var stereoOut = false;
 
 function hex2(n) { return ('0' + (n & 255).toString(16)).slice(-2).toUpperCase(); }
 
@@ -764,6 +767,7 @@ async function open(m) {
   paceOn = m.pace !== false;
   nativeAudio = m.native || {};
   nativeOnly = !!m.nativeOnly;
+  stereoOut = !!m.stereo;
   lowMem = !!m.lowMem;
   poolOff = !!m.poolOff;
   // Запрашиваем Range до importScripts: холодная сеть работает, пока грузится LibAV.
@@ -979,6 +983,10 @@ async function setupAudio() {
     // AAC без настройки кодека (ADTS из TS) — только перекодировать
     copyAudio = (ch > 0 && ch <= 2 || !!nativeAudio[s.name]) && (s.name === 'mp3' || ex >= 2);
   }
+  if (copyAudio && stereoOut) {
+    var sch = libav.AVCodecParameters_ch_layout_nb_channels ? await libav.AVCodecParameters_ch_layout_nb_channels(s.codecpar) : s.channels || 0;
+    copyAudio = sch > 0 && sch <= 2;
+  }
   aTb = [s.time_base_num, s.time_base_den];
   if (copyAudio) {
     log('звук ' + s.name + ' — как есть, без перекодирования');
@@ -1042,7 +1050,8 @@ async function setupEncoder(fr) {
   // (7.1, 6.1, редкие маски) сводим в 5.1 (ac3Matrix)
   // FLAC и Opus — тоже стерео (у Opus 5.1 — другая раскладка, у FLAC 5.1 —
   // 3–4 Мбит/с при лимите MSE на звук в Chrome около 12 МБ)
-  var stereo = outCodec !== 'ac3';
+  // stereoOut — в стерео и AC3; моно и стерео кодер AC3 берёт как есть
+  var stereo = outCodec !== 'ac3' || (stereoOut && inChannels > 2);
   var channels = stereo ? 2 : inChannels;
   var layout = stereo ? 0x3 : inLayout;
   var mix = null;

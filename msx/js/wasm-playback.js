@@ -510,6 +510,8 @@ var WasmPlayback = (function () {
       nativeOnly: pcMode(),
       // VIDAA (dtsToAc3): что ТВ играет сам — как есть, остальное — в AC3 с каналами
       encode: st.encode, opusLevel: st.opusLevel, dtsToAc3: st.dtsToAc3,
+      // не больше двух каналов на выходе (setStereo; TorrStream не включает)
+      stereo: !!st.opts.stereo,
       // видео и звук отдельными потоками — в два SourceBuffer (см. splitWanted)
       split: st.split,
       // настройка «Читать файл двумя запросами» (проба): следующий кусок внахлёст
@@ -1170,6 +1172,19 @@ var WasmPlayback = (function () {
     return true;
   }
 
+  /**
+   * «Стерео 2.0» плагина Lampa (opts.stereo): включить или выключить на ходу.
+   * Кодек звука может смениться (AC3 5.1 как есть → AC3 2.0, AAC → FLAC) —
+   * воркер заново с того же места, как смена дорожки на VIDAA
+   */
+  function setStereo(value) {
+    if (!s || !s.worker) return false;
+    if (!!s.opts.stereo === !!value) return true;
+    s.opts.stereo = !!value;
+    restartAtPosition({ forceSplit: false });
+    return true;
+  }
+
   // ---------- фризы картинки ----------
   //
   // На Tizen 5.0 картинка замирала на секунду при буфере 20+ с — данных
@@ -1603,6 +1618,7 @@ var WasmPlayback = (function () {
     // открыта карточка (catalog.js, torrents.js) — воркер с libav.js заранее
     warm: warm,
     switchAudio: switchAudio,
+    setStereo: setStereo,
     active: function () { return !!s; },
     // ?wasm=dump: собранный fMP4 одним массивом (раздельный выход — track 'v' / 'a')
     dump: function (track) {

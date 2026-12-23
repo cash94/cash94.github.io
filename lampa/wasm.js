@@ -23,6 +23,10 @@
 // продолжается через WASM (toWasm). Субтитры-картинки (PGS, VobSub) воркер не
 // разбирает: они есть в списке, только если их показывает сам телевизор.
 //
+// «Стерео 2.0» — пункт в «Настройках» плеера (localStorage, STEREO_KEY): звук,
+// в котором больше двух каналов, играет WASM и сводит его в стерео, даже если
+// устройство умеет его само. Только файлы TorrServer со встроенным плеером.
+//
 // Метка MSE рядом с разрешением — видео идёт через WASM (MediaSource).
 //
 // Как устроен: решение принимается до запуска плеера (событие Player
@@ -33,7 +37,7 @@
 // Lampa), иначе Lampa играет файл своим плеером, как без плагина. На ПК, если
 // дорожки не узнать, — свой <video> напрямую и через 4 с показа проверка,
 // декодирует ли браузер звук. Склейка с воркером — msx/js/wasm-playback.js
-// TorrStream без изменений; глобальные функции TorrStream подставляем здесь.
+// TorrStream; глобальные функции TorrStream подставляем здесь.
 
 (function () {
   'use strict';
@@ -52,6 +56,8 @@
   var WASM_PROBE_TIMEOUT = 60000;
   // VIDAA OS, на которой Dolby Vision через MSE оставляем, если браузер его берёт
   var VIDAA_DV_MIN = 9.5;
+  // настройка «Стерео 2.0» в localStorage
+  var STEREO_KEY = 'ts_wasm_stereo';
 
   // звук, который браузер на ПК не играет
   var PC_AUDIO = /^(ac3|eac3|dts|dca|truehd|mlp)$/i;
@@ -128,6 +134,87 @@
     var p = '';
     try { p = Lampa.Storage.field('player_torrent'); } catch (e) { }
     return !p || rule.players.indexOf(p) !== -1;
+  }
+
+  // ---------- «Стерео 2.0» ----------
+
+  function stereoOn() {
+    try { return localStorage.getItem(STEREO_KEY) === 'true'; } catch (e) { return false; }
+  }
+
+  /** Дорожку надо сводить: каналов больше двух, а настройка включена */
+  function wantsStereo(t) { return !!t && t.channels > 2 && stereoOn(); }
+
+  /** Дорожка — для WASM: устройство её не играет или нужно стерео */
+  function needsWasm(t) { return rule.audio.test(t.codec) || wantsStereo(t); }
+
+  /** Файл, который сейчас открыт, если это наш случай (TorrServer, плеер Lampa) */
+  function playingFile() {
+    try {
+      var data = Lampa.Player.playdata();
+      return data && !data.iptv && innerPlayer() ? parseStream(data.url) : null;
+    } catch (e) { return null; }
+  }
+
+  function setStereo(value) {
+    try { localStorage.setItem(STEREO_KEY, value ? 'true' : 'false'); } catch (e) { }
+    log('стерео 2.0 — ' + (value ? 'включено' : 'выключено'));
+    guesses = {};
+    // уже через WASM: воркер заново с того же места. Выключили — файл остаётся
+    // в WASM до конца, следующий решается заново
+    if (WasmPlayback.active()) { WasmPlayback.setStereo(value); return; }
+    var info = playingFile();
+    if (!info || !value) return;
+    if (rule.tv) { if (view && view.audio && media[info.key]) leaveSurround(media[info.key]); return; }
+    // ПК, Android: играет плеер Lampa (или наш <video> напрямую)
+    function go() {
+      var now = playingFile(), m = media[info.key];
+      if (!now || now.key !== info.key || !stereoOn() || WasmPlayback.active()) return;
+      if (!m || !m.audio.length || !wantsStereo(m.audio[mainAudio(m)])) return;
+      var v = Lampa.PlayerVideo.video();
+      startAt = { key: info.key, time: v && v.currentTime > 0 ? v.currentTime : 0 };
+      reopen('wasm', {});
+    }
+    if (media[info.key]) go();
+    else probeWasm(info, function (m) { if (m) { remember(info.key, m); go(); } });
+  }
+
+  /** Телевизор играет многоканальную дорожку, а нужно стерео — продолжить через WASM */
+  function leaveSurround(m) {
+    if (!view || view.mode !== 'native' || !view.audio || broken[view.info.key]) return false;
+    var cur = selectedIn(view.audio.list), i = cur ? view.audio.list.indexOf(cur) : -1;
+    if (!wantsStereo(m.audio[i])) return false;
+    toWasm(i);
+    return true;
+  }
+
+  /** Пункт в «Настройках» плеера: в списке Lampa рядом «Размер» и «Скорость» */
+  function onSelectOpen(e) {
+    var items = e && e.active && e.active.items, at = -1, size = false;
+    if (!items || !playingFile()) return;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].method === 'ts_stereo') return;
+      if (items[i].method === 'size') size = true;
+      if (items[i].method === 'speed') at = i;
+    }
+    if (!size || at < 0) return;
+    items.splice(at + 1, 0, {
+      title: Lampa.Lang.translate('ts_wasm_stereo'),
+      subtitle: Lampa.Lang.translate('ts_wasm_stereo_descr'),
+      method: 'ts_stereo',
+      checkbox: true,
+      checked: stereoOn(),
+      onCheck: function (a) { setStereo(!!a.checked); }
+    });
+  }
+
+  function addStereoSetting() {
+    if (!Lampa.Select || !Lampa.Select.listener || !Lampa.Lang) return;
+    Lampa.Lang.add({
+      ts_wasm_stereo: { ru: 'Стерео 2.0', uk: 'Стерео 2.0', be: 'Стэрэа 2.0', en: 'Stereo 2.0' },
+      ts_wasm_stereo_descr: { ru: 'Любой звук — в два канала', uk: 'Будь-який звук — у два канали', be: 'Любы гук — у два каналы', en: 'Downmix any audio to two channels' }
+    });
+    Lampa.Select.listener.follow('preshow', onSelectOpen);
   }
 
   // ---------- то, что wasm-playback.js берёт из TorrStream ----------
@@ -312,7 +399,7 @@
     var m = media[info.key];
     if (m && m.audio.length) {
       var i = chosen[info.hash] < m.audio.length ? chosen[info.hash] : mainAudio(m);
-      var wasm = !broken[info.key] && (forced[info.key] || rule.audio.test(m.audio[i].codec));
+      var wasm = !broken[info.key] && (forced[info.key] || needsWasm(m.audio[i]));
       return { mode: wasm ? 'wasm' : 'native', audio: i };
     }
     var g = guesses[info.key];
@@ -339,7 +426,7 @@
         m = fromFfprobe(probeFromData(data), 'данным раздачи');
         if (m.audio.length) {
           var i = mainAudio(m);
-          d = { mode: rule.audio.test(m.audio[i].codec) ? 'wasm' : 'native', audio: i };
+          d = { mode: needsWasm(m.audio[i]) ? 'wasm' : 'native', audio: i };
           guesses[info.key] = { d: d, till: Infinity };
         } else {
           d = { mode: rule.watch ? 'watch' : 'native', audio: 0 };
@@ -355,7 +442,8 @@
       if (m) remember(info.key, m);
       if (waiting <= 0 || (m && m.audio.length)) finish();
     }
-    if (rule.tv && !light) {
+    // для стерео число каналов нужно знать точно — и на ПК спрашиваем воркер
+    if ((rule.tv || stereoOn()) && !light) {
       waiting++;
       timer = setTimeout(finish, DECIDE_TIMEOUT);
       probeWasm(info, got);
@@ -466,7 +554,11 @@
       // телевизор дорожек не назвал — играет, скорее всего, первая, которую он умеет
       if (!a.tracks.length && sel < 0 && !rule.audio.test(s.codec)) { sel = i; t = { selected: true }; }
       if (!t) return onSet(audioItem(s, false), 'enabled', function () { return false; }, function (on) { if (on) toWasm(i); });
-      return onSet(audioItem(s, t.selected === true || t.enabled === true), 'enabled', function () { return t.enabled; }, function (on) { t.enabled = on; });
+      return onSet(audioItem(s, t.selected === true || t.enabled === true), 'enabled', function () { return t.enabled; }, function (on) {
+        // многоканальная при «Стерео 2.0» — через WASM, если он с файлом справляется
+        if (on && wantsStereo(s) && !broken[view.info.key]) toWasm(i);
+        else t.enabled = on;
+      });
     });
     refill(a.list, items.concat(res.rest));
   }
@@ -520,6 +612,7 @@
     if (!view.audio && view.loaded) view.audio = { list: [], tracks: [] };
     if (!view.subs && view.loaded) view.subs = { list: [], tracks: [] };
     if (view.audio && m.audio.length) mergeAudio(m);
+    if (leaveSurround(m)) return;   // запускали, не зная каналов
     if (view.subs && m.subs.length) mergeSubs(m);
     clearTimeout(view.timer);
     var now = view;
@@ -581,12 +674,14 @@
   }
 
   /** Тот же файл с того же места другим плеером — как смена качества в Lampa */
-  function reopen(mode, time, params) {
+  function reopen(mode, params) {
     var PV = Lampa.PlayerVideo, data = Lampa.Player.playdata(), subs = customSubs();
     if (!data || !data.url) return;
-    view.mode = mode;
-    view.audio = view.subs = null;
-    view.loaded = false;
+    if (view) {   // только ТВ
+      view.mode = mode;
+      view.audio = view.subs = null;
+      view.loaded = false;
+    }
     PV.destroy(true);
     PV.setParams(params);
     PV.url(playUrl(data.url), true);
@@ -622,7 +717,7 @@
       delete broken[now.info.key];
       startAt = { key: now.info.key, time: time };
       log('дорожка ' + (audio + 1) + ' (' + (m.audio[audio] || {}).codec + ') — через WASM с ' + time.toFixed(1) + ' с');
-      reopen('wasm', time, params);
+      reopen('wasm', params);
     }, 0);
   }
 
@@ -635,7 +730,7 @@
     setTimeout(function () {
       if (view !== now || !now || now.info.key !== key) return;
       now.back = time > 10 ? { time: time, tries: 3, video: null } : null;
-      reopen('native', time, {});
+      reopen('native', {});
     }, 0);
   }
 
@@ -759,6 +854,7 @@
       var current = audioIndex;
       WasmPlayback.attach(video, j.url, {
         audio: audioIndex,
+        stereo: stereoOn(),
         time: time > 0 ? time : 0,
         onInfo: function (info) {
           if (job !== j) return;
@@ -924,6 +1020,7 @@
   function register() {
     installShims();
     badgeStyle();
+    addStereoSetting();
     if (Lampa.Player && Lampa.Player.listener) Lampa.Player.listener.follow('create', onPlayerCreate);
     if (rule.tv) {
       Lampa.Player.listener.follow('start', onPlayerStart);
