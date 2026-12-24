@@ -7,7 +7,7 @@
 //  - браузер на ПК — звук AC3 / E-AC3 / DTS / TrueHD (Chrome их не играет);
 //  - Tizen — DTS / TrueHD (Samsung с 2018 года их не декодирует), звук в
 //    Dolby Digital с теми же каналами до 5.1; остальное играет плеер Lampa;
-//  - webOS — так же, как Tizen;
+//  - webOS — так же, как Tizen, но с Dolby Vision, если телевизор его умеет;
 //  - VIDAA, любая версия, — все файлы (файл пересобирается в fMP4);
 //  - iPhone / iPad / Apple TV со встроенным плеером Lampa — все файлы (Safari
 //    MKV не открывает);
@@ -134,6 +134,25 @@
     var p = '';
     try { p = Lampa.Storage.field('player_torrent'); } catch (e) { }
     return !p || rule.players.indexOf(p) !== -1;
+  }
+
+  // ---------- Dolby Vision на webOS ----------
+
+  /**
+   * LG с Dolby Vision — слой DV в гибридах (профиль 8) оставляем, иначе WASM
+   * отдаёт HDR10. Телевизор говорит об этом сам (webOSTV.js из Lampa), а
+   * isTypeSupported на LG про профиль 8 может и молчать. Не примет поток —
+   * wasm-playback.js продолжит в HDR10 (dvFallback). У Samsung DV нет
+   */
+  function askDolbyVision() {
+    if (rule.name !== 'webOS') return;
+    function yes(why) {
+      if (AppState.dvPreferred) return;
+      AppState.dvPreferred = rule.state.dvPreferred = true;
+      log('Dolby Vision: телевизор умеет (' + why + ')');
+    }
+    if (mseTakes('dvh1.08.06') || mseTakes('dvhe.08.06') || mseTakes('dvh1.05.06') || mseTakes('dvhe.05.06')) yes('MSE');
+    try { window.webOS.deviceInfo(function (d) { if (d && d.dolbyVision) yes('deviceInfo'); }); } catch (e) { }
   }
 
   // ---------- «Стерео 2.0» ----------
@@ -855,6 +874,7 @@
       WasmPlayback.attach(video, j.url, {
         audio: audioIndex,
         stereo: stereoOn(),
+        dvFallback: rule.name === 'webOS',
         time: time > 0 ? time : 0,
         onInfo: function (info) {
           if (job !== j) return;
@@ -1019,6 +1039,7 @@
 
   function register() {
     installShims();
+    askDolbyVision();
     badgeStyle();
     addStereoSetting();
     if (Lampa.Player && Lampa.Player.listener) Lampa.Player.listener.follow('create', onPlayerCreate);

@@ -360,6 +360,7 @@ var WasmPlayback = (function () {
       startTime: (opts && opts.time > 0) ? opts.time : 0, tickTimer: null, objectUrl: null,
       subs: {}, listeners: [], appended: 0, firstAppendAt: 0, played: false,
       stock: /[?&]wasmstock=1(?:&|$)/.test(location.search), backpressure: false,
+      dvOff: !!(opts && opts.dvFallback && dvRefused),
       mse: { ms: 0, n: 0, t0: 0 }, msePrev: { ms: 0, n: 0 }, perfLine: '', perfVerdict: '', perfLogAt: 0
     };
     last = { at: nowText(), file: fileFromUrl(url), used: true, stage: 'запуск воркера' };
@@ -524,7 +525,7 @@ var WasmPlayback = (function () {
       xcodeHevc: xcodeHevc(),
       // журнал ffmpeg внутри воркера — только при отладке (config.js: TS_DEBUG)
       debug: typeof TS_DEBUG !== 'undefined' && TS_DEBUG,
-      auth: torrServerAuth(), dv: !!AppState.dvPreferred,
+      auth: torrServerAuth(), dv: !!AppState.dvPreferred && !st.dvOff,
       // размер файла из списка раздачи: старый Chrome не читает Content-Range
       size: st.opts.size > 0 ? st.opts.size : 0,
       // iPhone: памяти под MediaSource меньше — запас впереди скромнее
@@ -751,7 +752,22 @@ var WasmPlayback = (function () {
     restartWorker(flags);
   }
 
+  /**
+   * webOS (плагин Lampa, opts.dvFallback): поток с Dolby Vision телевизор не
+   * принял — тот же файл с того же места в HDR10. Не начал играть вовсе —
+   * следующие файлы до перезапуска страницы сразу в HDR10
+   */
+  var dvRefused = false;
+  function dropDv(reason) {
+    if (!s.opts.dvFallback || s.dvOff || !s.info || !s.info.dv || !s.info.dv.kept || s.info.dv.compat === 0) return false;
+    console.warn('🧩 WASM: ' + reason + ' — без Dolby Vision, HDR10 с той же позиции');
+    if (!s.played) dvRefused = true;
+    restartAtPosition({ dvOff: true });
+    return true;
+  }
+
   function retryTvPlayback(reason) {
+    if (dropDv(reason)) return true;
     if (!ac3Available()) return false;
     // VIDAA: звук шёл как есть (DTS, E-AC3…) — сначала он же в AC3
     if (s.info && dropNative(s.info.aCodec, restartAtPosition)) return true;
@@ -834,10 +850,15 @@ var WasmPlayback = (function () {
     // dvh1.PP.LL; браузер без DV (Chrome на ПК) dvvC пропускает — ему hvc1
     if (m.dv && m.dv.kept && /^hvc1\./.test(m.vCodec || '')) {
       var dvCodec = 'dvh1.' + pad2(m.dv.profile) + '.' + pad2(m.dv.level || 6);
-      if (typeOk('video/mp4; codecs="' + dvCodec + (m.aCodec ? ',' + m.aCodec : '') + '"')) {
+      // раздельные буферы (webOS) — у видео своя строка, без звука
+      var dvAlone = m.split && s.opts.dvFallback;
+      if (typeOk('video/mp4; codecs="' + dvCodec + (m.aCodec && !dvAlone ? ',' + m.aCodec : '') + '"')) {
         tsLog('🧩 WASM: Dolby Vision P' + m.dv.profile + '.' + m.dv.compat + ' — браузер его знает, MSE как ' + dvCodec + ' (а не ' + m.vCodec + ')');
         m.vCodec = dvCodec;
       }
+      // dvh1 берёт, но не вместе с ac-3 — раздельными буферами: с hvc1 и dvvC
+      // рядом такой браузер может отвергнуть заголовок
+      else if (s.opts.dvFallback && typeOk('video/mp4; codecs="' + dvCodec + '"') && retrySplit(m)) return;
     }
     var mime ='video/mp4; codecs="' + m.vCodec + (m.aCodec ? ',' + m.aCodec : '') + '"';
     // Раздельный выход воркера: два буфера — видео и звук отдельно
@@ -894,6 +915,8 @@ var WasmPlayback = (function () {
         if (m.duration > 0) ms.duration = m.duration;
         for (var i = 0; i < mimes.length; i++) st.bufs.push({ track: tracks[i], sb: ms.addSourceBuffer(mimes[i]), q: [], t0: 0 });
       } catch (e) {
+        // буфер под dvh1 не открылся; у hvc1 строка без DV та же — дело в звуке
+        if (/^dvh1\./.test(m.vCodec) && dropDv('addSourceBuffer: ' + e.message)) return;
         if (retrySplit(m)) return;
         if (!m.split && audioFallback(m, 'addSourceBuffer: ' + e.message, 'MSE не открыл буфер: ' + e.message)) return;
         // Раздельно с AC3 не взял — последний шанс: AAC 2.0 в одном буфере.

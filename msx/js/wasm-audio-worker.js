@@ -1544,8 +1544,9 @@ function setupEncoder(_x9) {
 }
 /**
  * Коэффициенты сведения в стерео по маске каналов (порядок плоскостей —
- * порядок битов маски, как отдаёт ffmpeg). Центр и тылы −3 дБ, LFE не берём;
- * всё делим на 1 + 0.707, чтобы 5.1 не клиповал на громких местах.
+ * порядок битов маски, как отдаёт ffmpeg). LFE не берём. Диалоги фильма — в
+ * центре: он на 5 дБ громче, чем в обычном сведении (0.41), тылы на 1,5 дБ
+ * тише, фронт прежний. Сумма весов больше 1 — громкие места держит limitStereo.
  */
 function _setupEncoder() {
   _setupEncoder = _asyncToGenerator(function* (fr) {
@@ -1627,8 +1628,10 @@ function _setupEncoder() {
       channels: channels,
       layout: layout,
       sr: sr,
+      srcSr: inSr,
       inChannels: inChannels,
       mix: mix,
+      limit: !!mix && channels === 2 && inChannels > 2,
       rs: sr !== inSr ? {
         step: inSr / sr,
         pos: 0,
@@ -1674,6 +1677,11 @@ function downmixMatrix(layout, n) {
     0x100: 0.5 * K
   };
   if (n === 1) return [[1], [1]];
+  if (n > 2 && layout & 0x4) {
+    L[0x4] = R[0x4] = 0.745 / norm;
+    L[0x10] = L[0x200] = R[0x20] = R[0x400] = 0.35 / norm;
+    L[0x100] = R[0x100] = 0.175 / norm;
+  }
   return [bits.map(function (x) {
     return (L[x] || 0) * norm;
   }), bits.map(function (x) {
@@ -1732,6 +1740,63 @@ function ac3Matrix(inLayout, n, outLayout) {
   });
   return rows;
 }
+
+/**
+ * Ограничитель пиков после сведения в стерео: выше LIMIT не выпускает, тише —
+ * не трогает. Смотрит вперёд на два блока по LIMIT_N сэмплов (2,7 мс — на
+ * столько звук и позже): усиление к концу блока уже такое, какое нужно
+ * следующему, и меняется плавно, без щелчков. l и r — массивы каналов (или
+ * один с чередованием: step = 2, r начинается с at = 1), правит на месте
+ */
+var LIMIT = 0.89,
+  LIMIT_N = 64;
+function newLimiter(sr) {
+  return {
+    l: new Float32Array(LIMIT_N * 2),
+    r: new Float32Array(LIMIT_N * 2),
+    p: 0,
+    peak: 0,
+    need: 1,
+    g: 1,
+    d: 0,
+    release: LIMIT_N / (sr * 0.2)
+  }; // отпускает примерно за 0,2 с
+}
+function limitStereo(st, l, r, at, step, n) {
+  var bl = st.l,
+    br = st.r,
+    p = st.p,
+    peak = st.peak,
+    g = st.g,
+    d = st.d;
+  for (var i = 0, a = 0, b = at; i < n; i++, a += step, b += step) {
+    var x = l[a],
+      y = r[b];
+    g += d;
+    l[a] = bl[p] * g;
+    r[b] = br[p] * g;
+    bl[p] = x;
+    br[p] = y;
+    if (x < 0) x = -x;
+    if (y < 0) y = -y;
+    if (x > peak) peak = x;
+    if (y > peak) peak = y;
+    p++;
+    if (p === LIMIT_N || p === LIMIT_N * 2) {
+      // дальше отдаём предыдущий блок (need), за ним — только что принятый
+      var next = peak > LIMIT ? LIMIT / peak : 1;
+      var end = Math.min(st.need, next, g + st.release);
+      d = (end - g) / LIMIT_N;
+      st.need = next;
+      peak = 0;
+      if (p === LIMIT_N * 2) p = 0;
+    }
+  }
+  st.p = p;
+  st.peak = peak;
+  st.g = g;
+  st.d = d;
+}
 function downmix(planes) {
   if (!enc.mix) return planes;
   var n = planes[0].length,
@@ -1770,7 +1835,12 @@ function pushFrames(frames, firstPts) {
       var src = toFloat(fr.data, fr.format);
       for (var k = 0; k < n; k++) for (var c3 = 0; c3 < ch; c3++) planes[c3][k] = src[k * ch + c3];
     }
-    planes = resample(downmix(planes));
+    planes = downmix(planes);
+    if (enc.limit) {
+      if (!rechunk) enc.limiter = newLimiter(enc.srcSr);
+      limitStereo(enc.limiter, planes[0], planes[1], 0, 1, planes[0].length);
+    }
+    planes = resample(planes);
     if (!rechunk) rechunk = {
       planes: planes.map(function () {
         return new Float32Array(0);
@@ -1999,6 +2069,7 @@ function pushSharedPcm(frames, firstPts) {
       pts: firstPts,
       stride: stride
     };
+    if (enc.limit) enc.limiter = newLimiter(enc.srcSr);
     // config: 32 Б — адреса каналов входа, 32 Б — плоскостей кадра кодера,
     // дальше матрица outputs × channels (f64) и рабочий блок mix (256 × f32)
     var addr = reserveSharedPcm('config', 64 + channels * outputs * 8 + 1024);
@@ -2016,6 +2087,10 @@ function pushSharedPcm(frames, firstPts) {
     var mixed = rs ? reserveSharedPcm('mixed', samples * stride) : output;
     var fmt = sharedPcmInput(frames[i], config, samples);
     audioDsp.mix(config, config + 64, mixed, samples, channels, outputs, fmt >= 5 ? fmt - 5 : fmt, fmt >= 5 ? 1 : 0);
+    if (enc.limit) {
+      var pair = new Float32Array(libav.HEAPU8.buffer, mixed, samples * 2);
+      limitStereo(enc.limiter, pair, pair, 1, 2, samples);
+    }
     if (rs) {
       var stereo = new Float32Array(libav.HEAPU8.buffer, mixed, samples * 2);
       if (!rs.prev) rs.prev = [stereo[0], stereo[1]];

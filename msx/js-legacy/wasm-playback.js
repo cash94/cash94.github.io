@@ -294,6 +294,7 @@ var WasmPlayback = function () {
       played: false,
       stock: /[?&]wasmstock=1(?:&|$)/.test(location.search),
       backpressure: false,
+      dvOff: !!(opts && opts.dvFallback && dvRefused),
       mse: {
         ms: 0,
         n: 0,
@@ -495,7 +496,7 @@ var WasmPlayback = function () {
       xcodeHevc: xcodeHevc(),
       debug: typeof TS_DEBUG !== 'undefined' && TS_DEBUG,
       auth: torrServerAuth(),
-      dv: !!AppState.dvPreferred,
+      dv: !!AppState.dvPreferred && !st.dvOff,
       size: st.opts.size > 0 ? st.opts.size : 0,
       maxAhead: managed() || lowMem() ? 40e6 : 0,
       lowMem: lowMem(),
@@ -754,7 +755,18 @@ var WasmPlayback = function () {
     s.resumePlay = s.resumePlay || s.wantsPlay || !s.video.paused;
     restartWorker(flags);
   }
+  var dvRefused = false;
+  function dropDv(reason) {
+    if (!s.opts.dvFallback || s.dvOff || !s.info || !s.info.dv || !s.info.dv.kept || s.info.dv.compat === 0) return false;
+    console.warn('🧩 WASM: ' + reason + ' — без Dolby Vision, HDR10 с той же позиции');
+    if (!s.played) dvRefused = true;
+    restartAtPosition({
+      dvOff: true
+    });
+    return true;
+  }
   function retryTvPlayback(reason) {
+    if (dropDv(reason)) return true;
     if (!ac3Available()) return false;
     if (s.info && dropNative(s.info.aCodec, restartAtPosition)) return true;
     if (!s.stock) {
@@ -837,10 +849,11 @@ var WasmPlayback = function () {
     }
     if (m.dv && m.dv.kept && /^hvc1\./.test(m.vCodec || '')) {
       var dvCodec = 'dvh1.' + pad2(m.dv.profile) + '.' + pad2(m.dv.level || 6);
-      if (typeOk('video/mp4; codecs="' + dvCodec + (m.aCodec ? ',' + m.aCodec : '') + '"')) {
+      var dvAlone = m.split && s.opts.dvFallback;
+      if (typeOk('video/mp4; codecs="' + dvCodec + (m.aCodec && !dvAlone ? ',' + m.aCodec : '') + '"')) {
         tsLog('🧩 WASM: Dolby Vision P' + m.dv.profile + '.' + m.dv.compat + ' — браузер его знает, MSE как ' + dvCodec + ' (а не ' + m.vCodec + ')');
         m.vCodec = dvCodec;
-      }
+      } else if (s.opts.dvFallback && typeOk('video/mp4; codecs="' + dvCodec + '"') && retrySplit(m)) return;
     }
     var mime = 'video/mp4; codecs="' + m.vCodec + (m.aCodec ? ',' + m.aCodec : '') + '"';
     var mimes = m.split ? ['video/mp4; codecs="' + m.vCodec + '"', 'audio/mp4; codecs="' + m.aCodec + '"'] : [mime];
@@ -913,6 +926,7 @@ var WasmPlayback = function () {
           t0: 0
         });
       } catch (e) {
+        if (/^dvh1\./.test(m.vCodec) && dropDv('addSourceBuffer: ' + e.message)) return;
         if (retrySplit(m)) return;
         if (!m.split && audioFallback(m, 'addSourceBuffer: ' + e.message, 'MSE не открыл буфер: ' + e.message)) return;
         if (!m.split && st === s && dropNative(m.aCodec, function (f) {
