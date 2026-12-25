@@ -126,8 +126,11 @@
         // метка ts_pf — «положи в свой кэш», ответ приходит сразу и пустой. u.<пачка> —
         // срочная (свежая пачка впереди), l — фоновая
         'function get(u,low){var f=u;if(mk&&u.indexOf("/t/p/")!==-1)f=u+(u.indexOf("?")===-1?"?":"&")+"ts_pf="+(low?"l":"u."+(bt[u]||0));delete bt[u];' +
-        'fetch(f,{mode:"cors",headers:{Accept:acc}})' +
-        '.then(function(r){if(!r.ok)throw 0;return r.blob();})' +
+        // wsrv.nl — в no-cors: у части зрителей прогрев с него падал с ошибкой CORS
+        // (предварительный запрос OPTIONS он отклоняет, 405). Ответ нам не нужен, только
+        // файл в кэше; в no-cors он непрозрачный (type opaque, ok всегда false)
+        'fetch(f,{mode:u.indexOf("wsrv.nl/?")!==-1?"no-cors":"cors",headers:{Accept:acc}})' +
+        '.then(function(r){if(!r.ok&&r.type!=="opaque")throw 0;return r.blob();})' +
         '.then(function(){postMessage({ok:u});},function(){postMessage({fail:u});})' +
         '.then(function(){active--;if(low)la--;pump();});}' +
         'postMessage({ready:1});';
