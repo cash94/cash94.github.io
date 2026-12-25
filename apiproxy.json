@@ -10,7 +10,8 @@
   "tmdbImages": [
     "tsimg.torrstream.online",
     "proxy.vokino.pro/image",
-    "nmtmdb.duckdns.org"
+    "nmtmdb.duckdns.org",
+    "wsrv.nl"
   ],
   "skipApi": "tsskip.torrstream.online",
   "subsApi": "tssubs.torrstream.online"
