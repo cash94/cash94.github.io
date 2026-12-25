@@ -312,6 +312,17 @@ function getPrimaryImageBase() {
 }
 
 /**
+ * Зеркало из apiproxy.json → то, к чему дописывают «/t/p/размер/файл».
+ *
+ * У обычного зеркала это сам хост. wsrv.nl берёт адрес картинки параметром,
+ * поэтому в конфиге он записан просто «wsrv.nl» (знаки ? и & сервер в списке не
+ * пропускает), а здесь разворачивается. url — последним: путь дописывают к нему.
+ */
+function expandImageMirror(host) {
+  return host === 'wsrv.nl' ? 'wsrv.nl/?output=webp&url=image.tmdb.org' : host;
+}
+
+/**
  * Клиентская часть apiproxy.json с сервера (/api/client-config).
  *
  * Картинки начинают грузиться раньше, чем придёт ответ, — первые постеры
@@ -327,7 +338,7 @@ function loadClientConfig() {
       if (!data || !data.success) return;
       if (Array.isArray(data.tmdbImages) && data.tmdbImages.length) {
         AppState.imageMirrors.length = 0;
-        for (var i = 0; i < data.tmdbImages.length; i++) AppState.imageMirrors.push(String(data.tmdbImages[i]));
+        for (var i = 0; i < data.tmdbImages.length; i++) AppState.imageMirrors.push(expandImageMirror(String(data.tmdbImages[i])));
         if (window.CatalogWorker && typeof CatalogWorker.setImageMirrors === 'function') {
           CatalogWorker.setImageMirrors(AppState.imageMirrors);
         }

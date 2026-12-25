@@ -41,12 +41,12 @@ var CATALOG_CONSTANTS = {
   POSTER_MOVING_PER_FRAME: 2,
   POSTER_MOVING_GAP_MS: 0,
   POSTER_LOAD_TIMEOUT_MS: 12000,
+  POSTER_RETRY_TIMEOUT_MS: 3000,
   POSTER_DECODE_GRACE_MS: 1500,
   POSTER_FADE_MS: 380,
   POSTER_FADE_QUIET_MS: 1200,
   VISIBILITY_WINDOW_ROWS: 2,
   VISIBILITY_FALLBACK_MARGIN_PX: 800,
-  DETAIL_BACKDROP_TRIES: 5,
   DETAIL_BACKDROP_GRACE_MS: 1200,
   IMG_SIZES: {
     POSTER_CARD: 'w342',
@@ -63,13 +63,19 @@ function pickMirror(path) {
   }
   return mirrors[Math.abs(h) % mirrors.length];
 }
-function getTmdbNextMirrorUrl(url) {
-  if (!url || typeof url !== 'string') return null;
-  var m = url.match(/^(https?:)\/\/(.+?)(\/t\/p\/.+)$/i);
-  if (!m) return null;
-  var i = mirrors.indexOf(m[2]);
-  if (i === -1) return null;
-  return m[1] + '//' + mirrors[(i + 1) % mirrors.length] + m[3];
+function getTmdbImageSources(url) {
+  if (!url || typeof url !== 'string') return [];
+  var out = [url];
+  var m = url.match(/^(https?:)\/\/(.+?)(\/t\/p\/[^?#&]+)/i);
+  if (!m) return out;
+  var start = mirrors.indexOf(m[2]) + 1;
+  for (var i = 0; i < mirrors.length; i++) {
+    var next = m[1] + '//' + mirrors[(start + i) % mirrors.length] + m[3];
+    if (out.indexOf(next) === -1) out.push(next);
+  }
+  var cdn = m[1] + '//' + expandImageMirror('wsrv.nl') + m[3];
+  if (out.indexOf(cdn) === -1) out.push(cdn);
+  return out;
 }
 function getTmdbImageUrl(pathOrUrl, size) {
   if (!pathOrUrl || typeof pathOrUrl !== 'string') return pathOrUrl || '';
@@ -86,7 +92,7 @@ function getTmdbImageUrl(pathOrUrl, size) {
   return getProtocolBase() + '//' + mirror + '/t/p/' + (size || CATALOG_CONSTANTS.IMG_SIZES.POSTER_MEDIUM) + path;
 }
 function replaceTmdbWithProxy(url) {
-  if (!url || typeof url !== 'string' || url.indexOf('image.tmdb.org') === -1) return url;
+  if (!url || typeof url !== 'string' || url.indexOf('//image.tmdb.org') === -1) return url;
   return getTmdbImageUrl(url);
 }
 window.replaceTmdbWithProxy = replaceTmdbWithProxy;
@@ -3902,15 +3908,12 @@ function updatePosterDOM(div, rating, url) {
   img.onload = function () {
     if (typeof img.decode === 'function') img.decode().then(reveal).catch(reveal);else reveal();
   };
-  var mirrorRetried = false;
+  var sources = getTmdbImageSources(url);
+  var sourceAt = 0;
   img.onerror = function () {
-    if (!mirrorRetried) {
-      var alt = getTmdbNextMirrorUrl(img.src);
-      if (alt && alt !== img.src) {
-        mirrorRetried = true;
-        img.src = alt;
-        return;
-      }
+    if (++sourceAt < sources.length) {
+      img.src = sources[sourceAt];
+      return;
     }
     if (div.isConnected && !div.querySelector('.no-poster')) {
       div.innerHTML = '<div class="no-poster">Нет постера</div>';
@@ -5296,16 +5299,7 @@ function resetDetailBackdrop(container) {
 }
 window.resetDetailBackdrop = resetDetailBackdrop;
 function _detailBackdropQueue(url) {
-  var out = [];
-  if (!url) return out;
-  out.push(url);
-  var next = url;
-  for (var i = 0; i < CATALOG_CONSTANTS.DETAIL_BACKDROP_TRIES - 1; i++) {
-    next = getTmdbNextMirrorUrl(next);
-    if (!next || out.indexOf(next) !== -1) break;
-    out.push(next);
-  }
-  return out;
+  return getTmdbImageSources(url);
 }
 function _loadBackdropDecoded(container, url) {
   var queue = _detailBackdropQueue(url);
@@ -7358,13 +7352,7 @@ function setRowPosterImg(box, url, deferDuringNav) {
           insert();
           return;
         }
-        var alt = mirrorRetried ? null : getTmdbNextMirrorUrl(img.src);
-        if (alt && alt !== img.src) {
-          mirrorRetried = true;
-          armPosterWatchdog();
-          img.src = alt;
-          return;
-        }
+        if (tryNextSource()) return;
         img.onload = null;
         img.onerror = null;
         img.src = '';
@@ -7399,19 +7387,17 @@ function setRowPosterImg(box, url, deferDuringNav) {
         settle();
       });
     };
-    var mirrorRetried = false;
+    var sources = getTmdbImageSources(url);
+    var sourceAt = 0;
+    function tryNextSource() {
+      if (++sourceAt >= sources.length) return false;
+      armPosterWatchdog(sourceAt < sources.length - 1 ? CATALOG_CONSTANTS.POSTER_RETRY_TIMEOUT_MS : 0);
+      img.src = sources[sourceAt];
+      return true;
+    }
     img.onerror = function () {
       stopPosterWatchdog();
-      if (!mirrorRetried) {
-        var alt = getTmdbNextMirrorUrl(img.src);
-        if (alt && alt !== img.src) {
-          mirrorRetried = true;
-          armPosterWatchdog();
-          img.src = alt;
-          return;
-        }
-      }
-      fail();
+      if (!tryNextSource()) fail();
     };
     img.onload = function () {
       if (typeof img.decode === 'function') {

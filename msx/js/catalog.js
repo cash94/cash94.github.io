@@ -113,6 +113,9 @@ var CATALOG_CONSTANTS = {
     // error от него может не прийти вовсе, а на промисе загрузки висит слот
     // очереди — см. сторож в setRowPosterImg.
     POSTER_LOAD_TIMEOUT_MS: 12000,
+    // То же для запасных зеркал между первым адресом и последним: их несколько,
+    // и по 12 секунд на каждое молчащее слот очереди был бы занят минуту
+    POSTER_RETRY_TIMEOUT_MS: 3000,
     // Отдельный, короткий срок на декодирование уже загруженной картинки.
     // img.decode() может не резолвиться вовсе, если приложение не рисует кадры
     // (свернули, ушли в другое приложение, погас экран) — проверено. Картинка
@@ -126,14 +129,8 @@ var CATALOG_CONSTANTS = {
     POSTER_FADE_QUIET_MS: 1200,
     VISIBILITY_WINDOW_ROWS: 2,          // сколько строк «запаса» держим отрисованными
     VISIBILITY_FALLBACK_MARGIN_PX: 800, // если высоту строки измерить не удалось
-    // Фон детального просмотра: сколько зеркал TMDB пробуем на один путь
-    // (первое + следующие по кругу) и сколько ждём молчащее зеркало, прежде чем
-    // идти к следующему — ни load, ни error от него может не прийти вообще.
-    // Значение — по числу зеркал в mirrors ниже: при трёх попытках из пяти два
-    // подряд мёртвых хоста оставляли карточку с чёрным фоном, хотя рабочие
-    // зеркала ещё оставались. Лишнего обхода не будет: очередь сама
-    // останавливается, когда круг замкнулся (_detailBackdropQueue).
-    DETAIL_BACKDROP_TRIES: 5,
+    // Фон детального просмотра: сколько ждём молчащее зеркало, прежде чем идти
+    // к следующему — ни load, ни error от него может не прийти вообще.
     DETAIL_BACKDROP_GRACE_MS: 1200,
     IMG_SIZES: {
         POSTER_CARD: 'w342',
@@ -166,17 +163,29 @@ function pickMirror(path) {
 }
 
 /**
- * Тот же путь на следующем зеркале — фоллбэк для img.onerror.
- * Нужен именно из-за детерминированного выбора: мёртвый хост иначе ронял бы
- * один и тот же набор постеров всегда, а не случайную пятую часть.
+ * Все адреса одной картинки TMDB по порядку: сам url, остальные зеркала по
+ * кругу и последним — публичный CDN wsrv.nl, который сам берёт файл у TMDB и
+ * отдаёт его в WebP. Если он есть и в списке зеркал (apiproxy.json), то идёт в
+ * общем порядке и второй раз не добавляется.
+ *
+ * Перебор нужен из-за детерминированного выбора зеркала: мёртвый хост иначе
+ * ронял бы один и тот же набор картинок всегда. Готовым списком, а не «дай
+ * следующее»: mirrors меняется на месте (loadClientConfig), и обход по кругу
+ * мог бы не замкнуться. Не картинка TMDB — в списке только она сама.
  */
-function getTmdbNextMirrorUrl(url) {
-    if (!url || typeof url !== 'string') return null;
-    var m = url.match(/^(https?:)\/\/(.+?)(\/t\/p\/.+)$/i);
-    if (!m) return null;
-    var i = mirrors.indexOf(m[2]);
-    if (i === -1) return null;
-    return m[1] + '//' + mirrors[(i + 1) % mirrors.length] + m[3];
+function getTmdbImageSources(url) {
+    if (!url || typeof url !== 'string') return [];
+    var out = [url];
+    var m = url.match(/^(https?:)\/\/(.+?)(\/t\/p\/[^?#&]+)/i);
+    if (!m) return out;
+    var start = mirrors.indexOf(m[2]) + 1;   // хост не из списка — с первого
+    for (var i = 0; i < mirrors.length; i++) {
+        var next = m[1] + '//' + mirrors[(start + i) % mirrors.length] + m[3];
+        if (out.indexOf(next) === -1) out.push(next);
+    }
+    var cdn = m[1] + '//' + expandImageMirror('wsrv.nl') + m[3];
+    if (out.indexOf(cdn) === -1) out.push(cdn);
+    return out;
 }
 
 function getTmdbImageUrl(pathOrUrl, size) {
@@ -201,7 +210,8 @@ function getTmdbImageUrl(pathOrUrl, size) {
 }
 
 function replaceTmdbWithProxy(url) {
-    if (!url || typeof url !== 'string' || url.indexOf('image.tmdb.org') === -1) return url;
+    // Со слешами: в адресе wsrv.nl image.tmdb.org стоит параметром, его не трогаем
+    if (!url || typeof url !== 'string' || url.indexOf('//image.tmdb.org') === -1) return url;
     return getTmdbImageUrl(url);
 }
 
@@ -5004,17 +5014,14 @@ function updatePosterDOM(div, rating, url) {
     };
 
     // Обработка ошибок: зеркало теперь выбирается детерминированно, поэтому
-    // мёртвый хост ронял бы один и тот же набор постеров всегда — пробуем один
-    // раз следующее зеркало и только потом сдаёмся.
-    var mirrorRetried = false;
+    // мёртвый хост ронял бы один и тот же набор постеров всегда — пробуем
+    // остальные источники (getTmdbImageSources) и только потом сдаёмся.
+    var sources = getTmdbImageSources(url);
+    var sourceAt = 0;
     img.onerror = function () {
-        if (!mirrorRetried) {
-            var alt = getTmdbNextMirrorUrl(img.src);
-            if (alt && alt !== img.src) {
-                mirrorRetried = true;
-                img.src = alt;
-                return;
-            }
+        if (++sourceAt < sources.length) {
+            img.src = sources[sourceAt];
+            return;
         }
         if (div.isConnected && !div.querySelector('.no-poster')) {
             div.innerHTML = '<div class="no-poster">Нет постера</div>';
@@ -6683,18 +6690,9 @@ function resetDetailBackdrop(container) {
 }
 window.resetDetailBackdrop = resetDetailBackdrop;
 
-/** Кандидаты на один кадр: сам URL и следующие зеркала того же пути */
+/** Кандидаты на один кадр: сам URL и запасные источники того же пути */
 function _detailBackdropQueue(url) {
-    var out = [];
-    if (!url) return out;
-    out.push(url);
-    var next = url;
-    for (var i = 0; i < CATALOG_CONSTANTS.DETAIL_BACKDROP_TRIES - 1; i++) {
-        next = getTmdbNextMirrorUrl(next);
-        if (!next || out.indexOf(next) !== -1) break;   // не TMDB или круг замкнулся
-        out.push(next);
-    }
-    return out;
+    return getTmdbImageSources(url);
 }
 
 /**
@@ -9740,13 +9738,7 @@ function setRowPosterImg(box, url, deferDuringNav) {
                 if (img.complete && img.naturalWidth > 0) { insert(); return; }
 
                 // Смена src сама обрывает прежнюю загрузку, обработчики те же
-                var alt = mirrorRetried ? null : getTmdbNextMirrorUrl(img.src);
-                if (alt && alt !== img.src) {
-                    mirrorRetried = true;
-                    armPosterWatchdog();
-                    img.src = alt;
-                    return;
-                }
+                if (tryNextSource()) return;
                 img.onload = null;
                 img.onerror = null;
                 img.src = '';
@@ -9807,21 +9799,20 @@ function setRowPosterImg(box, url, deferDuringNav) {
             });
         };
 
-        // Как и в updatePosterDOM: зеркало детерминированное, поэтому один раз
-        // пробуем следующее, прежде чем показать «Нет постера».
-        var mirrorRetried = false;
+        // Как и в updatePosterDOM: зеркало детерминированное, поэтому пробуем
+        // остальные источники, прежде чем показать «Нет постера».
+        var sources = getTmdbImageSources(url);
+        var sourceAt = 0;
+        function tryNextSource() {
+            if (++sourceAt >= sources.length) return false;
+            // Последнему — полный срок: после него пробовать уже нечего
+            armPosterWatchdog(sourceAt < sources.length - 1 ? CATALOG_CONSTANTS.POSTER_RETRY_TIMEOUT_MS : 0);
+            img.src = sources[sourceAt];
+            return true;
+        }
         img.onerror = function () {
             stopPosterWatchdog();
-            if (!mirrorRetried) {
-                var alt = getTmdbNextMirrorUrl(img.src);
-                if (alt && alt !== img.src) {
-                    mirrorRetried = true;
-                    armPosterWatchdog();
-                    img.src = alt;
-                    return;
-                }
-            }
-            fail();
+            if (!tryNextSource()) fail();
         };
         img.onload = function () {
             // Сторож НЕ снимаем, а перевзводим на короткий срок: дальше ждём

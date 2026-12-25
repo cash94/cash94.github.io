@@ -186,6 +186,9 @@ function getPrimaryImageBase() {
   var proto = String(AppState.protocol || 'https:').replace(/:+$/, '') + ':';
   return proto + '//' + getPrimaryImageHost() + '/t/p/';
 }
+function expandImageMirror(host) {
+  return host === 'wsrv.nl' ? 'wsrv.nl/?output=webp&url=image.tmdb.org' : host;
+}
 function loadClientConfig() {
   return bgFetch(SERVER_URL + '/api/client-config').then(function (r) {
     return r.ok ? r.json() : null;
@@ -193,7 +196,7 @@ function loadClientConfig() {
     if (!data || !data.success) return;
     if (Array.isArray(data.tmdbImages) && data.tmdbImages.length) {
       AppState.imageMirrors.length = 0;
-      for (var i = 0; i < data.tmdbImages.length; i++) AppState.imageMirrors.push(String(data.tmdbImages[i]));
+      for (var i = 0; i < data.tmdbImages.length; i++) AppState.imageMirrors.push(expandImageMirror(String(data.tmdbImages[i])));
       if (window.CatalogWorker && typeof CatalogWorker.setImageMirrors === 'function') {
         CatalogWorker.setImageMirrors(AppState.imageMirrors);
       }

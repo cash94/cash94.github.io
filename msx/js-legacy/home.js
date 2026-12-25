@@ -23,7 +23,6 @@
     CARD_MAX_W: 240,
     HERO_DEBOUNCE_MS: 260,
     BACKDROP_GRACE_MS: 1200,
-    BACKDROP_MIRROR_TRIES: 3,
     LOGO_WAIT_MS: 700,
     LOGO_FETCH_TIMEOUT_MS: 6000,
     LOGO_SIZE: 'w500',
@@ -1056,13 +1055,9 @@
   }
   function pushMirrors(out, url) {
     if (!url || out.indexOf(url) !== -1) return;
-    out.push(url);
-    if (typeof window.getTmdbNextMirrorUrl !== 'function') return;
-    var next = url;
-    for (var i = 0; i < HOME.BACKDROP_MIRROR_TRIES - 1; i++) {
-      next = window.getTmdbNextMirrorUrl(next);
-      if (!next || out.indexOf(next) !== -1) break;
-      out.push(next);
+    var sources = typeof window.getTmdbImageSources === 'function' ? window.getTmdbImageSources(url) : [url];
+    for (var i = 0; i < sources.length; i++) {
+      if (out.indexOf(sources[i]) === -1) out.push(sources[i]);
     }
   }
   function applyHeroBackdrop(url, extra, onDone) {
@@ -1356,7 +1351,9 @@
     if (done) info.waiters.push(done);
     if (info.loading) return;
     info.loading = true;
-    var tries = 0;
+    var queue = [];
+    pushMirrors(queue, info.url);
+    var at = 0;
     var finish = function (ok) {
       info.loading = false;
       info.loaded = ok;
@@ -1371,8 +1368,7 @@
       var fail = function () {
         if (settled) return;
         settled = true;
-        var next = ++tries < HOME.BACKDROP_MIRROR_TRIES && typeof window.getTmdbNextMirrorUrl === 'function' ? window.getTmdbNextMirrorUrl(url) : null;
-        if (next && next !== url) tryUrl(next);else finish(false);
+        if (++at < queue.length) tryUrl(queue[at]);else finish(false);
       };
       var timer = setTimeout(fail, HOME.BACKDROP_GRACE_MS);
       im.onload = function () {

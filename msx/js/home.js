@@ -87,9 +87,6 @@
         // пришёл — показываем подложку: кадр предыдущего фильма под новым
         // названием выглядит как баг (им и был).
         BACKDROP_GRACE_MS: 1200,
-        // Сколько зеркал TMDB пробуем на один путь: первое + следующие по кругу.
-        // Всех пяти не берём — кандидатов и так два набора (кадр и постер).
-        BACKDROP_MIRROR_TRIES: 3,
         // Логотип названия. Обычно он уже лежит в элементе подборки (item.logo,
         // сервер кладёт его при сборке), а картинки логотипов показанного ряда
         // грузятся заранее (preloadNearLogos) — баннер ставит логотип сразу.
@@ -1340,17 +1337,12 @@
         heroFxClear();
     }
 
-    /** Тот же путь на других зеркалах — по порядку обхода getTmdbNextMirrorUrl */
+    /** Тот же путь на других зеркалах и последним — на wsrv.nl (getTmdbImageSources) */
     function pushMirrors(out, url) {
         if (!url || out.indexOf(url) !== -1) return;
-        out.push(url);
-        if (typeof window.getTmdbNextMirrorUrl !== 'function') return;
-        var next = url;
-        // getTmdbNextMirrorUrl ходит по кругу — выходим и по повтору.
-        for (var i = 0; i < HOME.BACKDROP_MIRROR_TRIES - 1; i++) {
-            next = window.getTmdbNextMirrorUrl(next);
-            if (!next || out.indexOf(next) !== -1) break;
-            out.push(next);
+        var sources = typeof window.getTmdbImageSources === 'function' ? window.getTmdbImageSources(url) : [url];
+        for (var i = 0; i < sources.length; i++) {
+            if (out.indexOf(sources[i]) === -1) out.push(sources[i]);
         }
     }
 
@@ -1718,7 +1710,9 @@
         if (done) info.waiters.push(done);
         if (info.loading) return;
         info.loading = true;
-        var tries = 0;
+        var queue = [];
+        pushMirrors(queue, info.url);
+        var at = 0;
         var finish = function (ok) {
             info.loading = false;
             info.loaded = ok;
@@ -1736,9 +1730,7 @@
             var fail = function () {
                 if (settled) return;
                 settled = true;
-                var next = (++tries < HOME.BACKDROP_MIRROR_TRIES && typeof window.getTmdbNextMirrorUrl === 'function')
-                    ? window.getTmdbNextMirrorUrl(url) : null;
-                if (next && next !== url) tryUrl(next);
+                if (++at < queue.length) tryUrl(queue[at]);
                 else finish(false);
             };
             // Зеркало может молчать вовсе — ни load, ни error; ждём как кадр баннера
