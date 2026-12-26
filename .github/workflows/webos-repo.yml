@@ -1,0 +1,49 @@
+# Репозиторий Homebrew Channel для webOS (webos/apps.json и манифесты пакетов).
+#
+# ipkUrl ведёт на releases/latest, а Homebrew Channel сверяет sha256 ipk с ipkHash —
+# после нового релиза TorrStream-webOS или MonoServer хеш надо обновить, иначе
+# установка падает с «Invalid file checksum». tools/webos-repo/build.js берёт версию,
+# хеш и размер из последнего релиза; изменилось — коммит в main (не в gh-pages:
+# её пересобирает и numparser-bot из main, см. bing.yml).
+name: webOS repo
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: webos-repo
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build webos/*.json
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/webos-repo/build.js
+
+      - name: Commit and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- webos; then
+            echo "Релизы не изменились"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add webos
+          git commit -q -m "webos: репозиторий Homebrew Channel по последним релизам"
+          git pull -q --rebase origin main
+          git push -q origin HEAD:main
+          gh workflow run gh-pages.yml --ref main

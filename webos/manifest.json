@@ -1,0 +1,15 @@
+{
+  "id": "com.torrstream.app",
+  "version": "1.0.7",
+  "type": "web",
+  "title": "TorrStream",
+  "appDescription": "Фильмы и сериалы с торрентов через TorrServer: каталог, поиск, плеер с выбором дорожек и субтитров.",
+  "iconUri": "https://cash94.github.io/webos/icon.png",
+  "sourceUrl": "https://github.com/cash94/TorrStream-webOS",
+  "rootRequired": false,
+  "ipkUrl": "https://github.com/cash94/TorrStream-webOS/releases/latest/download/TorrStream-webOS.ipk",
+  "ipkHash": {
+    "sha256": "0f335e308cb07fe40ff41d0d942e1a6dfac1d009146e713b933e1526e5b9149b"
+  },
+  "ipkSize": 19648836
+}
