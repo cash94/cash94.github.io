@@ -23,7 +23,9 @@ var SERVER_URL = window.TS_SERVER || window.location.origin;
 // страницы из пакета Tizen (window.TS_SERVER) адрес другой, и cookie с
 // SameSite=Lax на её запросы не уходит, а SameSite=None требует https. Сервер
 // понимает и Authorization: Bearer — его и добавляем ко всем запросам на
-// сервер из fetch и XMLHttpRequest (hls.js тоже). Токен — тот же authToken,
+// сервер из fetch и XMLHttpRequest (hls.js тоже). То же — у вошедшего в аккаунт
+// на обычной странице: данные аккаунта сервер (1.0.75+) отдаёт только с его
+// входом, а cookie телевизор мог потерять или ещё не получить. Токен — тот же authToken,
 // что пишут login.html и account.js. Воркерам его передаёт мост
 // (tsWorkerUrl ниже), <video> и <img> заголовков не умеют — на закрытые
 // пути с паролем им не попасть (трейлер встроенным HLS на старом Tizen).
@@ -71,7 +73,7 @@ function bgFetch(url, init) {
   });
 }
 
-if (window.TS_SERVER) {
+if (window.TS_SERVER || tsAuthToken()) {
   (function () {
     if (window.fetch) {
       var origFetch = window.fetch;

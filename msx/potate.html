@@ -2053,8 +2053,8 @@ mod.init({ get: (p, h) => routes[p] = h, post: (p, h) => routes[p] = h },
                 data.streams.forEach(s => {
                     html += `<tr>
         <td class="mono">${s.id}</td>
-        <td class="mono">${s.clientId || '—'}</td>
-        <td class="mono" style="max-width:300px; overflow:hidden; text-overflow:ellipsis;">${s.url || '—'}</td>
+        <td class="mono">${escapeHtml(s.clientId || '—')}</td>
+        <td class="mono" style="max-width:300px; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(s.url || '—')}</td>
         <td>${Math.floor(s.uptime / 1000)}с</td>
         <td>${s.duration ? Math.floor(s.duration) + 'с' : '—'}</td>
       </tr>`;
@@ -2071,8 +2071,8 @@ mod.init({ get: (p, h) => routes[p] = h, post: (p, h) => routes[p] = h },
         function clientRowHtml(c, label) {
             return `<tr onclick="showClientConfig('${c.id}')">
         <td class="mono">${label ? '<span class="badge badge-info">' + label + '</span> ' : ''}<span class="client-id-full" title="Нажмите для копирования" onclick="event.stopPropagation(); copyToClipboard('${c.id}')">${c.id}</span></td>
-        <td>${c.ip || '—'}</td>
-        <td class="mono" style="max-width:250px; overflow:hidden; text-overflow:ellipsis;" title="${(c.userAgent || '').replace(/"/g, '&quot;')}">${c.userAgent || '—'}</td>
+        <td>${escapeHtml(c.ip || '—')}</td>
+        <td class="mono" style="max-width:250px; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(c.userAgent || '')}">${escapeHtml(c.userAgent || '—')}</td>
         <td>${formatDate(c.firstSeen)}</td>
         <td>${timeAgo(c.lastSeen)}</td>
         <td>${c.hasConfig ? '<span class="badge badge-success">✓ TorrServer</span>' : '<span class="badge badge-warning">✗ нет</span>'}</td>
@@ -2150,7 +2150,7 @@ mod.init({ get: (p, h) => routes[p] = h, post: (p, h) => routes[p] = h },
             try {
                 // Параллельно загружаем: конфиг, историю просмотров и трафик
                 const [configRes, historyRes, trafficRes] = await Promise.all([
-                    fetch(SERVER_URL + '/api/client/config?clientId=' + encodeURIComponent(clientId)).then(r => r.json()),
+                    apiFetch('/api/client/config?clientId=' + encodeURIComponent(clientId)),
                     apiFetch('/api/admin/history/' + clientId),
                     apiFetch('/api/traffic/client/' + clientId).catch(() => ({ totalBytes: 0, totalFormatted: '0 B', history: [] }))
                 ]);
@@ -2176,8 +2176,8 @@ mod.init({ get: (p, h) => routes[p] = h, post: (p, h) => routes[p] = h },
         <div class="info-row">
           <div class="info-label">URL:</div>
           <div class="info-value mono">
-            ${c.url || '—'}
-            ${c.url ? `<button class="btn-copy" onclick="copyToClipboard('${(c.url || '').replace(/'/g, "\\'")}')">📋</button>` : ''}
+            ${escapeHtml(c.url || '—')}
+            ${c.url ? `<button class="btn-copy" data-copy="${escapeHtml(c.url)}" onclick="copyToClipboard(this.dataset.copy)">📋</button>` : ''}
           </div>
         </div>
         <div class="info-row">
@@ -2192,8 +2192,8 @@ mod.init({ get: (p, h) => routes[p] = h, post: (p, h) => routes[p] = h },
           <div class="info-row">
             <div class="info-label">Логин:</div>
             <div class="info-value mono">
-              ${c.login}
-              <button class="btn-copy" onclick="copyToClipboard('${(c.login || '').replace(/'/g, "\\'")}')">📋</button>
+              ${escapeHtml(c.login)}
+              <button class="btn-copy" data-copy="${escapeHtml(c.login)}" onclick="copyToClipboard(this.dataset.copy)">📋</button>
             </div>
           </div>
           <div class="info-row">
@@ -2241,10 +2241,10 @@ mod.init({ get: (p, h) => routes[p] = h, post: (p, h) => routes[p] = h },
                 if (historyRes.history && historyRes.history.length > 0) {
                     html += '<div class="history-list">';
                     historyRes.history.forEach(entry => {
-                        const mediaTypeLabel = entry.mediaType === 'movie' ? '🎬 Фильм' : entry.mediaType === 'tv' ? '📺 Сериал' : '🎞️ ' + entry.mediaType;
+                        const mediaTypeLabel = entry.mediaType === 'movie' ? '🎬 Фильм' : entry.mediaType === 'tv' ? '📺 Сериал' : '🎞️ ' + escapeHtml(entry.mediaType);
                         html += `<div class="history-entry">
           <div class="history-entry-info">
-            <div class="history-entry-title">${entry.title}</div>
+            <div class="history-entry-title">${escapeHtml(entry.title)}</div>
             <div class="history-entry-meta">
               <span class="badge badge-info">${mediaTypeLabel}</span>
               ${entry.tmdbId ? `<span class="mono" style="margin-left:8px;">ID: ${entry.tmdbId}</span>` : ''}
@@ -2615,7 +2615,7 @@ mod.init({ get: (p, h) => routes[p] = h, post: (p, h) => routes[p] = h },
         <div style="color:#8899a6; font-size:11px; text-transform:uppercase; letter-spacing:0.5px;">${m.title}</div>
         <div class="traffic-podium-bytes">${c.formatted}</div>
         <div style="color:#8899a6; font-size:12px;">${percent}% от общего</div>
-        <div class="traffic-podium-ip">🌐 ${c.ip}</div>
+        <div class="traffic-podium-ip">🌐 ${escapeHtml(c.ip)}</div>
         <div class="traffic-podium-id" onclick="event.stopPropagation(); copyToClipboard('${c.clientId}')" title="Нажмите для копирования">
           ${c.clientId.substring(0, 24)}...
         </div>

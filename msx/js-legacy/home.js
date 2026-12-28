@@ -713,7 +713,8 @@
           id: key + ':' + t.id,
           title: t.title,
           subtitle: t.subtitle,
-          sources: t.sources
+          sources: t.sources,
+          list: t.list
         }
       });
     }
@@ -746,7 +747,7 @@
     var sources = tile.sources.slice(0, 3);
     CategoryBanners.register(catKey, function () {
       if (typeof window.loadExtListItems !== 'function') return Promise.resolve([]);
-      return window.loadExtListItems(sources).then(function (r) {
+      return window.loadExtListItems(sources, tile.list).then(function (r) {
         return r.items;
       });
     });

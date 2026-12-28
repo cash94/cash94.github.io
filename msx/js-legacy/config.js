@@ -50,7 +50,7 @@ function bgFetch(url, init) {
     }
   });
 }
-if (window.TS_SERVER) {
+if (window.TS_SERVER || tsAuthToken()) {
   (function () {
     if (window.fetch) {
       var origFetch = window.fetch;

@@ -397,6 +397,8 @@
             // ОК на плитке открывает сетку подборок TMDB discover. spec: { id, title,
             // after, tiles: [{ id, title, subtitle, color, color2, icon | text,
             // sources: [{ type: 'movie' | 'tv', params: { with_networks: '213', … } }] }] }
+            // list: 'studios/netflix' — готовый список с сервера (1.0.75+) одним
+            // запросом; sources тогда — запасной путь для сервера постарше
             home: {
                 addRow: function (spec) { return call('homeAddRow', { spec: copy(spec || {}) }); },
                 removeRow: function (id) { return call('homeRemoveRow', { id: String(id) }); }
@@ -759,7 +761,7 @@
     var CAPTURE_SCAN = 32;     // сколько элементов списка keys вообще разбираем
     // Что умеет этот мост — плагин сверяется с TS.info().features
     var FEATURES = ['capture-keys', 'focus-home-row', 'open-row', 'open-category', 'recommend',
-        'button-placement', 'button-style', 'online', 'player', 'detail', 'home-row'];
+        'button-placement', 'button-style', 'online', 'player', 'detail', 'home-row', 'server-list'];
 
     function handleOf(st, el) {
         if (st.ids) {
@@ -978,6 +980,7 @@
         'first_air_date.gte', 'first_air_date.lte'];
     var DISCOVER_VALUE = /^[\w.,|:-]{1,120}$/;
     var HOME_ID = /^[\w-]{1,40}$/;
+    var SERVER_LIST = /^studios\/[a-z0-9-]{1,40}$/;
     var HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
     function cleanText(v, max, what) {
@@ -1023,7 +1026,10 @@
             if (!srcs || !srcs.length || srcs.length > HOME_SOURCE_LIMIT) {
                 throw new Error('У плитки ' + tid + ' от 1 до ' + HOME_SOURCE_LIMIT + ' подборок');
             }
+            var list = t.list == null ? '' : String(t.list);
+            if (list && !SERVER_LIST.test(list)) throw new Error('Неверный list ' + list);
             out.push({
+                list: list,
                 id: tid, title: cleanText(t.title, 40, 'названия плитки'), subtitle: cleanText(t.subtitle, 80),
                 c1: c1, c2: c2, icon: icon, text: cleanText(t.text, 12),
                 sources: [].map.call(srcs, cleanHomeSource)

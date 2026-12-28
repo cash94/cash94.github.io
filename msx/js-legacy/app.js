@@ -314,13 +314,22 @@ function escapeBannerText(s) {
   });
 }
 window.showErrorBanner = showErrorBanner;
+function isServerOlder(server, client) {
+  var a = String(server || '').match(/\d+/g) || [];
+  var b = String(client || '').match(/\d+/g) || [];
+  for (var i = 0; i < Math.max(a.length, b.length); i++) {
+    var d = (Number(a[i]) || 0) - (Number(b[i]) || 0);
+    if (d) return d < 0;
+  }
+  return false;
+}
 function checkAppVersion() {
   bgFetch('/api/version').then(function (response) {
     return response.json();
   }).then(function (data) {
     var serverVersion = data.version;
     var currentVersion = AppState.currentVersion;
-    if (serverVersion !== currentVersion) {
+    if (isServerOlder(serverVersion, currentVersion)) {
       console.warn('⚠️ Версии не совпадают: локальная ' + currentVersion + ', серверная ' + serverVersion);
       var sectionTitle = document.querySelector('.section-title-header');
       if (sectionTitle && !document.querySelector('.version-warning')) {

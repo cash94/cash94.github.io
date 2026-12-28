@@ -907,7 +907,7 @@
             var t = spec.tiles[i];
             registerExtBanner(key + ':' + t.id, t);
             tiles.push({ extTile: true, id: t.id, name: t.title, icon: t.icon, text: t.text, c1: t.c1, c2: t.c2,
-                extList: { id: key + ':' + t.id, title: t.title, subtitle: t.subtitle, sources: t.sources } });
+                extList: { id: key + ':' + t.id, title: t.title, subtitle: t.subtitle, sources: t.sources, list: t.list } });
         }
         var cfg = { key: key, owner: owner, name: spec.title, after: spec.after || 'categories', source: 'ext',
             tiles: tiles, sig: JSON.stringify(spec) };
@@ -930,7 +930,7 @@
         var sources = tile.sources.slice(0, 3);
         CategoryBanners.register(catKey, function () {
             if (typeof window.loadExtListItems !== 'function') return Promise.resolve([]);
-            return window.loadExtListItems(sources).then(function (r) { return r.items; });
+            return window.loadExtListItems(sources, tile.list).then(function (r) { return r.items; });
         });
     }
 

@@ -105,23 +105,30 @@
       to: data.dataId,
       copy: copy
     });
-    return copy && from && from !== data.dataId ? copyTorrServer(from, data.dataId) : Promise.resolve();
+    return copy && from && from !== data.dataId ? copyTorrServer(from, data.dataId, data.token) : Promise.resolve();
   }
-  function copyTorrServer(from, to) {
+  function copyTorrServer(from, to, token) {
     var url = SERVER_URL + '/api/client/config';
-    var read = function (id) {
-      return fetch(url + '?clientId=' + encodeURIComponent(id)).then(function (r) {
+    var headers = function (token) {
+      return token ? {
+        Authorization: 'Bearer ' + token
+      } : {};
+    };
+    var read = function (id, token) {
+      return fetch(url + '?clientId=' + encodeURIComponent(id), {
+        headers: headers(token)
+      }).then(function (r) {
         return r.json();
       });
     };
-    return Promise.all([read(from), read(to)]).then(function (r) {
+    return Promise.all([read(from, ls(LS_TOKEN)), read(to, token)]).then(function (r) {
       var c = r[0].config || {};
       if (!c.url || r[1].config && r[1].config.url) return;
       return fetch(url, {
         method: 'POST',
-        headers: {
+        headers: Object.assign({
           'Content-Type': 'application/json'
-        },
+        }, headers(token)),
         body: JSON.stringify({
           clientId: to,
           url: c.url,

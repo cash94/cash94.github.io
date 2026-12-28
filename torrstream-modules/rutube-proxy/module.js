@@ -1,5 +1,5 @@
 // Модуль: RuTube Proxy
-// version: '1.6.0'
+// version: '1.6.1'
 // Проксирует запросы к RuTube API и HLS-потоки, добавляя заголовки и cookie.
 // Обходит CORS на Android TV: все запросы hls.js идут same-origin через сервер.
 //
@@ -47,9 +47,16 @@ var RUTUBE_DOMAINS = ['rutube.ru', 'rtbcdn.ru'];
 
 // Проверка, что URL принадлежит RuTube (защита от SSRF)
 function isRutubeUrl(url) {
-  if (!url) return false;
+  if (typeof url !== 'string') return false;
+  // Сравниваем имя сервера, а не строку целиком: «http://127.0.0.1/?rutube.ru»
+  // тоже содержит rutube.ru
+  var u;
+  try { u = new URL(url); } catch (e) { return false; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+  var host = u.hostname.toLowerCase();
   for (var i = 0; i < RUTUBE_DOMAINS.length; i++) {
-    if (url.indexOf(RUTUBE_DOMAINS[i]) !== -1) return true;
+    var d = RUTUBE_DOMAINS[i];
+    if (host === d || host.slice(-(d.length + 1)) === '.' + d) return true;
   }
   return false;
 }
@@ -242,7 +249,7 @@ var reporter = null;
 
 module.exports = {
   name: 'rutube-proxy',
-  version: '1.6.0',
+  version: '1.6.1',
 
   init: function (app, ctx) {
     ctx.log.log('Инициализация RuTube proxy...');
@@ -328,7 +335,7 @@ module.exports = {
 
     // ---------- 3. Проверка работоспособности ----------
     app.get('/api/rutube/status', function (req, res) {
-      res.json({ module: 'rutube-proxy', version: '1.6.0', ok: true });
+      res.json({ module: 'rutube-proxy', version: '1.6.1', ok: true });
     });
 
     ctx.log.log('RuTube proxy зарегистрирован: /api/rutube/proxy, ' + HLS_PROXY_PATH);

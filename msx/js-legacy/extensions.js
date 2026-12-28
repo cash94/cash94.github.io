@@ -939,7 +939,7 @@
   }
   var CAPTURE_DIRS = ['up', 'down', 'left', 'right', 'enter', 'back'];
   var CAPTURE_SCAN = 32;
-  var FEATURES = ['capture-keys', 'focus-home-row', 'open-row', 'open-category', 'recommend', 'button-placement', 'button-style', 'online', 'player', 'detail', 'home-row'];
+  var FEATURES = ['capture-keys', 'focus-home-row', 'open-row', 'open-category', 'recommend', 'button-placement', 'button-style', 'online', 'player', 'detail', 'home-row', 'server-list'];
   function handleOf(st, el) {
     if (st.ids) {
       var known = st.ids.get(el);
@@ -1149,6 +1149,7 @@
   var DISCOVER_PARAMS = ['with_networks', 'with_companies', 'with_watch_providers', 'watch_region', 'with_watch_monetization_types', 'with_genres', 'without_genres', 'with_keywords', 'without_keywords', 'with_original_language', 'with_origin_country', 'sort_by', 'vote_count.gte', 'vote_average.gte', 'primary_release_date.gte', 'primary_release_date.lte', 'release_date.gte', 'release_date.lte', 'first_air_date.gte', 'first_air_date.lte'];
   var DISCOVER_VALUE = /^[\w.,|:-]{1,120}$/;
   var HOME_ID = /^[\w-]{1,40}$/;
+  var SERVER_LIST = /^studios\/[a-z0-9-]{1,40}$/;
   var HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
   function cleanText(v, max, what) {
     v = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
@@ -1196,7 +1197,10 @@
       if (!srcs || !srcs.length || srcs.length > HOME_SOURCE_LIMIT) {
         throw new Error('У плитки ' + tid + ' от 1 до ' + HOME_SOURCE_LIMIT + ' подборок');
       }
+      var list = t.list == null ? '' : String(t.list);
+      if (list && !SERVER_LIST.test(list)) throw new Error('Неверный list ' + list);
       out.push({
+        list: list,
         id: tid,
         title: cleanText(t.title, 40, 'названия плитки'),
         subtitle: cleanText(t.subtitle, 80),

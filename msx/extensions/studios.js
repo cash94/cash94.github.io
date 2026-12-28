@@ -5,11 +5,14 @@
  *
  * Подборки — по плагину Studios Master для Lampa (автор Syvyj).
  * Нужны TorrStream с TS.home (признак home-row) и сервер 1.0.73+.
+ * Сервер 1.0.75+ собирает подборки сам раз в сутки и отдаёт готовый список
+ * (list); STUDIOS[].sources — для серверов постарше, править вместе с
+ * services/studios-list.js сервера.
  * 'today' в фильтре дат приложение меняет на сегодняшнюю дату.
  */
 TS.register({
   name: 'Студии',
-  version: '1.0',
+  version: '1.1',
   description: 'Ряд студий под «Категориями»: Netflix, HBO, Disney+ и другие — новинки и хиты каждой.'
 });
 
@@ -154,6 +157,9 @@ var STUDIOS = [
 ];
 
 var features = TS.info().features || [];
+if (features.indexOf('server-list') !== -1) {
+  STUDIOS.forEach(function (s) { s.list = 'studios/' + s.id; });
+}
 if (features.indexOf('home-row') === -1) {
   TS.toast('«Студии»: обновите TorrStream — эта версия не умеет ряды расширений');
 } else {

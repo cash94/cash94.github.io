@@ -2133,7 +2133,7 @@ function showExtListCatalog() {
   AppState.backCurrentCatalog = 'extlist';
   AppState.inSearch = 'catalog';
   showCatalogLoading('Загрузка ' + (spec.title || 'подборки') + '...');
-  return loadExtListItems(spec.sources).then(function (r) {
+  return loadExtListItems(spec.sources, spec.list).then(function (r) {
     if (seq !== extListSeq || catalogState.currentCatalog !== 'extlist') return;
     var items = r.items;
     if (!items.length) {
@@ -2150,7 +2150,19 @@ function showExtListCatalog() {
     hideCatalogLoading();
   });
 }
-function loadExtListItems(sources) {
+function loadExtListItems(sources, list) {
+  if (!list) return loadExtSources(sources);
+  return safeFetch(SERVER_URL + '/api/' + list, {
+    timeout: 15000
+  }).then(function (d) {
+    if (d && d.success && d.items && d.items.length) return {
+      items: d.items,
+      answered: 1
+    };
+    return loadExtSources(sources);
+  });
+}
+function loadExtSources(sources) {
   return Promise.all(sources.map(function (src) {
     return safeFetch(extListUrl(src), {
       timeout: 15000
