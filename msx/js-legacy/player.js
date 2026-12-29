@@ -1689,7 +1689,7 @@ function _seekStream() {
                 throw error;
               }
             });
-            return function retrySeek(_x110, _x111) {
+            return function retrySeek(_x112, _x113) {
               return _ref2.apply(this, arguments);
             };
           }();
@@ -4399,6 +4399,26 @@ function tizenWasmCheckPlaying() {
     restartDirectInWasm(k, codec);
   }, 0);
 }
+function restartDirectWithoutWasm(_x69, _x70) {
+  return _restartDirectWithoutWasm.apply(this, arguments);
+}
+function _restartDirectWithoutWasm() {
+  _restartDirectWithoutWasm = _asyncToGenerator(function* (at, reason) {
+    if (!AppState.videoUrl || AppState.currentScreen !== 'player') return;
+    tsLog('🧩 WASM: ' + reason + ' — файл играет сам телевизор, с ' + at.toFixed(1) + ' c');
+    var subtitleTrack = currentSubtitleTrack >= 0 ? currentSubtitleTrack : nativeSubState.savedPref;
+    try {
+      AppState.wasmSkipOnce = true;
+      destroyHls();
+      yield startHLSPlayback(AppState.videoUrl, at, lastPlaybackFromSearch, currentEpisodeIndex, undefined, subtitleTrack);
+    } catch (error) {
+      showWasmUnsupported('', error && error.message);
+    } finally {
+      AppState.wasmSkipOnce = false;
+    }
+  });
+  return _restartDirectWithoutWasm.apply(this, arguments);
+}
 function showWasmUnsupported(code, msg) {
   hidePlayerLoading();
   var title, text;
@@ -4420,7 +4440,7 @@ function showWasmUnsupported(code, msg) {
   }
   if (typeof window.showErrorBanner === 'function') window.showErrorBanner(title, text);else alert(title);
 }
-function initTranscodingOffPlayback(_x69, _x70, _x71, _x72) {
+function initTranscodingOffPlayback(_x71, _x72, _x73, _x74) {
   return _initTranscodingOffPlayback.apply(this, arguments);
 }
 function _initTranscodingOffPlayback() {
@@ -4437,10 +4457,15 @@ function _initTranscodingOffPlayback() {
     destroyHls();
     var wasmForced = !!AppState.wasmForceOnce;
     AppState.wasmForceOnce = false;
-    var useWasm = !!window.WasmPlayback && (WasmPlayback.eligible() || (wasmForced || tizenAudioNeedsWasm(nativeAudioPref)) && WasmPlayback.eligible({
+    var wasmFailed = !!AppState.wasmSkipOnce;
+    AppState.wasmSkipOnce = false;
+    var tvPlaysTs = !!AppState.vidaaDirectPlay && /\.(m2?ts|mts)$/i.test(fileName || '');
+    var useWasm = !!window.WasmPlayback && !wasmFailed && !tvPlaysTs && (WasmPlayback.eligible() || (wasmForced || tizenAudioNeedsWasm(nativeAudioPref)) && WasmPlayback.eligible({
       audioUnsupported: true
     }));
-    if (!useWasm && window.WasmPlayback && WasmPlayback.noteSkip) WasmPlayback.noteSkip(WasmPlayback.whyNot(), fileName);
+    if (!useWasm && !wasmFailed && window.WasmPlayback && WasmPlayback.noteSkip) {
+      WasmPlayback.noteSkip(tvPlaysTs ? 'файл MPEG-TS — WASM его не разбирает, играет телевизор' : WasmPlayback.whyNot(), fileName);
+    }
     if (!useWasm && window.TizenAVPlay && TizenAVPlay.enabled()) TizenAVPlay.attach(videoPlayer);
     resetNativeSubtitles();
     currentSubTracks = [];
@@ -4580,9 +4605,15 @@ function _initTranscodingOffPlayback() {
         onInfo: function (info) {
           if (!signal.aborted) wasmAudioList(info);
         },
-        onError: function (code, msg) {
+        onError: function (code, msg, at) {
           if (signal.aborted || AppState.currentScreen !== 'player') return;
           detachDirectListeners();
+          if (AppState.vidaaDirectPlay) {
+            setTimeout(function () {
+              if (!signal.aborted) restartDirectWithoutWasm(at > 0 ? at : initialSeek > 0 ? initialSeek : 0, code || msg);
+            }, 0);
+            return;
+          }
           showWasmUnsupported(code, msg);
         }
       });
@@ -4598,7 +4629,7 @@ function _initTranscodingOffPlayback() {
   });
   return _initTranscodingOffPlayback.apply(this, arguments);
 }
-function initServerProxyPlayback(_x73, _x74, _x75) {
+function initServerProxyPlayback(_x75, _x76, _x77) {
   return _initServerProxyPlayback.apply(this, arguments);
 }
 function _initServerProxyPlayback() {
@@ -4895,7 +4926,7 @@ function cancelPlaybackLaunch() {
   cancelCurrentPlayback();
 }
 window.cancelPlaybackLaunch = cancelPlaybackLaunch;
-function startHLSPlayback(_x76, _x77, _x78, _x79, _x80, _x81, _x82) {
+function startHLSPlayback(_x78, _x79, _x80, _x81, _x82, _x83, _x84) {
   return _startHLSPlayback.apply(this, arguments);
 }
 function _startHLSPlayback() {
@@ -4910,7 +4941,7 @@ function _startHLSPlayback() {
   });
   return _startHLSPlayback.apply(this, arguments);
 }
-function startHLSPlaybackNow(_x83, _x84, _x85, _x86, _x87, _x88, _x89) {
+function startHLSPlaybackNow(_x85, _x86, _x87, _x88, _x89, _x90, _x91) {
   return _startHLSPlaybackNow.apply(this, arguments);
 }
 function _startHLSPlaybackNow() {
@@ -5318,7 +5349,7 @@ function showDetailView(field = null) {
     }, 250);
   }
 }
-function updateDetailProgress(_x90) {
+function updateDetailProgress(_x92) {
   return _updateDetailProgress.apply(this, arguments);
 }
 function _updateDetailProgress() {
@@ -5423,7 +5454,7 @@ function updateCurrentFileProgress(hash, fileId, timecode, duration) {
     if (progressPercent > 5) targetItem.classList.add('has-progress');
   }
 }
-function loadFileInfo(_x91, _x92) {
+function loadFileInfo(_x93, _x94) {
   return _loadFileInfo.apply(this, arguments);
 }
 function _loadFileInfo() {
@@ -5488,7 +5519,7 @@ function applyNativeAudioPref(videoPlayer) {
   for (var i = 0; i < list.length; i++) list[i].enabled = i === index;
   return index;
 }
-function switchAudioTrack(_x93) {
+function switchAudioTrack(_x95) {
   return _switchAudioTrack.apply(this, arguments);
 }
 function _switchAudioTrack() {
@@ -6579,7 +6610,7 @@ function setupAudioButton() {
   });
   setupPlayerPanelsOutsideClick();
 }
-function saveAudioPreference(_x94, _x95, _x96) {
+function saveAudioPreference(_x96, _x97, _x98) {
   return _saveAudioPreference.apply(this, arguments);
 }
 function _saveAudioPreference() {
@@ -6602,7 +6633,7 @@ function _saveAudioPreference() {
   });
   return _saveAudioPreference.apply(this, arguments);
 }
-function loadMediaPreferences(_x97, _x98) {
+function loadMediaPreferences(_x99, _x100) {
   return _loadMediaPreferences.apply(this, arguments);
 }
 function _loadMediaPreferences() {
@@ -6629,7 +6660,7 @@ function _loadMediaPreferences() {
   });
   return _loadMediaPreferences.apply(this, arguments);
 }
-function loadPlaybackPrepare(_x99, _x100, _x101) {
+function loadPlaybackPrepare(_x101, _x102, _x103) {
   return _loadPlaybackPrepare.apply(this, arguments);
 }
 function _loadPlaybackPrepare() {
@@ -6679,7 +6710,7 @@ function _loadPlaybackPrepare() {
   });
   return _loadPlaybackPrepare.apply(this, arguments);
 }
-function loadAudioPreference(_x102, _x103) {
+function loadAudioPreference(_x104, _x105) {
   return _loadAudioPreference.apply(this, arguments);
 }
 function _loadAudioPreference() {
@@ -6720,7 +6751,7 @@ function renderSubtitleTracks() {
   subtitlesList.innerHTML = html;
   setupSubtitlesListDelegation();
 }
-function switchSubtitleTrack(_x104) {
+function switchSubtitleTrack(_x106) {
   return _switchSubtitleTrack.apply(this, arguments);
 }
 function _switchSubtitleTrack() {
@@ -7455,7 +7486,7 @@ function setupSubtitlesButton() {
   });
   setupPlayerPanelsOutsideClick();
 }
-function saveSubtitlePreference(_x105, _x106, _x107) {
+function saveSubtitlePreference(_x107, _x108, _x109) {
   return _saveSubtitlePreference.apply(this, arguments);
 }
 function _saveSubtitlePreference() {
@@ -7478,7 +7509,7 @@ function _saveSubtitlePreference() {
   });
   return _saveSubtitlePreference.apply(this, arguments);
 }
-function loadSubtitlePreference(_x108, _x109) {
+function loadSubtitlePreference(_x110, _x111) {
   return _loadSubtitlePreference.apply(this, arguments);
 }
 function _loadSubtitlePreference() {

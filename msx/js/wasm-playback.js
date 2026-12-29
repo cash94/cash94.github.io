@@ -1,13 +1,16 @@
 // ==================== ПРЯМОЙ ФАЙЛ ЧЕРЕЗ WASM (MSE) ====================
 //
-// «Полностью отключить транскодирование» в обычном браузере и на VIDAA ниже
-// 9.5: <video src=файл> там либо не играет MKV вовсе, либо молчит на AC3/EAC3/
+// «Полностью отключить транскодирование» в обычном браузере и на VIDAA:
+// <video src=файл> там либо не играет MKV вовсе, либо молчит на AC3/EAC3/
 // DTS/TrueHD (Chrome на ПК не умеет Dolby). Вместо этого файл с TorrServer
 // читает воркер (wasm-audio-worker.js, libav.js — ffmpeg в WASM): видео идёт
 // как есть, звук — в AAC 2.0, всё собирается во фрагментированный MP4 и
 // уходит в MediaSource этого же <video>. Сервер TorrStream не нужен.
 //
-// webOS, Tizen, VIDAA 9.5+, Apple, Android и Android TV (внешние плееры)
+// VIDAA 9.5+ умеет играть файл сама — туда уходим, только если WASM с файлом
+// не справился (player.js: restartDirectWithoutWasm).
+//
+// webOS, Tizen, Apple, Android и Android TV (внешние плееры)
 // играют файл сами, как раньше (eligible() = false). Воркер и сборка libav.js
 // грузятся, когда условие выполнено: при открытии карточки — заранее (warm),
 // иначе при запуске видео.
@@ -60,8 +63,7 @@ var WasmPlayback = (function () {
    *  - iPhone/iPad — со встроенным плеером: Safari сам MKV не открывает;
    *  - Tizen — только для звука, которого Samsung не декодирует (DTS, TrueHD):
    *    остальное AVPlay играет сам, со всеми каналами;
-   *  - webOS, VIDAA 9.5+, Apple TV, Android — файл играет сам телевизор или
-   *    внешний плеер.
+   *  - webOS, Apple TV, Android — файл играет сам телевизор или внешний плеер.
    */
   function available(opts) {
     return !unavailableWhy(opts);
@@ -79,7 +81,6 @@ var WasmPlayback = (function () {
     if (p === 'tizen' || AppState.tizenApp) return opts && opts.audioUnsupported ? '' : 'Tizen — только для звука DTS/TrueHD, остальное играет AVPlay';
     if (p === 'webos') return 'webOS играет файл сам';
     if (p === 'ios' || p === 'android' || p === 'androidtv') return 'внешний плеер';
-    if (p === 'vidaa' && AppState.vidaaDirectPlay) return 'VIDAA 9.5+ играет файл сам';
     return '';
   }
 
@@ -93,7 +94,7 @@ var WasmPlayback = (function () {
   function managed() { return mediaSourceCtor() !== window.MediaSource; }
 
   /**
-   * Мало памяти: VIDAA ниже 9.5 (32-битный браузер ТВ). На фильмах 50+ ГБ через
+   * Мало памяти: VIDAA (32-битный браузер ТВ). На фильмах 50+ ГБ через
    * 30–40 мин падал «нехватка памяти» — запас в MSE как на iPhone, куски
    * Range и фрагменты MP4 из пулов воркера (фрагмент после appendBuffer
    * возвращаем — сообщение 'recycle')
@@ -163,7 +164,7 @@ var WasmPlayback = (function () {
    * Отладка на ПК: ?wasm=ac3 — без проверки поддержки (вместе с ?wasm=dump)
    */
   function ac3Available() {
-    return AppState.platform === 'tizen' || !!AppState.tizenApp || (AppState.platform === 'vidaa' && !AppState.vidaaDirectPlay);
+    return AppState.platform === 'tizen' || !!AppState.tizenApp || AppState.platform === 'vidaa';
   }
 
   function ac3Wanted() { return !ac3Why(); }
@@ -350,7 +351,7 @@ var WasmPlayback = (function () {
   /**
    * Открыть файл в <video>. opts: time — с какой секунды, audio — номер
    * аудиодорожки (по порядку в файле) или -1, onInfo(info) — дорожки файла,
-   * onError(code, msg) — 'ts' | 'video' | 'codec' | 'net' | ''
+   * onError(code, msg, at) — at: где стоял показ, секунды; 'ts' | 'video' | 'codec' | 'net' | ''
    */
   function attach(video, url, opts) {
     detach();
@@ -401,8 +402,8 @@ var WasmPlayback = (function () {
   // (WebAssembly.Module не кладётся ни в IndexedDB, ни в postMessage). Поэтому
   // воркер готовим заранее — при открытии карточки (warm), запуск его забирает.
   // Не дождался запуска за WARM_TTL — убираем: память на ТВ дорогая.
-  // Только где WASM — основной путь (VIDAA ниже 9.5, браузер): на Android,
-  // webOS, Tizen и VIDAA 9.5+ не грузится (unavailableWhy без opts)
+  // Только где WASM — основной путь (VIDAA, браузер): на Android, webOS и
+  // Tizen не грузится (unavailableWhy без opts)
   var WARM_TTL = 180000;
   var standby = null;   // { worker, key, failed, timer }
 
@@ -529,7 +530,7 @@ var WasmPlayback = (function () {
       // размер файла из списка раздачи: старый Chrome не читает Content-Range
       size: st.opts.size > 0 ? st.opts.size : 0,
       // iPhone: памяти под MediaSource меньше — запас впереди скромнее
-      // и на VIDAA ниже 9.5 (lowMem): падала «нехватка памяти» на тяжёлых фильмах
+      // и на VIDAA (lowMem): падала «нехватка памяти» на тяжёлых фильмах
       maxAhead: managed() || lowMem() ? 40e6 : 0,
       lowMem: lowMem(),
       // ?wasm=libavmux — отладка: фрагменты fMP4 собирает libav, как до 1.0.68
@@ -678,8 +679,10 @@ var WasmPlayback = (function () {
     if (tryStock && retryTvPlayback(msg)) return;
     note({ error: (code ? code + ': ' : '') + msg }, false);
     console.warn('🧩 WASM: ' + (code ? code + ': ' : '') + msg);
+    // detach отвяжет <video>, и позиция пропадёт; до первого кадра она — в startTime
+    var at = (st.startPending ? st.startTime : st.video.currentTime) || 0;
     detach();
-    if (st.opts.onError) st.opts.onError(code, msg);
+    if (st.opts.onError) st.opts.onError(code, msg, at);
   }
 
   // ---------- сообщения воркера ----------

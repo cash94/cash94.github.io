@@ -4955,6 +4955,22 @@ function tizenWasmCheckPlaying() {
   setTimeout(function () { restartDirectInWasm(k, codec); }, 0);
 }
 
+/**
+ * VIDAA 9.5+: WASM с этим файлом не справился — телевизор играет его сам, с
+ * того же места. Один раз: ошибка и там — обычный баннер (onError прямого файла)
+ */
+async function restartDirectWithoutWasm(at, reason) {
+  if (!AppState.videoUrl || AppState.currentScreen !== 'player') return;
+  tsLog('🧩 WASM: ' + reason + ' — файл играет сам телевизор, с ' + at.toFixed(1) + ' c');
+  var subtitleTrack = currentSubtitleTrack >= 0 ? currentSubtitleTrack : nativeSubState.savedPref;
+  try {
+    AppState.wasmSkipOnce = true;
+    destroyHls();
+    await startHLSPlayback(AppState.videoUrl, at, lastPlaybackFromSearch, currentEpisodeIndex, undefined, subtitleTrack);
+  } catch (error) { showWasmUnsupported('', error && error.message); }
+  finally { AppState.wasmSkipOnce = false; }
+}
+
 /** Файл не сыграть через WASM: TS, кодек видео, сеть — баннер вместо чёрного экрана */
 function showWasmUnsupported(code, msg) {
   hidePlayerLoading();
@@ -4964,7 +4980,7 @@ function showWasmUnsupported(code, msg) {
     text = 'Файлы MPEG-TS (.ts, .m2ts) напрямую с TorrServer в браузере не воспроизводятся. ' +
       (AppState.serverHlsOff ? 'Выберите другую раздачу.' : 'Выберите другую раздачу или включите перекодирование.');
   } else if (code === 'cors') {
-    // Chrome 68 (VIDAA ниже 9.5) + TorrServer MatriX: Range запрещён в CORS
+    // Chrome 68 (старая VIDAA) + TorrServer MatriX: Range запрещён в CORS
     // (предзапрос OPTIONS). Через сервер TorrStream поток не пускаем
     title = 'TorrServer не отдаёт файл этому браузеру';
     text = (msg ? msg + '. ' : '') + 'Используйте MonoServer' + (AppState.serverHlsOff ? '.' : ' или включите перекодирование.');
@@ -4995,19 +5011,27 @@ async function initTranscodingOffPlayback(initialSeek, signal, knownFileName, re
   directPlaybackDiag.audio = null; directPlaybackDiag.text = null; directPlaybackDiag.kinds = ''; directPlaybackDiag.probe = ''; directPlaybackDiag.subs = '';
   var videoPlayer = getEl('video-player');
   destroyHls();   // заодно снимает слушатели прошлого прямого файла
-  // WASM (wasm-playback.js) решаем до AVPlay: браузер, VIDAA ниже 9.5, iPhone
+  // WASM (wasm-playback.js) решаем до AVPlay: браузер, VIDAA, iPhone
   // со встроенным плеером — всегда; Tizen — если у выбранной дорожки звук,
   // который Samsung не декодирует (DTS, TrueHD): либо известно по разбору
   // сервера, либо дорожку уже выбрали/нашли во время показа (wasmForceOnce)
   var wasmForced = !!AppState.wasmForceOnce;
   AppState.wasmForceOnce = false;
-  var useWasm = !!window.WasmPlayback && (WasmPlayback.eligible() ||
+  // VIDAA 9.5+: MPEG-TS WASM не разбирает, а телевизор играет сам; и повтор
+  // после отказа WASM (restartDirectWithoutWasm)
+  var wasmFailed = !!AppState.wasmSkipOnce;
+  AppState.wasmSkipOnce = false;
+  var tvPlaysTs = !!AppState.vidaaDirectPlay && /\.(m2?ts|mts)$/i.test(fileName || '');
+  var useWasm = !!window.WasmPlayback && !wasmFailed && !tvPlaysTs && (WasmPlayback.eligible() ||
     ((wasmForced || tizenAudioNeedsWasm(nativeAudioPref)) && WasmPlayback.eligible({ audioUnsupported: true })));
   // Samsung Tizen (приложение): файл играет нативный AVPlay — у <video> там нет
   // ни аудиодорожек, ни встроенных субтитров. tizen-avplay.js подменяет
   // свойства <video>, и всё ниже работает как обычно
   // «Об устройстве» → «WASM, последний запуск»: почему этот файл пошёл без WASM
-  if (!useWasm && window.WasmPlayback && WasmPlayback.noteSkip) WasmPlayback.noteSkip(WasmPlayback.whyNot(), fileName);
+  // (после отказа WASM там уже его причина — не затираем)
+  if (!useWasm && !wasmFailed && window.WasmPlayback && WasmPlayback.noteSkip) {
+    WasmPlayback.noteSkip(tvPlaysTs ? 'файл MPEG-TS — WASM его не разбирает, играет телевизор' : WasmPlayback.whyNot(), fileName);
+  }
   if (!useWasm && window.TizenAVPlay && TizenAVPlay.enabled()) TizenAVPlay.attach(videoPlayer);
 
   // Прямой файл — без hls.js, отдаём ссылку нативному <video>
@@ -5163,7 +5187,7 @@ async function initTranscodingOffPlayback(initialSeek, signal, knownFileName, re
   }, LOADING_TIMEOUT_MS);
 
   var staleMediaId = videoPlayer.mediaId;
-  // Браузер и VIDAA ниже 9.5: файл разбирает WASM (wasm-playback.js) — сам
+  // Браузер и VIDAA: файл разбирает WASM (wasm-playback.js) — сам
   // <video> там MKV не открывает или молчит на AC3/EAC3/DTS. Остальные — как было
   if (useWasm) {
     if (/\.(m2?ts|mts)$/i.test(fileName || '')) {
@@ -5182,9 +5206,15 @@ async function initTranscodingOffPlayback(initialSeek, signal, knownFileName, re
       size: wasmFileSize,
       audio: nativeAudioPref,
       onInfo: function (info) { if (!signal.aborted) wasmAudioList(info); },
-      onError: function (code, msg) {
+      onError: function (code, msg, at) {
         if (signal.aborted || AppState.currentScreen !== 'player') return;
         detachDirectListeners();
+        if (AppState.vidaaDirectPlay) {
+          setTimeout(function () {
+            if (!signal.aborted) restartDirectWithoutWasm(at > 0 ? at : (initialSeek > 0 ? initialSeek : 0), code || msg);
+          }, 0);
+          return;
+        }
         showWasmUnsupported(code, msg);
       }
     });

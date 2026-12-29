@@ -2354,7 +2354,7 @@ function setupCheckboxWithStorage(elementId, storageKey, stateKey, onChange) {
 
 /**
  * «Обработка файла в браузере (WASM)». Видна только там, где WASM-путь возможен
- * (браузер, VIDAA ниже 9.5 — WasmPlayback.available). Включена по умолчанию;
+ * (браузер, VIDAA — WasmPlayback.available). Включена по умолчанию;
  * выключили — при «Полностью отключить транскодирование» файл идёт прямо в
  * <video>, как до WASM. Хранится наоборот («выключен»), чтобы по умолчанию
  * — без записи — было включено; читает её WasmPlayback.eligible
@@ -2395,7 +2395,7 @@ function setupDtsAc3Setting() {
 /**
  * «Читать файл двумя запросами» (проба) — WASM: следующий кусок файла качается
  * внахлёст с текущим, двумя соединениями к TorrServer. Видна там же, где WASM
- * (браузер, VIDAA ниже 9.5, Tizen ради DTS/TrueHD). Выключена по умолчанию;
+ * (браузер, VIDAA, Tizen ради DTS/TrueHD). Выключена по умолчанию;
  * читает WasmPlayback (parallelWanted) при запуске файла
  */
 function setupWasmParallelSetting() {

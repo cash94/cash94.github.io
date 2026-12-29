@@ -134,7 +134,7 @@
       "js-legacy/legacy-polyfills.js": "e0e9de38",
       "js/account.js": "8f1e9d38",
       "js/animations.js": "36de04ac",
-      "js/app.js": "2a3d4dd2",
+      "js/app.js": "6b2097c7",
       "js/best-torrents-pick.js": "cd63487a",
       "js/best-torrents.js": "b0a98d04",
       "js/catalog-idb-patch.js": "97f85289",
@@ -145,7 +145,7 @@
       "js/catalog-worker.js": "38299765",
       "js/catalog.js": "1f4a86fa",
       "js/category-banners.js": "10ce2ea1",
-      "js/config.js": "7e43c569",
+      "js/config.js": "f057c5b5",
       "js/control.js": "9f2c0ddf",
       "js/donate.js": "98d24ab6",
       "js/episode-picker.js": "06c66e2c",
@@ -158,7 +158,7 @@
       "js/perf-probe.js": "7143cc61",
       "js/player-diag.js": "e6d141e0",
       "js/player-memory-fix.js": "7888d16b",
-      "js/player.js": "ed888dc8",
+      "js/player.js": "87ba8a91",
       "js/poster-db.js": "5133286b",
       "js/poster-prefetch.js": "8f7875c9",
       "js/profiles.js": "cc191461",
@@ -177,7 +177,7 @@
       "js/torrserverstats.js": "7d076126",
       "js/ui-customizer.js": "95bb0beb",
       "js/wasm-audio-worker.js": "fff51318",
-      "js/wasm-playback.js": "fba9e420"
+      "js/wasm-playback.js": "9e304d67"
       // ASSET_V:end
     };
     function assetV(p) {
@@ -1018,7 +1018,7 @@
                   <input type="checkbox" id="transcoding-on-off">
                   <span>Полностью отключить транскодирование видео</span>
                 </div>
-                <!-- Только где возможен WASM (браузер, VIDAA ниже 9.5) — app.js: setupWasmSetting -->
+                <!-- Только где возможен WASM (браузер, VIDAA) — app.js: setupWasmSetting -->
                 <div class="checkbox-container" hidden>
                   <input type="checkbox" id="wasm-playback">
                   <span>Обработка файла в браузере (WASM)<small class="setting-desc">При полностью отключённом транскодировании: звук Dolby и DTS, MKV, перемотка и субтитры. Выключите — файл пойдёт напрямую в плеер браузера, без обработки</small></span>
@@ -1914,7 +1914,7 @@
     //document.write('<script src="https://cash94.github.io/msx/js/catalog-worker-posters-patch.js?v=' + assetV('js/catalog-worker-posters-patch.js') + '"><\/script>');
     //document.write('<script src="https://cash94.github.io/msx/js/catalog-worker-posters-batch-patch.js?v=' + assetV('js/catalog-worker-posters-batch-patch.js') + '"><\/script>');
     document.write('<script src="https://cash94.github.io/msx/js/player.js?v=' + assetV('js/player.js') + '"><\/script>');
-    // Прямой файл через WASM (браузер, VIDAA ниже 9.5): маленькая склейка, сам
+    // Прямой файл через WASM (браузер, VIDAA): маленькая склейка, сам
     // воркер и libav.js (wasm-audio/) грузятся только при запуске такого видео
     document.write('<script src="https://cash94.github.io/msx/js/wasm-playback.js?v=' + assetV('js/wasm-playback.js') + '"><\/script>');
     // Samsung Tizen: прямой файл через нативный AVPlay (дорожки, субтитры)

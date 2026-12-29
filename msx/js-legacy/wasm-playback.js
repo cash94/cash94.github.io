@@ -35,7 +35,6 @@ var WasmPlayback = function () {
     if (p === 'tizen' || AppState.tizenApp) return opts && opts.audioUnsupported ? '' : 'Tizen — только для звука DTS/TrueHD, остальное играет AVPlay';
     if (p === 'webos') return 'webOS играет файл сам';
     if (p === 'ios' || p === 'android' || p === 'androidtv') return 'внешний плеер';
-    if (p === 'vidaa' && AppState.vidaaDirectPlay) return 'VIDAA 9.5+ играет файл сам';
     return '';
   }
   function whyNot(opts) {
@@ -95,7 +94,7 @@ var WasmPlayback = function () {
     return true;
   }
   function ac3Available() {
-    return AppState.platform === 'tizen' || !!AppState.tizenApp || AppState.platform === 'vidaa' && !AppState.vidaaDirectPlay;
+    return AppState.platform === 'tizen' || !!AppState.tizenApp || AppState.platform === 'vidaa';
   }
   function ac3Wanted() {
     return !ac3Why();
@@ -652,8 +651,9 @@ var WasmPlayback = function () {
       error: (code ? code + ': ' : '') + msg
     }, false);
     console.warn('🧩 WASM: ' + (code ? code + ': ' : '') + msg);
+    var at = (st.startPending ? st.startTime : st.video.currentTime) || 0;
     detach();
-    if (st.opts.onError) st.opts.onError(code, msg);
+    if (st.opts.onError) st.opts.onError(code, msg, at);
   }
   function onWorker(m) {
     if (m.type === 'info') onInfo(m);else if (m.type === 'data') {

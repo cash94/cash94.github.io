@@ -218,8 +218,8 @@ var AppState = {
   vidaaOsVersion: '',
   vidaaFirmware: '',
   vidaaDirectPlay: false,
-  // Прямой файл идёт через WASM (wasm-playback.js): браузер или VIDAA ниже
-  // 9.5 при «Полностью отключить транскодирование»
+  // Прямой файл идёт через WASM (wasm-playback.js): браузер или VIDAA при
+  // «Полностью отключить транскодирование»
   wasmPlayback: false,
   // Запущены внутри установленного приложения VIDAA (ipk), а не в браузере ТВ —
   // по метке ?tsapp=vidaa от запускалки (detectVidaaApp); UA='vidaa' у обоих
