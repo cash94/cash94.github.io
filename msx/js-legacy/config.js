@@ -102,7 +102,7 @@ function readHomeRowTransformFlag() {
 var AppState = {
   protocol: window.TS_SERVER ? window.TS_SERVER.split('//')[0] : window.location.protocol,
   currentTorrserverUrl: '',
-  currentVersion: 'TorrStream.2.0.0',
+  currentVersion: 'TorrStream.2.0.1',
   authEnabled: false,
   serverOnline: false,
   monoServer: null,
