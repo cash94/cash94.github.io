@@ -1369,6 +1369,9 @@ function destroyHls() {
 // AppState.serverAvailableFrom — с какой секунды поколения сегменты ещё лежат на
 // сервере (позади держится окно, старше удаляется): перемотка в пределах
 // [serverAvailableFrom, конец плейлиста] — без перезапуска.
+// AppState.serverVod — поток на весь файл (запрос с vod=1, ответ с vod): плейлист известен
+// сразу, все дорожки в нём, seekOffset = 0. Перемотка и смена дорожки поток не
+// пересоздают: сервер готовит тот сегмент, который попросил hls.js.
 
 /**
  * Дорожки нет в окне потока — новое поколение с текущего места с центром окна
@@ -1390,6 +1393,7 @@ function restartServerGeneration(what) {
 
 function applyServerTracks(tracks) {
   AppState.serverTracks = tracks || null;
+  AppState.serverVod = false;
   AppState.serverAvailableFrom = 0;
   // Метки потока — исходные (-copyts): реплика c показывается на c − начало
   // поколения. Начало узнаём у hls.js с первым фрагментом (INIT_PTS_FOUND)
@@ -1397,6 +1401,46 @@ function applyServerTracks(tracks) {
   // Субтитры включает applyServerTrackSelection после разбора master: hls.js,
   // загружая новый плейлист, чистит реплики во всех текстовых дорожках <video>
   ServerSubs.stop();
+}
+
+/** Плеер умеет поток на весь файл: в нём бывают дорожки разных кодеков */
+function canUseServerVod() {
+  // Без changeType (Chrome до 70) hls.js не сменит AAC на AC3 в том же MediaSource
+  return !AppState.multiChannelEnabled ||
+    !!(window.SourceBuffer && SourceBuffer.prototype && SourceBuffer.prototype.changeType);
+}
+
+/**
+ * Загрузчик сегментов для потока на весь файл. hls.js отдаёт плееру куски от
+ * 128 КБ, а звук целого сегмента меньше: он ждал бы конца сегмента, и вместе с
+ * ним — кадр после перемотки. Звуку отдаём каждый пришедший кусок — но только
+ * когда начало шкалы уже известно: до этого hls.js путает порядок кусков
+ */
+function ServerVodLoader(config) {
+  var loader = new config.loader(config), load = loader.load;
+  loader.load = function (context, loaderConfig, callbacks) {
+    if (AppState.streamTimeOrigin !== null && context.frag && context.frag.type === 'audio' && isFinite(loaderConfig.highWaterMark)) loaderConfig.highWaterMark = 1;
+    return load.call(loader, context, loaderConfig, callbacks);
+  };
+  return loader;
+}
+
+/**
+ * Загрузка сегмента оборвалась (перемотка, обрыв связи). hls.js 1.7 хранит его
+ * недокачанный остаток и приклеил бы к следующему сегменту — видео портится, и
+ * MediaSource закрывается. Начинаем разбор заново
+ */
+function dropPartialFragment(hls, frag) {
+  var c = frag.type === 'audio' ? hls.audioStreamController : hls.streamController;
+  if (c && typeof c.resetTransmuxer === 'function') c.resetTransmuxer();
+}
+
+/** Поток на весь файл не пошёл — то же место прежним способом. false — уже в нём */
+function leaveServerVod() {
+  if (!AppState.serverVod) return false;
+  AppState.serverVod = false;
+  AppState.isSeeking = false;
+  return restartServerGeneration('потока');
 }
 
 /** Выбранные дорожки — в только что загруженный поток (после MANIFEST_PARSED) */
@@ -1437,6 +1481,7 @@ function selectHlsAudio(trackIndex) {
 /** Позиция (абсолютная) есть на сервере в текущем поколении — перемотка без перезапуска */
 function isPositionInServerRange(targetTime) {
   if (!AppState.serverTracks || !AppState.hls || !AppState.hls.levels) return false;
+  if (AppState.serverVod) return true;
   var lvl = AppState.hls.levels[AppState.hls.currentLevel >= 0 ? AppState.hls.currentLevel : 0];
   var details = lvl && lvl.details;
   if (!details || !details.totalduration) return false;
@@ -1497,9 +1542,20 @@ var ServerSubs = {
     return true;
   },
 
+  /** После перемотки по потоку на весь файл реплики нового места нужны сразу */
+  hurry: function () {
+    if (this.index < 0 || !this.url) return;
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    this.polls = 0;
+    this.poll(++this.gen);
+  },
+
   poll: function (gen) {
     var self = this;
-    bgFetch(SERVER_URL + self.url, { cache: 'no-store' })
+    var v = getEl('video-player');
+    // В потоке на весь файл реплики копятся за весь просмотр — берём с текущего места
+    var from = AppState.serverVod && v ? '?from=' + Math.max(0, Math.floor(v.currentTime) - 30) : '';
+    bgFetch(SERVER_URL + self.url + from, { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.text() : ''; })
       .then(function (text) { if (gen === self.gen && text) self.addCues(text); })
       ['catch'](function () { })
@@ -1784,11 +1840,12 @@ async function seekStream(absoluteSeekTime, source) {
         var onSeeked = function () { if (!wasPlaying) onPlaying(); };
         videoPlayer.addEventListener('playing', onPlaying);
         videoPlayer.addEventListener('seeked', onSeeked);
-        setTimeout(onPlaying, 8000);
+        setTimeout(onPlaying, AppState.serverVod ? 30000 : 8000);
       }
       if (positionInBuffer || inServerRange) {
         var relativeTime = targetTime - AppState.seekOffset;
         videoPlayer.currentTime = relativeTime;
+        if (AppState.serverVod) ServerSubs.hurry();
         if (wasPlaying) videoPlayer.play()['catch'](function (err) { });
         AppState.previewTime = null; AppState.suppressTimeUpdate = false; AppState.isSeeking = false;
         var seekSlider = getEl('seek-slider');
@@ -5160,7 +5217,7 @@ async function initServerProxyPlayback(metadata, initialSeek, signal) {
   var dvParam = '&dv=' + (AppState.dvPreferred ? 'true' : 'false');
   // fileInfo проверен в startHLSPlayback — сюда мы попадаем только с данными
   // tracks=1 — дорожки сразу в потоке (сервер 1.0.53+; старый параметр не знает)
-  var streamUrl = SERVER_URL + '/hls/stream?url=' + encodeURIComponent(AppState.videoUrl) + seekParam + audioParam + multiChannelParam + '&clientId=' + encodeURIComponent(savedClientId) + durationParam + subParam + dvParam + '&tracks=1';
+  var streamUrl = SERVER_URL + '/hls/stream?url=' + encodeURIComponent(AppState.videoUrl) + seekParam + audioParam + multiChannelParam + '&clientId=' + encodeURIComponent(savedClientId) + durationParam + subParam + dvParam + '&tracks=1' + (canUseServerVod() ? '&vod=1' : '');
   var response;
   try {
     // С таймаутом: молчащий сервер иначе держит плеер открытым и пустым
@@ -5186,6 +5243,8 @@ async function initServerProxyPlayback(metadata, initialSeek, signal) {
   AppState.currentStreamId = data.streamId; AppState.expectedDuration = data.duration; AppState.originalDuration = data.originalDuration || data.duration;
   AppState.seekOffset = data.seekOffset || initialSeek || 0; AppState.lastSuccessfulSeek = AppState.seekOffset;
   applyServerTracks(data.tracks);
+  if (data.vod) { AppState.serverVod = true; AppState.seekOffset = 0; AppState.serverTimeShift = data.timeShift || 0; }
+  var startAt = data.vod ? (data.startAt || 0) : 0;
   // Дорожку никто не выбирал — сервер взял с пометкой default (иначе первую)
   if (data.tracks && (metadata.audioTrack === null || metadata.audioChosen === false) && typeof data.tracks.selectedAudio === 'number') {
     currentAudioTrack = data.tracks.selectedAudio;
@@ -5193,19 +5252,21 @@ async function initServerProxyPlayback(metadata, initialSeek, signal) {
   }
   var videoPlayer = getEl('video-player');
   if (Hls.isSupported()) {
-    AppState.hls = createHlsInstance();
-    attachHlsEventListeners(AppState.hls, videoPlayer, signal, initialSeek);
+    // Сегмент готовится по запросу и отдаётся частями: ждём его дольше. Без допуска
+    // hls.js у самой границы брал бы сперва предыдущий сегмент — лишний прыжок
+    AppState.hls = createHlsInstance(data.vod ? { startPosition: startAt, fragLoadingTimeOut: 60000, maxFragLookUpTolerance: 0, fLoader: ServerVodLoader } : null);
+    attachHlsEventListeners(AppState.hls, videoPlayer, signal, initialSeek, startAt);
     AppState.hls.loadSource(data.playlistUrl); AppState.hls.attachMedia(videoPlayer);
   } else throw new Error('Ваш браузер не поддерживает HLS');
 }
 
-function attachHlsEventListeners(hls, videoPlayer, signal, initialSeek) {
+function attachHlsEventListeners(hls, videoPlayer, signal, initialSeek, startAt) {
   var isPlaybackCancelled = false;
   var manifestParsedHandler = function () {
     if (signal.aborted || isPlaybackCancelled) return;
     applyServerTrackSelection();
     forceUpdateDuration(AppState.expectedDuration, AppState.originalDuration, AppState.seekOffset);
-    videoPlayer.currentTime = 0; videoPlayer.pause(); startTorrentStatsUpdates();
+    videoPlayer.currentTime = startAt || 0; videoPlayer.pause(); startTorrentStatsUpdates();
     if (thisisseek) {
       hidePlayerLoading();
       if (!signal.aborted && !isPlaybackCancelled) videoPlayer.play()['catch'](function (err) { videoPlayer.muted = true; videoPlayer.play()['catch'](function () { }); restoreSoundOnGesture(); });
@@ -5243,7 +5304,7 @@ function attachHlsEventListeners(hls, videoPlayer, signal, initialSeek) {
   // Начало шкалы поколения (первый PTS видео) — для субтитров ServerSubs
   hls.on(Hls.Events.INIT_PTS_FOUND, function (e, d) {
     if (signal.aborted || !AppState.serverTracks || !d || d.id !== 'main' || !d.timescale) return;
-    AppState.streamTimeOrigin = d.initPTS / d.timescale;
+    AppState.streamTimeOrigin = d.initPTS / d.timescale - (AppState.serverVod ? AppState.serverTimeShift : 0);
   });
   var fragLoadingHandler = function (event, data) { if (signal.aborted) return; };
   hls.off(Hls.Events.FRAG_LOADING, fragLoadingHandler); hls.on(Hls.Events.FRAG_LOADING, fragLoadingHandler);
@@ -5270,9 +5331,19 @@ function attachHlsEventListeners(hls, videoPlayer, signal, initialSeek) {
     }
   };
   hls.off(Hls.Events.FRAG_CHANGED, fragChangedHandler); hls.on(Hls.Events.FRAG_CHANGED, fragChangedHandler);
-  var networkRetries = 0;
+  var networkRetries = 0, vodMediaErrors = 0;
   var errorHandler = function (event, data) {
-    if (signal.aborted || !data.fatal) return;
+    if (signal.aborted) return;
+    if (AppState.serverVod) {
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && data.frag) dropPartialFragment(hls, data.frag);
+      // Молчание сети — ждём ниже, как и прежде. А если сервер отказал в сегменте
+      // (404 — файл не такой, как обещал индекс) или телевизор второй раз не принял
+      // данные — прежний способ с того же места
+      var refused = data.type === Hls.ErrorTypes.NETWORK_ERROR ? !!data.response && data.response.code === 404 :
+        data.fatal && (data.type !== Hls.ErrorTypes.MEDIA_ERROR || ++vodMediaErrors > 1);
+      if (refused && leaveServerVod()) return;
+    }
+    if (!data.fatal) return;
     switch (data.type) {
       case Hls.ErrorTypes.NETWORK_ERROR:
         // Число попыток ограничено: раньше startLoad() звался без счётчика, и

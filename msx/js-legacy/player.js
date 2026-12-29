@@ -1084,9 +1084,32 @@ function restartServerGeneration(what) {
 }
 function applyServerTracks(tracks) {
   AppState.serverTracks = tracks || null;
+  AppState.serverVod = false;
   AppState.serverAvailableFrom = 0;
   AppState.streamTimeOrigin = null;
   ServerSubs.stop();
+}
+function canUseServerVod() {
+  return !AppState.multiChannelEnabled || !!(window.SourceBuffer && SourceBuffer.prototype && SourceBuffer.prototype.changeType);
+}
+function ServerVodLoader(config) {
+  var loader = new config.loader(config),
+    load = loader.load;
+  loader.load = function (context, loaderConfig, callbacks) {
+    if (AppState.streamTimeOrigin !== null && context.frag && context.frag.type === 'audio' && isFinite(loaderConfig.highWaterMark)) loaderConfig.highWaterMark = 1;
+    return load.call(loader, context, loaderConfig, callbacks);
+  };
+  return loader;
+}
+function dropPartialFragment(hls, frag) {
+  var c = frag.type === 'audio' ? hls.audioStreamController : hls.streamController;
+  if (c && typeof c.resetTransmuxer === 'function') c.resetTransmuxer();
+}
+function leaveServerVod() {
+  if (!AppState.serverVod) return false;
+  AppState.serverVod = false;
+  AppState.isSeeking = false;
+  return restartServerGeneration('потока');
 }
 function applyServerTrackSelection() {
   if (!AppState.serverTracks) return;
@@ -1116,6 +1139,7 @@ function selectHlsAudio(trackIndex) {
 }
 function isPositionInServerRange(targetTime) {
   if (!AppState.serverTracks || !AppState.hls || !AppState.hls.levels) return false;
+  if (AppState.serverVod) return true;
   var lvl = AppState.hls.levels[AppState.hls.currentLevel >= 0 ? AppState.hls.currentLevel : 0];
   var details = lvl && lvl.details;
   if (!details || !details.totalduration) return false;
@@ -1177,9 +1201,20 @@ var ServerSubs = {
     this.poll(this.gen);
     return true;
   },
+  hurry: function () {
+    if (this.index < 0 || !this.url) return;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this.polls = 0;
+    this.poll(++this.gen);
+  },
   poll: function (gen) {
     var self = this;
-    bgFetch(SERVER_URL + self.url, {
+    var v = getEl('video-player');
+    var from = AppState.serverVod && v ? '?from=' + Math.max(0, Math.floor(v.currentTime) - 30) : '';
+    bgFetch(SERVER_URL + self.url + from, {
       cache: 'no-store'
     }).then(function (r) {
       return r.ok ? r.text() : '';
@@ -1518,11 +1553,12 @@ function _seekStream() {
             };
             videoPlayer.addEventListener('playing', onPlaying);
             videoPlayer.addEventListener('seeked', onSeeked);
-            setTimeout(onPlaying, 8000);
+            setTimeout(onPlaying, AppState.serverVod ? 30000 : 8000);
           }
           if (positionInBuffer || inServerRange) {
             var relativeTime = targetTime - AppState.seekOffset;
             videoPlayer.currentTime = relativeTime;
+            if (AppState.serverVod) ServerSubs.hurry();
             if (wasPlaying) videoPlayer.play()['catch'](function (err) {});
             AppState.previewTime = null;
             AppState.suppressTimeUpdate = false;
@@ -4575,7 +4611,7 @@ function _initServerProxyPlayback() {
     var multiChannelParam = AppState.multiChannelEnabled === true ? '&multiChannel=true' : '';
     var savedClientId = localStorage.getItem('clientId');
     var dvParam = '&dv=' + (AppState.dvPreferred ? 'true' : 'false');
-    var streamUrl = SERVER_URL + '/hls/stream?url=' + encodeURIComponent(AppState.videoUrl) + seekParam + audioParam + multiChannelParam + '&clientId=' + encodeURIComponent(savedClientId) + durationParam + subParam + dvParam + '&tracks=1';
+    var streamUrl = SERVER_URL + '/hls/stream?url=' + encodeURIComponent(AppState.videoUrl) + seekParam + audioParam + multiChannelParam + '&clientId=' + encodeURIComponent(savedClientId) + durationParam + subParam + dvParam + '&tracks=1' + (canUseServerVod() ? '&vod=1' : '');
     var response;
     try {
       response = yield fetchWithTimeout(streamUrl, {
@@ -4601,27 +4637,38 @@ function _initServerProxyPlayback() {
     AppState.seekOffset = data.seekOffset || initialSeek || 0;
     AppState.lastSuccessfulSeek = AppState.seekOffset;
     applyServerTracks(data.tracks);
+    if (data.vod) {
+      AppState.serverVod = true;
+      AppState.seekOffset = 0;
+      AppState.serverTimeShift = data.timeShift || 0;
+    }
+    var startAt = data.vod ? data.startAt || 0 : 0;
     if (data.tracks && (metadata.audioTrack === null || metadata.audioChosen === false) && typeof data.tracks.selectedAudio === 'number') {
       currentAudioTrack = data.tracks.selectedAudio;
       renderAudioTracks();
     }
     var videoPlayer = getEl('video-player');
     if (Hls.isSupported()) {
-      AppState.hls = createHlsInstance();
-      attachHlsEventListeners(AppState.hls, videoPlayer, signal, initialSeek);
+      AppState.hls = createHlsInstance(data.vod ? {
+        startPosition: startAt,
+        fragLoadingTimeOut: 60000,
+        maxFragLookUpTolerance: 0,
+        fLoader: ServerVodLoader
+      } : null);
+      attachHlsEventListeners(AppState.hls, videoPlayer, signal, initialSeek, startAt);
       AppState.hls.loadSource(data.playlistUrl);
       AppState.hls.attachMedia(videoPlayer);
     } else throw new Error('Ваш браузер не поддерживает HLS');
   });
   return _initServerProxyPlayback.apply(this, arguments);
 }
-function attachHlsEventListeners(hls, videoPlayer, signal, initialSeek) {
+function attachHlsEventListeners(hls, videoPlayer, signal, initialSeek, startAt) {
   var isPlaybackCancelled = false;
   var manifestParsedHandler = function () {
     if (signal.aborted || isPlaybackCancelled) return;
     applyServerTrackSelection();
     forceUpdateDuration(AppState.expectedDuration, AppState.originalDuration, AppState.seekOffset);
-    videoPlayer.currentTime = 0;
+    videoPlayer.currentTime = startAt || 0;
     videoPlayer.pause();
     startTorrentStatsUpdates();
     if (thisisseek) {
@@ -4688,7 +4735,7 @@ function attachHlsEventListeners(hls, videoPlayer, signal, initialSeek) {
   });
   hls.on(Hls.Events.INIT_PTS_FOUND, function (e, d) {
     if (signal.aborted || !AppState.serverTracks || !d || d.id !== 'main' || !d.timescale) return;
-    AppState.streamTimeOrigin = d.initPTS / d.timescale;
+    AppState.streamTimeOrigin = d.initPTS / d.timescale - (AppState.serverVod ? AppState.serverTimeShift : 0);
   });
   var fragLoadingHandler = function (event, data) {
     if (signal.aborted) return;
@@ -4731,9 +4778,16 @@ function attachHlsEventListeners(hls, videoPlayer, signal, initialSeek) {
   };
   hls.off(Hls.Events.FRAG_CHANGED, fragChangedHandler);
   hls.on(Hls.Events.FRAG_CHANGED, fragChangedHandler);
-  var networkRetries = 0;
+  var networkRetries = 0,
+    vodMediaErrors = 0;
   var errorHandler = function (event, data) {
-    if (signal.aborted || !data.fatal) return;
+    if (signal.aborted) return;
+    if (AppState.serverVod) {
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && data.frag) dropPartialFragment(hls, data.frag);
+      var refused = data.type === Hls.ErrorTypes.NETWORK_ERROR ? !!data.response && data.response.code === 404 : data.fatal && (data.type !== Hls.ErrorTypes.MEDIA_ERROR || ++vodMediaErrors > 1);
+      if (refused && leaveServerVod()) return;
+    }
+    if (!data.fatal) return;
     switch (data.type) {
       case Hls.ErrorTypes.NETWORK_ERROR:
         if (++networkRetries > MAX_HLS_NETWORK_RETRIES) {
