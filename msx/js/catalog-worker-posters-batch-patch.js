@@ -1,9 +1,6 @@
-// catalog-worker-posters-batch-patch.js
-// Пакетная загрузка постеров: один запрос Worker'а на партию вместо N одиночных.
-// Подключать ПОСЛЕ catalog-worker-posters-patch.js
+/* Собрано из js-src/catalog-worker-posters-batch-patch.js (tools/legacy-build), руками не править: 535e06d6 */
 (function () {
     'use strict';
-
     if (!window.CatalogWorker || typeof CatalogWorker.fetchPosterUrlsBatch !== 'function') {
         console.warn('❌ batch-poster-patch пропущен: bridge без поддержки батча');
         return;
@@ -13,14 +10,12 @@
         return;
     }
     var _origLoadPosterBatch = window.loadPosterBatch;
-    var _singleLoadCatalogPoster = window.loadCatalogPoster; // одиночная версия (fallback промахов)
+    var _singleLoadCatalogPoster = window.loadCatalogPoster;
     var _singleLoadRowPoster = window.loadRowPoster;
     if (typeof _origLoadPosterBatch !== 'function') {
         console.warn('❌ batch-poster-patch пропущен: loadPosterBatch не найден');
         return;
     }
-
-    // ---------- хелперы (те же, что в posters-patch) ----------
     function getPosterCardSize() {
         return CATALOG_CONSTANTS.IMG_SIZES.POSTER_CARD ||
             CATALOG_CONSTANTS.IMG_SIZES.POSTER_SMALL || 'w185';
@@ -50,12 +45,8 @@
         }
         return url;
     }
-
     var SINGLES_CONCURRENCY = 3;
-    // Keep batch URL lookup fast, but limit w342 image decoding on the UI thread.
     var IMAGE_DECODE_CONCURRENCY = 5;
-
-    // Ограниченный параллелизм для точечных догрузок
     function runWithConcurrency(list, workerFn, concurrency) {
         if (!list.length) return Promise.resolve();
         var idx = 0;
@@ -76,30 +67,20 @@
         }
         return Promise.all(runners).then(function () { });
     }
-
-    // ---------- ядро батча ----------
-    /**
-     * entries: [{ key, id, mt, title, item, ... }]
-     * Возвращает Promise<{ resolved: {key: url}, missed: [entry] }>
-     */
     function resolvePosterUrls(entries) {
         var resolved = {};
         var miss = [];
         var singles = [];
-
         for (var i = 0; i < entries.length; i++) {
             var e = entries[i];
-            // 1. memory LRU
             var cached = catalogState.posterCache.get(e.key);
             if (cached) { resolved[e.key] = cached; continue; }
-            // 2. poster_path прямо в элементе (история, сервер с poster_path)
             if (e.item && e.item.poster_path) {
                 var direct = normalizePosterUrl(buildLocalPosterUrl(e.item.poster_path, getPosterCardSize()));
                 catalogState.posterCache.set(e.key, direct);
                 resolved[e.key] = direct;
                 continue;
             }
-            // 3. локальный TMDB-кэш
             var t = (typeof getFromTmdbCache === 'function')
                 ? getFromTmdbCache('poster', { id: e.id, type: e.mt })
                 : null;
@@ -109,21 +90,17 @@
                 resolved[e.key] = tu;
                 continue;
             }
-            // 4. нет id — только поиск по названию (индивидуально)
             if (!(e.id && e.id !== 'undefined' && e.id !== 'null')) {
                 singles.push(e);
                 continue;
             }
             miss.push(e);
         }
-
         if (!miss.length) return Promise.resolve({ resolved: resolved, missed: singles });
-
         var payloadItems = [];
         for (var m = 0; m < miss.length; m++) {
             payloadItems.push({ id: miss[m].id, mt: miss[m].mt, title: miss[m].title });
         }
-
         return CatalogWorker.fetchPosterUrlsBatch(payloadItems, getProtocolBase(), getPosterCardSize())
             .then(function (map) {
                 map = map || {};
@@ -140,7 +117,7 @@
                         }
                         resolved[e2.key] = r.posterUrl;
                     } else {
-                        singles.push(e2); // не найден → точечный поиск по названию
+                        singles.push(e2);
                     }
                 }
                 return { resolved: resolved, missed: singles };
@@ -150,12 +127,9 @@
                 return { resolved: resolved, missed: miss.concat(singles) };
             });
     }
-
-    // ---------- PATCH: сетка каталога (loadPosterBatch) ----------
     function patchedLoadPosterBatch(indices) {
         if (!indices || indices.length === 0) return;
         catalogState.isPosterLoading = true;
-
         var entries = [];
         for (var i = 0; i < indices.length; i++) {
             var index = indices[i];
@@ -176,23 +150,18 @@
                 div: div
             });
         }
-
         function finish() {
             catalogState.isPosterLoading = false;
             if (catalogState.posterLoadQueue.length > 0) {
                 setTimeout(loadNextPosterBatch, 10);
             }
         }
-
         if (!entries.length) { finish(); return; }
-
         resolvePosterUrls(entries).then(function (out) {
-            // Применяем найденное
             var resolvedEntries = [];
             for (var i = 0; i < entries.length; i++) {
                 if (out.resolved[entries[i].key]) resolvedEntries.push(entries[i]);
             }
-            // Промахи — поодиночке (PosterDB → Worker → поиск по названию)
             return runWithConcurrency(resolvedEntries, function (e) {
                 if (!e.card.isConnected) return null;
                 return updatePosterDOM(e.div, e.card.dataset.rating, out.resolved[e.key]);
@@ -210,21 +179,16 @@
             });
         }).then(finish);
     }
-
-    // ---------- PATCH: ряды главной (processRowPosterQueue) ----------
     function patchedProcessRowPosterQueue() {
         if (!catalogState.rowPosterQueue || catalogState.rowPosterQueue.length === 0) return;
         if (catalogState._rowBatchActive) return;
-
         var tasks = catalogState.rowPosterQueue.splice(0, 60);
         var alive = [];
         for (var i = 0; i < tasks.length; i++) {
             if (tasks[i].card && tasks[i].card.isConnected) alive.push(tasks[i]);
         }
         if (!alive.length) return;
-
         catalogState._rowBatchActive = true;
-
         var entries = [];
         for (var j = 0; j < alive.length; j++) {
             var t = alive[j];
@@ -238,7 +202,6 @@
                 task: t
             });
         }
-
         resolvePosterUrls(entries).then(function (out) {
             var resolvedEntries = [];
             for (var k = 0; k < entries.length; k++) {
@@ -263,18 +226,12 @@
             }
         });
     }
-
-    // ---------- применяем ----------
     window.loadPosterBatch = patchedLoadPosterBatch;
     try { if (typeof loadPosterBatch !== 'undefined') loadPosterBatch = patchedLoadPosterBatch; } catch (e) { }
-
     window.processRowPosterQueue = patchedProcessRowPosterQueue;
     try { if (typeof processRowPosterQueue !== 'undefined') processRowPosterQueue = patchedProcessRowPosterQueue; } catch (e) { }
-
-    // Батчи дешёвые — увеличиваем порции и зону предзагрузки
     CATALOG_CONSTANTS.POSTER_BATCH_SIZE = 40;
     catalogState.postersPerBatch = 40;
     CATALOG_CONSTANTS.POSTER_OBSERVER_MARGIN_PX = 800;
-
     tsLog('✅ Batch poster loading enabled');
 })();

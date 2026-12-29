@@ -1,4 +1,4 @@
-/* Сборка для старых браузеров (Chrome 53) из js/donate.js — tools/legacy-build/build.js. Руками не править. */
+/* Сборка для старых браузеров (Chrome 53) из js-src/donate.js — tools/legacy-build/build.js. Руками не править. */
 var DONATE_URL = 'https://pay.cloudtips.ru/p/d3985402';
 var DONATE_QR = 'https://cash94.github.io/msx/qr-donate.png';
 var donateOverlay = null;

@@ -1,4 +1,4 @@
-/* Сборка для старых браузеров (Chrome 53) из js/wasm-playback.js — tools/legacy-build/build.js. Руками не править. */
+/* Сборка для старых браузеров (Chrome 53) из js-src/wasm-playback.js — tools/legacy-build/build.js. Руками не править. */
 var WasmPlayback = function () {
   var MIRROR_BASE = 'https://cash94.github.io/msx/js/';
   var TICK_MS = 500;

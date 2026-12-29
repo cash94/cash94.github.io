@@ -1,4 +1,4 @@
-/* Сборка для старых браузеров (Chrome 53) из js/player-diag.js — tools/legacy-build/build.js. Руками не править. */
+/* Сборка для старых браузеров (Chrome 53) из js-src/player-diag.js — tools/legacy-build/build.js. Руками не править. */
 var PlayerDiag = function () {
   var KEY = 'playerDiag';
   var RENDER_MS = 1000;

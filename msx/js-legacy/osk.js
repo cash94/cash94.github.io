@@ -1,4 +1,4 @@
-/* Сборка для старых браузеров (Chrome 53) из js/osk.js — tools/legacy-build/build.js. Руками не править. */
+/* Сборка для старых браузеров (Chrome 53) из js-src/osk.js — tools/legacy-build/build.js. Руками не править. */
 var OSK = function () {
   'use strict';
   var LAYOUTS = {

@@ -1,41 +1,9 @@
-/**
- * Расширения (плагины) фронтенда — раздел настроек «Расширения».
- *
- * Плагин — это .js по ссылке. Выполняется он НЕ на странице приложения, а в
- * своём iframe с sandbox="allow-scripts" без allow-same-origin: у такого
- * документа «пустой» (opaque) origin, поэтому
- *   • DOM, localStorage, IndexedDB и cookie приложения ему недоступны —
- *     а там лежат authToken учётки (у админа это вход в /potate), пароль
- *     TorrServer (#auth-password), clientId устройства;
- *   • сеть закрыта CSP документа (connect-src 'none'): ни fetch, ни XHR, ни
- *     WebSocket. Запросы — только через TS.fetch, его выполняет приложение без
- *     cookie и отказывает адресам сервера TorrStream, TorrServer, самой
- *     страницы и домашней сети (сервер без пароля пускает запросы из LAN);
- *   • ни всплывающих окон, ни форм, ни перехода всей вкладки (нет allow-*).
- *
- * Всё, что плагину можно, — сообщения приложению (postMessage), каждое
- * проверяется здесь: свой CSS (без url() и @import — ими можно вынести
- * значения полей на чужой сервер), скрыть/переименовать элементы, кнопка в
- * карточке, блок в карточке (HTML чистится по белому списку), своё окно поверх
- * интерфейса, всплывающее сообщение, хранилище.
- *
- * Хранилище плагина — запись в IndexedDB приложения (база ts-extensions), у
- * каждого своя и с лимитом; другие плагины и данные приложения ему не видны.
- * Список установленных — в localStorage (extensions): маленький и нужен на
- * старте синхронно.
- *
- * Аварийный выход: ?noext=1 в адресе — запуск без расширений.
- *
- * Документация для авторов — https://cash94.github.io/docs/extensions/ (docs/extensions в репо зеркала).
- */
+/* Собрано из js-src/extensions.js (tools/legacy-build), руками не править: b7bc2ad9 */
 (function () {
     'use strict';
-
     var LIST_KEY = 'extensions';
-    // У каждого профиля своя (profiles.js)
     var DB_NAME = Profiles.dbName('ts-extensions');
     var DB_STORE = 'data';
-    // Лимит хранилища одного плагина — в символах JSON
     var STORAGE_LIMIT = 1000000;
     var CSS_LIMIT = 100000;
     var HTML_LIMIT = 50000;
@@ -43,26 +11,19 @@
     var FETCH_TIMEOUT_MS = 15000;
     var FETCH_PARALLEL = 6;
     var MAX_BUTTONS = 3;
-    // Старт после главной: на телевизоре первые секунды заняты рядами и баннером
     var START_DELAY_MS = 2500;
     var POLL_MS = 600;
-
-    var plugins = [];          // записи из localStorage
-    var running = {};          // id → состояние запущенного плагина
+    var plugins = [];
+    var running = {};
     var catalogCache = null;
-    var panelPlugin = null;    // id плагина, чьё окно открыто
+    var panelPlugin = null;
     var panelReturnFocus = null;
-
     function log() {
         try { console.log.apply(console, ['🧩'].concat([].slice.call(arguments))); } catch (e) { }
     }
-
     function mirrorBase() {
         return location.search.indexOf('local=1') !== -1 ? '/' : 'https://cash94.github.io/msx/';
     }
-
-    // ==================== СПИСОК ====================
-
     function loadList() {
         try {
             var raw = JSON.parse(localStorage.getItem(LIST_KEY) || '[]');
@@ -72,44 +33,34 @@
             }
         } catch (e) { plugins = []; }
     }
-
     function saveList() {
         try { localStorage.setItem(LIST_KEY, JSON.stringify(plugins)); } catch (e) { }
     }
-
     function findPlugin(id) {
         for (var i = 0; i < plugins.length; i++) if (plugins[i].id === id) return plugins[i];
         return null;
     }
-
     function pluginIdFor(url) {
-        // Ссылка → короткий id (djb2): по нему хранилище, стили и кнопки
         var h = 5381;
         for (var i = 0; i < url.length; i++) h = ((h << 5) + h + url.charCodeAt(i)) >>> 0;
         return 'x' + h.toString(36);
     }
-
     function nameFromUrl(url) {
         var m = /\/([^\/?#]+?)(?:\.js)?(?:[?#].*)?$/.exec(url);
         return m ? decodeURIComponent(m[1]) : url;
     }
-
     function parseUrl(url) {
         try { return new URL(url, location.href); } catch (e) { }
         var a = document.createElement('a');
         a.href = url;
         return { protocol: a.protocol, hostname: a.hostname, host: a.host, href: a.href, origin: a.protocol + '//' + a.host };
     }
-
     function validPluginUrl(url) {
         if (!/^https?:\/\/[^\s"'<>]+$/i.test(url)) return null;
         var u = parseUrl(url);
         if (!u || !/^https?:$/.test(u.protocol) || !u.hostname) return null;
         return u;
     }
-
-    // ==================== ХРАНИЛИЩЕ (IndexedDB) ====================
-
     var dbPromise = null;
     function openDb() {
         if (dbPromise) return dbPromise;
@@ -127,7 +78,6 @@
         });
         return dbPromise;
     }
-
     function dbGet(id) {
         return openDb().then(function (db) {
             if (!db) return {};
@@ -140,7 +90,6 @@
             });
         });
     }
-
     function dbPut(id, data) {
         return openDb().then(function (db) {
             if (!db) return;
@@ -150,18 +99,10 @@
             } catch (e) { log('хранилище: запись не удалась', e); }
         });
     }
-
     function scheduleSave(st) {
         if (st.saveTimer) clearTimeout(st.saveTimer);
         st.saveTimer = setTimeout(function () { st.saveTimer = null; dbPut(st.id, st.data); }, 300);
     }
-
-    // ==================== ПЕСОЧНИЦА ====================
-
-    /*
-     * Код внутри iframe. Сериализуется через toString(), поэтому никаких
-     * ссылок наружу: всё, что ему нужно, приходит сообщением init.
-     */
     function sandboxRuntime() {
         var parentWin = window.parent;
         var handlers = {};
@@ -170,9 +111,7 @@
         var store = {};
         var info = {};
         var keyHandlerSet = false;
-
         function send(msg) { msg.__tsx = 1; parentWin.postMessage(msg, '*'); }
-
         function emit(name, data) {
             var list = handlers[name] || [];
             var handled = false;
@@ -181,22 +120,13 @@
             }
             return handled;
         }
-
         function reportError(e) {
             send({ type: 'error', message: String(e && e.message || e).slice(0, 500) });
         }
-
         window.onerror = function (msg, src, line) {
             send({ type: 'error', message: String(msg).slice(0, 400) + (line ? ' (строка ' + line + ')' : '') });
         };
-
         function copy(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
-
-        // ---- Навигация пультом внутри окна плагина ----
-        // Фокусируемое — button, a, [data-focus]. Класс .focused на текущем.
-        // Ходим рядами, как по рядам приложения: вверх-вниз — в ближайший ряд
-        // (в нём на отмеченную .on кнопку — выбранная озвучка, сезон, — иначе на
-        // ближайшую по горизонтали), влево-вправо — только в своём ряду
         function focusables() {
             var all = document.querySelectorAll('button, a[href], [data-focus]');
             var out = [];
@@ -228,7 +158,6 @@
                     if (list[i] === c) continue;
                     q = list[i].getBoundingClientRect();
                     var qy = q.top + q.height / 2, dx = q.left + q.width / 2 - cx;
-                    // Свой ряд — центры по вертикали в пределах половины высоты
                     if (Math.abs(qy - cy) > Math.max(r.height, q.height) / 2) continue;
                     if (dir === 'left' ? dx >= -1 : dx <= 1) continue;
                     if (Math.abs(dx) < bestScore) { bestScore = Math.abs(dx); best = list[i]; }
@@ -236,7 +165,6 @@
                 if (best) focus(best);
                 return;
             }
-            // Вверх-вниз: сначала ближайший ряд, потом кнопка в нём
             var cand = [], rowY = null;
             for (i = 0; i < list.length; i++) {
                 if (list[i] === c) continue;
@@ -254,16 +182,12 @@
             }
             if (best) focus(best);
         }
-
-        // Клавиши, нажатые, пока фокус ввода внутри окна (человек щёлкнул по нему
-        // мышью), до приложения не доходят — пересылаем, приложение решит само
         document.addEventListener('keydown', function (e) {
             var t = e.target;
             if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
             send({ type: 'native-key', keyCode: e.keyCode || e.which || 0 });
             e.preventDefault();
         }, true);
-
         var TS = {
             version: 2,
             info: function () { return copy(info); },
@@ -304,20 +228,13 @@
                 addStyle: function (css) { send({ type: 'style', css: String(css) }); },
                 hide: function (selector) { send({ type: 'hide', selector: String(selector) }); },
                 setText: function (selector, text) { send({ type: 'text', selector: String(selector), text: String(text) }); },
-                // Кнопка в строке действий карточки. Где встать: before / after —
-                // ключ кнопки приложения (TS.ui.detailButtons()) или 'ext:<id>' своей
-                // кнопки; position: 'start' | 'end'. Вид: style 'round' (круг со
-                // значком и подписью, как «Трейлер») | 'wide' (с текстом) |
-                // 'primary' (белая, как «Продолжить»)
                 addButton: function (opts) { send(buttonMsg('button', opts)); },
-                // Только переданные поля: label, icon, hidden, style, before/after/position
                 updateButton: function (id, changes) {
                     var m = buttonMsg('button-update', changes);
                     m.id = String(id || 'main');
                     send(m);
                 },
                 removeButton: function (id) { send({ type: 'button-remove', id: String(id || 'main') }); },
-                // Кнопки строки сейчас: [{ key, label, visible, own }] по порядку
                 detailButtons: function () { return call('detailButtons', {}); },
                 setDetailBlock: function (html) { send({ type: 'block', html: String(html || '') }); }
             },
@@ -339,8 +256,6 @@
                     });
                 });
             },
-            // Мост к DOM приложения: элементы — описания { h, tag, id, cls, text,
-            // attrs, own, focused, visible, rect? }, h — номер для следующих вызовов
             dom: {
                 query: function (selector, opts) { return call('query', { sel: String(selector), opts: opts || {} }); },
                 closest: function (node, selector) { return call('closest', { h: hid(node), sel: String(selector) }); },
@@ -367,11 +282,6 @@
                 }
             },
             keys: {
-                // Пульт плагину (стрелки, ОК → событие key), пока не вернёт или пока
-                // не нажмут «Назад» — тот возвращает всегда. opts.keys — только эти
-                // кнопки (['up','down','left','right','enter','back']), остальные
-                // работают в приложении как обычно: например, стрелки свои, а ОК —
-                // приложения, которое запускает серию или открывает карточку
                 capture: function (on, opts) {
                     var keys = opts && opts.keys ? [].concat(opts.keys).map(String) : null;
                     send({ type: 'capture', on: !!on, keys: keys });
@@ -381,31 +291,15 @@
                 home: function () { return call('home', {}); },
                 screen: function () { return call('screen', {}); },
                 item: function (node) { return call('item', { h: hid(node) }); },
-                // Ряд главной по номеру (из TS.app.home()) — с любого экрана, фокус на
-                // карточку, где в ряду стояли
                 openRow: function (index) { return call('openRow', { index: +index }); },
-                // Категория каталога по ключу плитки (data-home-cat: movie, tv, anime…)
                 openCategory: function (key) { return call('openCategory', { key: String(key) }); },
-                // Рекомендуемые настройки «Внешнего вида» — в меню расширения появится
-                // «Применить рекомендуемые настройки». Сами по себе не применяются
                 recommend: function (settings) { send({ type: 'recommend', settings: settings || {} }); },
-                // Сведения открытой карточки — свежие (IMDb, сезоны дописываются,
-                // когда TMDB ответит), null — карточка не открыта
                 detail: function () { return call('detail', {}); }
             },
-            // Свой ряд плиток на главной (home-row), по умолчанию под «Категориями».
-            // ОК на плитке открывает сетку подборок TMDB discover. spec: { id, title,
-            // after, tiles: [{ id, title, subtitle, color, color2, icon | text,
-            // sources: [{ type: 'movie' | 'tv', params: { with_networks: '213', … } }] }] }
-            // list: 'studios/netflix' — готовый список с сервера (1.0.75+) одним
-            // запросом; sources тогда — запасной путь для сервера постарше
             home: {
                 addRow: function (spec) { return call('homeAddRow', { spec: copy(spec || {}) }); },
                 removeRow: function (id) { return call('homeRemoveRow', { id: String(id) }); }
             },
-            // Источник онлайн-просмотра: в карточке появится общая кнопка «Онлайн»
-            // (одна на все такие расширения; источников несколько — приложение
-            // спросит, какой). Нажали — событие 'online' { item } этому плагину
             online: {
                 register: function (meta) {
                     meta = meta || {};
@@ -417,16 +311,11 @@
                 },
                 unregister: function () { send({ type: 'online', on: false }); }
             },
-            // Воспроизведение по ссылке — только в ответ на действие человека.
-            // opts: url | quality {'1080p': url}, title, poster, subtitles
-            // [{ label, url, language, default }], playlist [{ url | quality, title,
-            // season, episode, subtitles }] + index, startAt (с), headers (Android)
             player: {
                 play: function (opts) { return call('play', { opts: copy(opts || {}) }); }
             }
         };
         window.TS = TS;
-
         function buttonMsg(type, o) {
             o = o || {};
             var m = { type: type };
@@ -440,7 +329,6 @@
             if (o.position != null) m.position = String(o.position);
             return m;
         }
-
         var domHandlers = {};
         function hid(x) { return x && typeof x === 'object' ? x.h : x; }
         function call(op, args) {
@@ -450,7 +338,6 @@
                 send({ type: 'call', reqId: id, op: op, args: args });
             });
         }
-        // Событиям nav и home нужна подписка: без неё приложение их не шлёт
         var origOn = TS.on;
         TS.on = function (name, fn) {
             if ((name === 'nav' || name === 'home') && !(handlers[name] && handlers[name].length)) {
@@ -458,7 +345,6 @@
             }
             origOn(name, fn);
         };
-
         window.addEventListener('message', function (e) {
             if (e.source !== parentWin) return;
             var m = e.data;
@@ -469,9 +355,6 @@
                 document.documentElement.style.setProperty('--focus-color', m.focusColor || '#ff8c00');
                 var s = document.createElement('script');
                 s.src = m.src;
-                // Не загрузился — чаще всего адрес в домашней сети: Chrome не
-                // пускает документ с непубличным origin в локальную сеть
-                // (Private Network Access). Тогда код скачивает приложение
                 s.onerror = function () { send({ type: 'need-code' }); };
                 document.head.appendChild(s);
             } else if (m.type === 'code') {
@@ -512,10 +395,8 @@
                 });
             }
         });
-
         send({ type: 'hello' });
     }
-
     var SANDBOX_CSS =
         'html,body{margin:0;padding:0;background:transparent;color:#fff;' +
         'font-family:Inter,Roboto,"Segoe UI",Arial,sans-serif;font-size:20px;line-height:1.4}' +
@@ -526,14 +407,10 @@
         '.focused{background:var(--focus-color,#ff8c00)!important;color:#fff!important;' +
         'box-shadow:0 0 0 3px rgba(255,255,255,.45)}' +
         'a{color:inherit}';
-
     function escAttr(s) {
         return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
-
     function sandboxDocument(u) {
-        // script-src — только сам код песочницы и источник плагина; сеть
-        // (connect-src) закрыта целиком, картинки и медиа — только https
         var csp = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' " + u.origin +
             "; style-src 'unsafe-inline'; img-src https: data: blob:; media-src https: blob:; font-src https: data:; connect-src 'none'";
         return '<!doctype html><html><head><meta charset="utf-8">' +
@@ -542,7 +419,6 @@
             '<script>(' + sandboxRuntime.toString() + ')();<\/script>' +
             '</head><body></body></html>';
     }
-
     function hostLayer() {
         var el = document.getElementById('ext-host');
         if (el) return el;
@@ -551,7 +427,6 @@
         document.body.appendChild(el);
         return el;
     }
-
     function startPlugin(p) {
         if (running[p.id]) return;
         var u = validPluginUrl(p.url);
@@ -565,20 +440,14 @@
         var st = {
             id: p.id, plugin: p, frame: frame, url: u, data: null, dataPromise: dbGet(p.id),
             buttons: [], styleEl: null, cssParts: [], block: '', fetching: 0, loads: 0, ready: false,
-            // Мост к DOM: номера элементов, делегированные обработчики, откат
-            // правок элементов приложения (при выключении плагина)
             nodes: [null], ids: window.WeakMap ? new WeakMap() : null, listeners: [], undo: [],
             wantsNav: false, wantsHome: false,
-            // Переходы openRow/openCategory: когда плагину последний раз пришла кнопка
-            // пульта (key или nav) и не потрачен ли разовый переход на старте
             keyAt: 0, startedAt: Date.now(), startOpen: true
         };
         running[p.id] = st;
         p.error = '';
         frame.addEventListener('load', function () {
             st.loads++;
-            // Документ песочницы грузится один раз. Повторный load — плагин сам
-            // перешёл по адресу (location = …): такой больше не наш, выключаем
             if (st.loads > 1) {
                 log('плагин ушёл со своей страницы — остановлен:', p.name);
                 stopPlugin(p.id);
@@ -590,7 +459,6 @@
         hostLayer().appendChild(frame);
         log('запуск', p.name || p.url);
     }
-
     function stopPlugin(id) {
         var st = running[id];
         if (!st) return;
@@ -605,103 +473,71 @@
         delete running[id];
         renderDetailExtras();
     }
-
     function stateBySource(win) {
         for (var id in running) {
             if (running.hasOwnProperty(id) && running[id].frame.contentWindow === win) return running[id];
         }
         return null;
     }
-
     function post(st, msg) {
         if (!st || !st.frame.contentWindow) return;
         msg.__tsx = 1;
         try { st.frame.contentWindow.postMessage(msg, '*'); } catch (e) { }
     }
-
     function emitTo(st, name, data) {
         if (!st.ready) return;
         if (name === 'key' || name === 'nav') st.keyAt = Date.now();
         post(st, { type: 'event', name: name, data: data });
     }
-
     function emitAll(name, data) {
         for (var id in running) if (running.hasOwnProperty(id)) emitTo(running[id], name, data);
     }
-
-    // ==================== САНИТАЙЗЕРЫ ====================
-
-    /*
-     * CSS без внешних загрузок. url()/image-set()/@import позволили бы
-     * селектором по значению поля (input[value^="a"]) отправлять его на чужой
-     * сервер; обратная косая черта запрещена целиком — экранированием эти
-     * слова пишутся в обход проверки.
-     */
     var CSS_FORBIDDEN = /\\|url\s*\(|image-set\s*\(|image\s*\(|cross-fade\s*\(|element\s*\(|@import|@namespace|@font-face|expression\s*\(|javascript:|behavior\s*:|-moz-binding|<\/?\s*style/i;
-
     function cleanCss(css) {
         css = String(css || '');
         if (css.length > CSS_LIMIT) return null;
         if (CSS_FORBIDDEN.test(css)) return null;
         return css;
     }
-
     function validSelector(sel) {
         sel = String(sel || '');
         if (!sel || sel.length > 500 || /[{}<>\\]/.test(sel)) return false;
         try { document.querySelector(sel); return true; } catch (e) { return false; }
     }
-
-    /*
-     * Закрытая зона: настройки (адрес и пароль TorrServer, учётка, Jacred),
-     * поля паролей, окна самих расширений и встроенная клавиатура (она видит
-     * всё, что печатают). Здесь плагин не читает, не пишет и не кликает.
-     */
     var PROTECTED_SEL = '#config-screen, #ext-host, #ext-panel-head, .ext-modal, #osk, script, style, head, input[type="password"]';
-
     function isProtected(el) {
         if (!el || !el.closest || el.nodeType !== 1) return true;
         return !!el.closest(PROTECTED_SEL);
     }
-
     var HTML_TAGS = {
         DIV: 1, SPAN: 1, P: 1, B: 1, I: 1, U: 1, S: 1, STRONG: 1, EM: 1, SMALL: 1, BR: 1, HR: 1,
         UL: 1, OL: 1, LI: 1, H3: 1, H4: 1, H5: 1, IMG: 1, TABLE: 1, THEAD: 1, TBODY: 1, TR: 1, TD: 1, TH: 1
     };
-    // TS.dom.create: свои элементы плагина — ещё и разметка блоков и кнопки
     var RICH_TAGS = {
         BUTTON: 1, SECTION: 1, HEADER: 1, FOOTER: 1, NAV: 1, ASIDE: 1, ARTICLE: 1, LABEL: 1,
         H1: 1, H2: 1, H6: 1, FIGURE: 1, FIGCAPTION: 1
     };
-    // Атрибуты, которые можно читать у элементов приложения и ставить им и своим
     var SAFE_ATTR = /^(data-(?!ext$)[\w-]+|aria-[\w-]+|title|role|alt|hidden)$/;
-
     function cleanStyleAttr(style) {
         var css = cleanCss(style);
         return css && css.length < 1000 ? css : '';
     }
-
     function cleanNode(src, dst, extId) {
         for (var n = src.firstChild; n; n = n.nextSibling) {
             if (n.nodeType === 3) { dst.appendChild(document.createTextNode(n.nodeValue)); continue; }
             if (n.nodeType !== 1) continue;
             var tag = n.tagName.toUpperCase();
             if (!HTML_TAGS[tag] && !(extId && RICH_TAGS[tag])) {
-                // Неизвестный тег — только его текст (script/style — ничего)
                 if (tag !== 'SCRIPT' && tag !== 'STYLE') cleanNode(n, dst, extId);
                 continue;
             }
             var el = document.createElement(tag);
             if (extId) {
-                // Метка владельца: по ней элементы убираются вместе с плагином,
-                // и только свои он может удалять и наполнять разметкой
                 el.setAttribute('data-ext', extId);
                 for (var a = 0; a < n.attributes.length; a++) {
                     var an = n.attributes[a].name.toLowerCase();
                     if (SAFE_ATTR.test(an)) el.setAttribute(an, String(n.attributes[a].value).slice(0, 500));
                 }
-                // id — только с приставкой ext-: иначе свой элемент встал бы на
-                // место элемента приложения в getEl (кэш по id)
                 var nid = n.getAttribute('id');
                 if (nid && /^ext-[\w-]{1,60}$/.test(nid)) el.id = nid;
                 var ti = n.getAttribute('tabindex');
@@ -726,43 +562,27 @@
             dst.appendChild(el);
         }
     }
-
     function cleanHtml(html, extId) {
         html = String(html || '');
         if (html.length > HTML_LIMIT) return null;
         var frag = document.createDocumentFragment();
         try {
-            // Документ DOMParser неактивен: скрипты не выполняются, картинки не грузятся
             var doc = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html');
             cleanNode(doc.body, frag, extId);
         } catch (e) { return null; }
         return frag;
     }
-
-    // ==================== МОСТ К DOM ====================
-    /*
-     * Плагин в песочнице не видит DOM приложения — ему отдаются описания
-     * элементов (тег, классы, текст, безопасные атрибуты) с номером h, а
-     * правки идут сообщениями и проверяются здесь. Закрытая зона (isProtected)
-     * не читается и не меняется; значения полей (value) не отдаются нигде.
-     * Кликать можно только по своим элементам и по навигации (CLICK_ALLOWED):
-     * пункты шапки, карточки, плитки, кнопки карточки, кроме тех, что
-     * что-то меняют (избранное), — плагин не должен действовать за человека.
-     */
     var CLICK_ALLOWED = '.home-nav-btn, .catalog-row-card, .catalog-card, .home-cat-tile, .torrent-card, ' +
         '.search-result-item, .catalog-actor-card, .catalog-recommendation-card, .catalog-episode-card, ' +
         '#catalog-detail-actions > button:not(#catalog-favorite-btn), .back-btn';
     var QUERY_LIMIT = 500;
-    var captureOwner = null;   // id плагина, которому отдан пульт
-    var captureKeys = null;    // какие кнопки отданы (null — все)
-
+    var captureOwner = null;
+    var captureKeys = null;
     function releaseCapture() { captureOwner = null; captureKeys = null; }
     var CAPTURE_DIRS = ['up', 'down', 'left', 'right', 'enter', 'back'];
-    var CAPTURE_SCAN = 32;     // сколько элементов списка keys вообще разбираем
-    // Что умеет этот мост — плагин сверяется с TS.info().features
+    var CAPTURE_SCAN = 32;
     var FEATURES = ['capture-keys', 'focus-home-row', 'open-row', 'open-category', 'recommend',
         'button-placement', 'button-style', 'online', 'player', 'detail', 'home-row', 'server-list'];
-
     function handleOf(st, el) {
         if (st.ids) {
             var known = st.ids.get(el);
@@ -770,7 +590,6 @@
         } else {
             for (var i = 1; i < st.nodes.length; i++) if (st.nodes[i] === el) return i;
         }
-        // Отвалившиеся из документа — освобождаем, чтобы список не рос без конца
         if (st.nodes.length > 5000) {
             for (var j = 1; j < st.nodes.length; j++) {
                 if (st.nodes[j] && !document.documentElement.contains(st.nodes[j])) st.nodes[j] = null;
@@ -781,21 +600,17 @@
         if (st.ids) st.ids.set(el, h);
         return h;
     }
-
     function nodeOf(st, h) {
         var el = st.nodes[+h];
         if (!el || !document.documentElement.contains(el)) return null;
         return el;
     }
-
     function isOwn(st, el) { return el.getAttribute('data-ext') === st.id; }
-
     function safeUrl(u) {
         u = String(u || '');
         if (/^data:image\//i.test(u)) return u;
         return /^https?:/i.test(u) && !fetchAllowed(u) ? u : '';
     }
-
     function describe(st, el, opts) {
         opts = opts || {};
         var d = {
@@ -813,7 +628,6 @@
             var n = el.attributes[i].name;
             if (SAFE_ATTR.test(n)) attrs[n] = String(el.attributes[i].value).slice(0, 300);
         }
-        // Адреса — только публичные: сервер и TorrServer не показываем
         if (el.tagName === 'IMG') { var s = safeUrl(el.getAttribute('src')); if (s) attrs.src = s; }
         d.attrs = attrs;
         if (opts.rect) {
@@ -822,7 +636,6 @@
         }
         return d;
     }
-
     function describeAll(st, list, opts) {
         var out = [];
         var limit = Math.min(+((opts || {}).limit) || 200, QUERY_LIMIT);
@@ -831,14 +644,11 @@
         }
         return out;
     }
-
     function logUndo(st, el, kind, name, old) {
-        if (isOwn(st, el)) return;   // свои уйдут вместе с плагином
+        if (isOwn(st, el)) return;
         st.undo.push({ el: el, kind: kind, name: name, old: old });
         if (st.undo.length > 5000) st.undo.splice(0, 1000);
     }
-
-    /** Плагин выключили — его элементы прочь, правки элементов приложения назад */
     function revertDom(st) {
         var own = document.querySelectorAll('[data-ext="' + st.id + '"]');
         for (var i = 0; i < own.length; i++) if (own[i].parentNode) own[i].parentNode.removeChild(own[i]);
@@ -856,16 +666,13 @@
         st.nodes = [null];
         if (st.ids) st.ids = new WeakMap();
     }
-
     var CLASS_RE = /^[\w-]{1,60}$/;
-
     function classList(v) {
         var out = [];
         var parts = String(v || '').split(/\s+/);
         for (var i = 0; i < parts.length; i++) if (CLASS_RE.test(parts[i])) out.push(parts[i]);
         return out;
     }
-
     function applyUpdate(st, el, ch) {
         var own = isOwn(st, el);
         var leaf = !el.children.length && !/^(INPUT|TEXTAREA|SELECT|OPTION)$/.test(el.tagName);
@@ -913,12 +720,9 @@
         }
         if (typeof window.invalidateFocusCache === 'function') window.invalidateFocusCache();
     }
-
     function homeState() {
         return window.HomeScreen && HomeScreen.state && HomeScreen.state.built ? HomeScreen.state : null;
     }
-
-    /** Элемент каталога за карточкой главной: data-item-index в данных её ряда */
     function cardItem(card) {
         var hs = homeState();
         if (!hs || !card) return null;
@@ -932,19 +736,9 @@
         }
         return null;
     }
-
-    // Откуда расширение может увести на ряд главной или в категорию: только из
-    // разделов главной, каталога и «Моих торрентов», и только когда поверх ничего нет —
-    // ни карточки фильма или раздачи, ни окна, ни клавиатуры. Из настроек, плеера и
-    // поиска переходов нет: расширение не уводит человека оттуда само
     var OPEN_FROM = { home: 1, catalog: 1, torrents: 1 };
-    // И только в ответ на человека: в пределах OPEN_AFTER_KEY_MS после кнопки пульта,
-    // пришедшей плагину (key или nav), — иначе плагин мог бы по таймеру раз за разом
-    // уводить на свой ряд. Разово — в первые OPEN_ON_START_MS после запуска плагина:
-    // открыть главную на выбранном разделе
     var OPEN_AFTER_KEY_MS = 2000;
     var OPEN_ON_START_MS = 20000;
-
     function openAllowed(st) {
         if (!OPEN_FROM[currentScreen()] || modal || panelPlugin) return false;
         if (window.OSK && OSK.isOpen && OSK.isOpen()) return false;
@@ -955,8 +749,6 @@
         if (st.startOpen && now - st.startedAt < OPEN_ON_START_MS) { st.startOpen = false; return true; }
         return false;
     }
-
-    /** TS.app.openRow: ряд главной по номеру */
     function openHomeRow(st, index) {
         var i = parseInt(index, 10);
         if (isNaN(i) || i < 0 || !window.HomeScreen || typeof HomeScreen.openRow !== 'function') throw new Error('Ряд недоступен');
@@ -964,15 +756,9 @@
         if (!HomeScreen.openRow(i)) throw new Error('Нет такого ряда');
         return true;
     }
-
-    // ---------- TS.home.addRow: ряд плиток расширения на главной ----------
-    //
-    // Фильтры подборок — тот же белый список, что у /api/tmdb/discover
-    // (tmdbDiscoverSchema в lib/validation.js сервера): лишнее сервер всё равно
-    // отбросил бы, но расширению лучше узнать об ошибке сразу.
-    var HOME_ROW_LIMIT = 2;          // рядов на расширение
-    var HOME_TILE_LIMIT = 30;        // плиток в ряду
-    var HOME_SOURCE_LIMIT = 12;      // подборок на плитку
+    var HOME_ROW_LIMIT = 2;
+    var HOME_TILE_LIMIT = 30;
+    var HOME_SOURCE_LIMIT = 12;
     var DISCOVER_PARAMS = ['with_networks', 'with_companies', 'with_watch_providers', 'watch_region',
         'with_watch_monetization_types', 'with_genres', 'without_genres', 'with_keywords', 'without_keywords',
         'with_original_language', 'with_origin_country', 'sort_by', 'vote_count.gte', 'vote_average.gte',
@@ -982,13 +768,11 @@
     var HOME_ID = /^[\w-]{1,40}$/;
     var SERVER_LIST = /^studios\/[a-z0-9-]{1,40}$/;
     var HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
-
     function cleanText(v, max, what) {
         v = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
         if (!v && what) throw new Error('Нет ' + what);
         return v.slice(0, max);
     }
-
     function cleanHomeSource(src) {
         if (!src || (src.type !== 'movie' && src.type !== 'tv')) throw new Error('type подборки — movie или tv');
         var params = {}, raw = src.params || {};
@@ -1001,7 +785,6 @@
         }
         return { type: src.type, params: params };
     }
-
     function cleanHomeRow(spec) {
         spec = spec || {};
         var id = String(spec.id || '');
@@ -1037,7 +820,6 @@
         }
         return { id: id, title: cleanText(spec.title, 60, 'названия ряда'), after: after, tiles: out };
     }
-
     function addHomeRow(st, spec) {
         if (!window.HomeScreen || typeof HomeScreen.setExtRow !== 'function') throw new Error('Главная недоступна');
         var clean = cleanHomeRow(spec);
@@ -1048,15 +830,12 @@
         st.homeRows[clean.id] = true;
         return HomeScreen.setExtRow(st.id, clean);
     }
-
     function removeHomeRow(st, id) {
         id = String(id || '');
         if (!HOME_ID.test(id) || !window.HomeScreen || typeof HomeScreen.removeExtRow !== 'function') return false;
         if (st.homeRows) delete st.homeRows[id];
         return HomeScreen.removeExtRow(st.id, id);
     }
-
-    /** TS.app.openCategory: категория каталога по ключу плитки (movie, tv, anime…) */
     function openHomeCategory(st, key) {
         key = String(key || '');
         if (!/^[\w-]{1,40}$/.test(key) || !window.HomeScreen || typeof HomeScreen.openCategory !== 'function') {
@@ -1066,12 +845,6 @@
         if (!HomeScreen.openCategory(key)) throw new Error('Нет такой категории');
         return true;
     }
-
-    /**
-     * Рекомендации плагина: только ключи, которые «Внешний вид» разрешает рекомендовать,
-     * и только допустимые значения — их проверяет и приводит к виду настроек он сам
-     * (UICustomizer.recommendValue). Остальное отбрасывается
-     */
     function cleanRecommend(settings) {
         if (!settings || typeof settings !== 'object' || !window.UICustomizer ||
             typeof UICustomizer.recommendKeys !== 'function') return null;
@@ -1085,11 +858,6 @@
         }
         return any ? out : null;
     }
-
-    /**
-     * Что из рекомендаций отличается от текущих настроек: { settings, text } — сами
-     * значения (копия) и подпись для меню («Колонки каталога: 3, Широкие карточки: вкл»)
-     */
     function recommendChanges(rec) {
         var cur = UICustomizer.get(), settings = {}, parts = [];
         for (var k in rec) {
@@ -1099,8 +867,6 @@
         }
         return parts.length ? { settings: settings, text: parts.join(', ') } : null;
     }
-
-    /** Рекомендации ещё не совпадают с текущими настройками — есть что применять */
     function recommendPending(st) {
         var rec = st && st.recommend;
         if (!rec || !window.UICustomizer || typeof UICustomizer.get !== 'function') return false;
@@ -1110,7 +876,6 @@
         }
         return false;
     }
-
     function homeData(st) {
         var hs = homeState();
         if (!hs) return { ready: false, rows: [] };
@@ -1140,14 +905,12 @@
         }
         return { ready: true, activeRow: hs.activeRow, rows: rows };
     }
-
     function needNode(st, h) {
         var el = nodeOf(st, h);
         if (!el) throw new Error('Элемента больше нет на странице');
         if (isProtected(el)) throw new Error('Этот элемент расширениям закрыт');
         return el;
     }
-
     function domCall(st, op, a) {
         switch (op) {
             case 'query': {
@@ -1205,13 +968,9 @@
             }
             case 'focus': {
                 var target = needNode(st, a.h);
-                // Карточки рядов главной, кроме показанного, спрятаны (home-row-hidden):
-                // фокус на такую карточку — переход в её ряд, его делает стратегия главной
                 var homeCard = currentScreen() === 'home' && target.isConnected &&
                     target.classList.contains('catalog-row-card') && !!target.closest('#home-rows');
                 if (target.offsetParent === null && !homeCard) throw new Error('Элемент не виден');
-                // Через стратегию экрана, как пульт: на главной ряд запомнит
-                // колонку и сменит баннер
                 var s = typeof ScreenStrategies !== 'undefined' && ScreenStrategies[currentScreen()];
                 if (s && typeof s.focusItem === 'function') s.focusItem(target);
                 else if (typeof window.focusEl === 'function') window.focusEl(target);
@@ -1242,8 +1001,6 @@
         }
         throw new Error('Неизвестная операция ' + op);
     }
-
-    /** Делегированные клики: TS.dom.on(selector, 'click', fn) */
     function onDocumentClick(e) {
         var t = e.target;
         if (!t || !t.closest || isProtected(t)) return;
@@ -1258,14 +1015,7 @@
             }
         }
     }
-
-    /*
-     * Событие nav — после каждой стрелки и ОК на обычных экранах: куда встал
-     * фокус и сдвинулся ли он. moved: false на стрелке — край (так открывают
-     * своё боковое меню «влево с первой карточки»).
-     */
     var navTimer = null;
-
     function emitNav(dir, before, screen) {
         var any = false;
         for (var id in running) if (running.hasOwnProperty(id) && running[id].wantsNav) { any = true; break; }
@@ -1284,10 +1034,7 @@
             }
         }, 60);
     }
-
-    /** Ряды главной пересобрались — подписанным плагинам событие home */
     var homeSig = '';
-
     function pollHome() {
         var any = false;
         for (var id in running) if (running.hasOwnProperty(id) && running[id].wantsHome) { any = true; break; }
@@ -1303,40 +1050,32 @@
         homeSig = sig;
         if (sig) emitAll('home', {});
     }
-
-    // Метка самого DOM-элемента ряда: пересобрали ряды — элементы новые
     var globalMarks = window.WeakMap ? new WeakMap() : null, globalSeq = 0;
     function handleOfGlobal(el) {
         if (!globalMarks) return '';
         if (!globalMarks.has(el)) globalMarks.set(el, ++globalSeq);
         return globalMarks.get(el);
     }
-
-    // ==================== СЕТЬ ====================
-
     function hostOf(url) {
         var u = url ? parseUrl(url) : null;
         return u && u.hostname ? String(u.hostname).toLowerCase() : '';
     }
-
     function isPrivateHost(h) {
         h = String(h || '').toLowerCase().replace(/^\[|\]$/g, '');
         if (!h) return true;
         if (h === 'localhost' || /\.(local|localhost|lan|home|internal|intranet)$/.test(h)) return true;
         if (h.indexOf(':') !== -1) {
-            // IPv6: петля, локальные и уникальные локальные адреса, IPv4 внутри
             if (h === '::' || h === '::1' || /^(fc|fd|fe8|fe9|fea|feb)/.test(h)) return true;
             var m6 = /::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(h);
             return m6 ? isPrivateHost(m6[1]) : false;
         }
         var m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
-        if (!m) return !/\./.test(h);   // имя без точки — локальная сеть
+        if (!m) return !/\./.test(h);
         var a = +m[1], b = +m[2];
         return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) ||
             (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
             (a === 100 && b >= 64 && b <= 127) || a >= 224;
     }
-
     function deniedHosts() {
         var list = [String(location.hostname || '').toLowerCase()];
         try { if (typeof SERVER_URL !== 'undefined') list.push(hostOf(SERVER_URL)); } catch (e) { }
@@ -1346,7 +1085,6 @@
         if (ts && ts.value) list.push(hostOf(/^https?:/i.test(ts.value) ? ts.value : 'http://' + ts.value));
         return list;
     }
-
     function fetchAllowed(url) {
         var u = validPluginUrl(url);
         if (!u) return 'Разрешены только адреса http(s)';
@@ -1358,9 +1096,7 @@
         }
         return '';
     }
-
     var HEADER_FORBIDDEN = /^(cookie|cookie2|host|origin|referer|x-ts-.*|proxy-.*|sec-.*)$/i;
-
     function doFetch(st, m) {
         function reply(r) { r.type = 'fetch'; r.reqId = m.reqId; post(st, r); }
         var why = fetchAllowed(m.url);
@@ -1382,9 +1118,6 @@
         var opts = {
             method: method, headers: headers, credentials: 'omit', referrerPolicy: 'no-referrer',
             cache: 'no-store',
-            // Перенаправление могло бы увести запрос в домашнюю сеть. GET
-            // проверяем по конечному адресу, запросы с последствиями не
-            // перенаправляем вовсе
             redirect: method === 'GET' || method === 'HEAD' ? 'follow' : 'error'
         };
         if (m.body != null && method !== 'GET' && method !== 'HEAD') opts.body = String(m.body).slice(0, FETCH_LIMIT);
@@ -1402,9 +1135,6 @@
             reply({ error: String(err && err.message || err || 'Ошибка сети') });
         });
     }
-
-    // ==================== СООБЩЕНИЯ ОТ ПЛАГИНОВ ====================
-
     function onMessage(e) {
         var m = e.data;
         if (!m || m.__tsx !== 1 || typeof m.type !== 'string') return;
@@ -1421,7 +1151,6 @@
                         info: { id: p.id, appVersion: 2, platform: platformName(), features: FEATURES.slice() },
                         focusColor: focusColor()
                     });
-                    // Карточка уже открыта — пусть плагин узнает о ней сразу
                     if (lastDetailMeta && currentScreen() === 'detail') emitTo(st, 'detail', lastDetailMeta);
                     emitTo(st, 'screen', currentScreen());
                 });
@@ -1433,7 +1162,6 @@
                 var result, error = '';
                 try { result = domCall(st, String(m.op), m.args || {}); }
                 catch (err) { error = String(err && err.message || err); }
-                // Долгие операции (play) отвечают промисом — ждём его
                 if (result && typeof result.then === 'function') {
                     var reqId = m.reqId;
                     result.then(function (v) { post(st, { type: 'call', reqId: reqId, result: v === undefined ? true : v, error: '' }); },
@@ -1452,16 +1180,11 @@
                 break;
             case 'capture':
                 if (m.on) {
-                    // Не посреди просмотра и не поверх окон расширений
                     if (currentScreen() === 'player' || modal || panelPlugin) return;
-                    // Список кнопок проверяем до того, как отдать пульт: пустой или
-                    // целиком из неизвестных кнопок — ничего не захватываем (и не
-                    // отбираем захват у другого плагина)
                     var keys = null;
                     if (m.keys != null) {
                         if (!Array.isArray(m.keys)) return;
                         keys = [];
-                        // Длину не доверяем: смотрим не больше CAPTURE_SCAN элементов
                         for (var ck = 0; ck < m.keys.length && ck < CAPTURE_SCAN && keys.length < CAPTURE_DIRS.length; ck++) {
                             var kd = String(m.keys[ck]);
                             if (CAPTURE_DIRS.indexOf(kd) !== -1 && keys.indexOf(kd) === -1) keys.push(kd);
@@ -1475,8 +1198,6 @@
                 }
                 break;
             case 'recommend':
-                // Только на время работы плагина: он присылает их при каждом запуске,
-                // и устаревшие рекомендации прежней версии не переживут обновление
                 st.recommend = cleanRecommend(m.settings);
                 break;
             case 'register':
@@ -1524,7 +1245,6 @@
                 if (!validSelector(m.selector)) return;
                 var els = document.querySelectorAll(m.selector);
                 for (var i = 0; i < els.length && i < 50; i++) {
-                    // Только «листья» вне настроек: подпись кнопки, заголовок
                     if (isProtected(els[i]) || els[i].children.length) continue;
                     if (/^(INPUT|TEXTAREA|SELECT|OPTION)$/.test(els[i].tagName)) continue;
                     els[i].textContent = String(m.text).slice(0, 200);
@@ -1573,12 +1293,6 @@
                 break;
         }
     }
-
-    /**
-     * Запасная загрузка кода расширения (см. need-code в песочнице): без
-     * cookie и не с адресов сервера TorrStream и TorrServer — ссылкой
-     * «расширения» иначе можно было бы дёрнуть их GET-маршрут.
-     */
     function loadCode(st) {
         if (st.codeRequested) return;
         st.codeRequested = true;
@@ -1586,7 +1300,6 @@
         function reply(r) { r.type = 'code'; r.src = src; post(st, r); }
         var h = String(st.url.hostname).toLowerCase();
         var denied = deniedHosts();
-        // Отладка (?local=1): примеры из public/extensions/ раздаёт сам сервер
         var devLocal = location.search.indexOf('local=1') !== -1 && st.url.host === location.host &&
             /^\/extensions\/[\w.-]+\.js$/.test(st.url.pathname);
         for (var i = 0; i < denied.length && !devLocal; i++) {
@@ -1604,7 +1317,6 @@
                 reply({ error: 'Не удалось загрузить ' + src + ' (' + (err && err.message || err) + ')' });
             });
     }
-
     function addCss(st, css) {
         st.cssParts.push(css);
         if (!st.styleEl) {
@@ -1615,18 +1327,8 @@
         }
         st.styleEl.textContent = st.cssParts.join('\n');
     }
-
-    // ==================== КАРТОЧКА ====================
-
     var ICON_RE = /^[a-z0-9-]{1,40}$/;
     var BUTTON_STYLES = { round: 1, wide: 1, primary: 1 };
-
-    /*
-     * Кнопки строки действий, к которым расширение может пристроить свою:
-     * ключ → id кнопки приложения. Ключи, а не id, — чтобы вёрстку приложения
-     * можно было менять, не ломая плагины. «online» — общая кнопка источников
-     * онлайн-просмотра (её рисует приложение, см. ниже).
-     */
     var DETAIL_ANCHORS = {
         resume: 'catalog-resume-btn', torrents: 'catalog-watch-btn', best: 'catalog-best-btn',
         play: 'detail-progress-btn', overview: 'catalog-toggle-overview-btn', 'open-card': 'detail-open-card-btn',
@@ -1634,16 +1336,12 @@
     };
     var ONLINE_BTN_ID = 'ext-online-btn';
     var ANCHOR_RE = /^(start|end|ext:[\w-]{1,30}|[a-z-]{1,20})$/;
-
-    /** Место кнопки: { before | after: ключ } или { position: 'start' | 'end' } */
     function cleanPlacement(m, into) {
         var before = m.before != null && ANCHOR_RE.test(m.before) ? m.before : null;
         var after = m.after != null && ANCHOR_RE.test(m.after) ? m.after : null;
         var pos = m.position === 'start' || m.position === 'end' ? m.position : null;
         if (before || after || pos) { into.before = before; into.after = before ? null : after; into.position = pos; }
     }
-
-    /** addButton (update — false: создаёт или заменяет целиком) и updateButton (только переданное) */
     function setButton(st, m, update) {
         var id = String(m.id || 'main').slice(0, 30);
         var def = null;
@@ -1653,7 +1351,6 @@
             def = { id: id };
             st.buttons.push(def);
         } else if (!update) {
-            // Повторный addButton — кнопка такая, как описана сейчас
             for (var k in def) if (def.hasOwnProperty(k) && k !== 'id') delete def[k];
         }
         if (!update || m.label != null) def.label = String(m.label || st.plugin.name || 'Расширение').slice(0, 30);
@@ -1663,7 +1360,6 @@
         cleanPlacement(m, def);
         renderDetailExtras();
     }
-
     function makeDetailButton(extId, buttonId, label, icon, style) {
         var btn = document.createElement('button');
         btn.className = 'catalog-toggle-overview-btn ext-detail-btn' + (style && style !== 'round' ? ' ext-detail-' + style : '');
@@ -1674,13 +1370,6 @@
         btn.appendChild(document.createTextNode(' ' + label));
         return btn;
     }
-
-    /**
-     * Вставить кнопку по её месту. Несколько кнопок у одного якоря встают в
-     * порядке появления: «после X» — за X и за теми, кого уже поставили после X;
-     * «перед X» — вплотную перед X. Якоря нет на странице (кнопка приложения
-     * спрятана — она остаётся в разметке, — или своей кнопки ещё нет) — в конец.
-     */
     function placeDetailButton(row, btn, def, ownOf) {
         var key = def.before || def.after;
         var anchor = null;
@@ -1694,7 +1383,6 @@
             var ref = anchor;
             for (;;) {
                 var next = ref.nextElementSibling;
-                // Меню «Лучших» — продолжение своей кнопки, его не разрываем
                 if (next && (next.id === 'catalog-best-menu' || next._extAfter === anchor)) { ref = next; continue; }
                 break;
             }
@@ -1711,8 +1399,6 @@
         }
         row.appendChild(btn);
     }
-
-    /** Источники онлайн-просмотра, подходящие открытой карточке */
     function onlineProviders(meta) {
         var out = [];
         if (!meta || !meta.tmdbId || meta.torrent) return out;
@@ -1724,12 +1410,9 @@
         }
         return out;
     }
-
-    /** Кнопки расширений в строке действий и блоки под ней — перестраиваются целиком */
     function renderDetailExtras() {
         var row = document.getElementById('catalog-detail-actions');
         if (!row) return;
-        // Кнопку в фокусе пересоздаём — фокус переносим на её замену
         var f = document.querySelector('.focused');
         var refocus = f && f.classList.contains('ext-detail-btn') && row.contains(f) ?
             f.getAttribute('data-ext') + '|' + f.getAttribute('data-ext-button') : '';
@@ -1737,8 +1420,6 @@
         for (var i = 0; i < old.length; i++) old[i].parentNode.removeChild(old[i]);
         var oldBlocks = document.querySelectorAll('.ext-detail-block');
         for (var j = 0; j < oldBlocks.length; j++) oldBlocks[j].parentNode.removeChild(oldBlocks[j]);
-
-        // «Онлайн» — первой: к ней могут пристраиваться кнопки расширений
         var meta = window.AppState ? detailMeta(AppState.currentDetailItem) : null;
         if (onlineProviders(meta).length) {
             var ob = makeDetailButton('app', 'online', 'Онлайн', 'play-alt', 'round');
@@ -1746,14 +1427,12 @@
             ob.addEventListener('click', onOnlineButton);
             placeDetailButton(row, ob, { after: 'torrents' }, function () { return null; });
         }
-
         var anchor = row.nextSibling;
         for (var id in running) {
             if (!running.hasOwnProperty(id)) continue;
             var st = running[id];
             var made = {};
             var ownOf = function (bid) { return made[bid] || null; };
-            // Кнопки с якорем на свою ещё не поставленную — вторым проходом
             var later = [];
             for (var b = 0; b < st.buttons.length; b++) {
                 var def = st.buttons[b];
@@ -1787,8 +1466,6 @@
             if (target && typeof window.focusEl === 'function') window.focusEl(target);
         }
     }
-
-    /** TS.ui.detailButtons: что сейчас в строке, по порядку — чтобы выбрать якорь */
     function detailButtonsInfo(st) {
         var row = document.getElementById('catalog-detail-actions');
         var out = [];
@@ -1800,7 +1477,7 @@
             var b = all[i], key = null, own = false;
             if (byId[b.id]) key = byId[b.id];
             else if (b.getAttribute('data-ext') === st.id) { key = 'ext:' + b.getAttribute('data-ext-button'); own = true; }
-            if (!key) continue;   // чужие кнопки расширений якорем не бывают
+            if (!key) continue;
             out.push({
                 key: key, own: own,
                 label: String(b.getAttribute('data-label') || b.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60),
@@ -1809,7 +1486,6 @@
         }
         return out;
     }
-
     function onDetailButton(e) {
         if (e && e.preventDefault) e.preventDefault();
         var btn = e.currentTarget;
@@ -1817,16 +1493,11 @@
         if (!st) return;
         panelReturnFocus = btn;
         st.actedAt = Date.now();
-        // Сведения карточки могли дополниться после открытия — берём свежие
         var item = window.AppState ? detailMeta(AppState.currentDetailItem) : null;
         if (item) lastDetailMeta = item;
         emitTo(st, 'button', { id: btn.getAttribute('data-ext-button'), item: lastDetailMeta });
     }
-
-    // ---------- «Онлайн»: общая кнопка источников ----------
-
     var ONLINE_LAST_KEY = 'extensions-online-last';
-
     function startOnline(st, btn) {
         var item = window.AppState ? detailMeta(AppState.currentDetailItem) : null;
         if (!item) return;
@@ -1836,14 +1507,12 @@
         try { localStorage.setItem(ONLINE_LAST_KEY, st.id); } catch (e) { }
         emitTo(st, 'online', { item: item });
     }
-
     function onOnlineButton(e) {
         if (e && e.preventDefault) e.preventDefault();
         var btn = e.currentTarget;
         var list = onlineProviders(window.AppState ? detailMeta(AppState.currentDetailItem) : null);
         if (!list.length) return;
         if (list.length === 1) { startOnline(list[0], btn); return; }
-        // Несколько источников — спросить; прошлый выбор первым и в фокусе
         var last = '';
         try { last = localStorage.getItem(ONLINE_LAST_KEY) || ''; } catch (err) { }
         list.sort(function (a, b) { return (b.id === last) - (a.id === last); });
@@ -1863,16 +1532,8 @@
             if (st) startOnline(st, btn);
         });
     }
-
-    /**
-     * Что о карточке знает плагин: открытые сведения TMDB, без раздачи, хеша и
-     * адресов. Раздачу (hash) не даём: с ней в TorrServer можно что угодно.
-     */
     function detailMeta(item) {
         if (!item || item.isYoutube) return null;
-        // Название и год — теми же функциями, что карточка (catalog.js): у
-        // подборок NUMParser названия нет в title/name, оно в torrent[0].name,
-        // а дата — «15.07.2026»
         var title = typeof getCatalogItemTitle === 'function' ? getCatalogItemTitle(item) : (item.title || item.name || '');
         if (title === 'Без названия') title = '';
         var year = typeof getCatalogItemYear === 'function' ? getCatalogItemYear(item) : null;
@@ -1883,13 +1544,10 @@
         }
         var poster = item.poster_path || item.poster || null;
         if (poster && !/^https?:/i.test(poster)) poster = 'https://image.tmdb.org/t/p/w342' + poster;
-        // В песочнице картинки только по https
         if (poster) poster = String(poster).replace(/^http:\/\/image\.tmdb\.org\//i, 'https://image.tmdb.org/');
         if (poster && !/^https:/i.test(poster)) poster = null;
         var tmdbId = item.tmdbId || item.tmdb_id || (item.hash ? null : item.id) || null;
         var type = item.media_type === 'tv' || (!item.media_type && (item.first_air_date || item.name)) ? 'tv' : 'movie';
-        // Полные сведения TMDB открытой карточки (renderCinemaHead в catalog.js
-        // кладёт их в AppState.currentDetailSource) — только если они о ней же
         var src = window.AppState && AppState.currentDetailSource;
         if (!src || !tmdbId || String(src.id) !== String(tmdbId)) src = {};
         var imdb = String(src.imdb_id || (src.external_ids && src.external_ids.imdb_id) || item.imdb_id || '');
@@ -1899,7 +1557,6 @@
             seasons = [];
             for (var i = 0; i < src.seasons.length && seasons.length < 100; i++) {
                 var s = src.seasons[i];
-                // Нулевой сезон TMDB — «Спецматериалы», в онлайне его обычно нет
                 if (s && s.season_number > 0) seasons.push({ season: +s.season_number, episodes: +s.episode_count || 0, name: String(s.name || '').slice(0, 100) });
             }
         }
@@ -1919,39 +1576,25 @@
             torrent: !!item.hash
         };
     }
-
     function tmdbImage(path, size) {
         if (!path || typeof path !== 'string') return null;
         if (/^https:\/\//i.test(path)) return path;
         return path.charAt(0) === '/' ? 'https://image.tmdb.org/t/p/' + size + path : null;
     }
-
-    // ==================== ВОСПРОИЗВЕДЕНИЕ (TS.player.play) ====================
-    /*
-     * Видео источника онлайн-просмотра. Только в ответ на человека: пока открыто
-     * окно плагина или в пределах PLAY_GESTURE_MS после его кнопки, «Онлайн» или
-     * клавиши, пришедшей плагину, — иначе плагин мог бы включать видео сам по
-     * таймеру. Адреса — по правилам TS.fetch: не сервер TorrStream, не TorrServer
-     * и не домашняя сеть (GET туда — тоже запрос с последствиями).
-     */
     var PLAY_GESTURE_MS = 15000;
     var PLAYLIST_LIMIT = 500;
-    var extPlayback = null;   // { st, items, index, web, seen, timer, handlers }
-
+    var extPlayback = null;
     function mediaUrl(u) {
         u = String(u || '');
         if (!validPluginUrl(u) || fetchAllowed(u)) return '';
         return u.slice(0, 4000);
     }
-
-    /** Ярлык качества → число строк для сравнения: «1080p», «4K», «720» */
     function qualityLines(label) {
         var s = String(label).toLowerCase();
         if (/2160|4k|uhd/.test(s)) return 2160;
         var m = /(\d{3,4})/.exec(s);
         return m ? +m[1] : 0;
     }
-
     function cleanSubtitles(list) {
         var out = [];
         if (!Array.isArray(list)) return out;
@@ -1970,8 +1613,6 @@
         }
         return out;
     }
-
-    /** Элемент плейлиста: адрес (или лучшее из quality), подписи, субтитры */
     function cleanPlayItem(o, fallbackTitle) {
         if (!o || typeof o !== 'object') return null;
         var quality = null, best = '', bestLines = -1;
@@ -2000,7 +1641,6 @@
         if (typeof o.hls === 'boolean') item.hls = o.hls;
         return item;
     }
-
     function playForPlugin(st, o) {
         var now = Date.now();
         var acted = Math.max(st.keyAt || 0, st.actedAt || 0);
@@ -2044,8 +1684,6 @@
         if (typeof window.openUrlInWebPlayer !== 'function') throw new Error('Плеер недоступен');
         return playWeb(st, items, index, opts);
     }
-
-    /** Android: встроенный или внешний плеер приложения — формат плейлиста как у Lampa */
     function playAndroid(st, items, index, opts) {
         var cur = items[index];
         function lampa(it) {
@@ -2071,8 +1709,6 @@
         emitTo(st, 'player', { state: 'start', index: index, url: cur.url, player: 'android' });
         return true;
     }
-
-    /** Веб-плеер: openUrlInWebPlayer (catalog.js); плейлист и события — здесь */
     function playWeb(st, items, index, opts) {
         if (extPlayback && extPlayback.st !== st) finishExtPlayback('replaced');
         if (!extPlayback) extPlayback = { st: st, items: items, index: index, web: true, seen: false, startedAt: Date.now() };
@@ -2080,7 +1716,6 @@
         extPlayback.index = index;
         return startWebItem(opts.startAt);
     }
-
     function startWebItem(startAt) {
         var pb = extPlayback;
         var it = pb.items[pb.index];
@@ -2096,8 +1731,6 @@
             throw err;
         });
     }
-
-    /** Субтитры источника — в «Онлайн субтитры» веб-плеера (OnlineSubs в player.js) */
     function attachWebSubtitles(it) {
         var OS = window.OnlineSubs;
         if (!OS || typeof OS.reset !== 'function') return;
@@ -2111,9 +1744,7 @@
             if (it.subtitles[i]['default']) { OS.load(OS.list[i], true); break; }
         }
     }
-
     function videoEl() { return document.getElementById('video-player'); }
-
     function bindVideoEvents(pb) {
         var vp = videoEl();
         if (!vp || pb.handlers) return;
@@ -2121,7 +1752,6 @@
             ended: function () {
                 if (extPlayback !== pb || currentScreen() !== 'player') return;
                 emitTo(pb.st, 'player', { state: 'ended', index: pb.index, position: vp.currentTime || 0, duration: vp.duration || 0 });
-                // Следующая серия — как у торрентов: по настройке «Переключать серии автоматически»
                 if (pb.index + 1 < pb.items.length && AppState.autoSwitchEpisodes !== false) {
                     pb.index++;
                     startWebItem(0)['catch'](function (err) {
@@ -2132,8 +1762,6 @@
         };
         vp.addEventListener('ended', pb.handlers.ended);
     }
-
-    /** Просмотр расширения закончился: из плеера ушли (или его сменили) */
     function finishExtPlayback(reason) {
         var pb = extPlayback;
         if (!pb) return;
@@ -2147,22 +1775,17 @@
             position: pb.lastPos || 0, duration: pb.lastDur || 0
         });
     }
-
-    /** Из опроса: позиция для события exit и уход с экрана плеера */
     function pollExtPlayback(screen) {
         var pb = extPlayback;
         if (!pb) return;
         if (screen === 'player') {
             var vp = videoEl();
             if (vp && vp.currentTime > 0) { pb.lastPos = vp.currentTime; pb.lastDur = isFinite(vp.duration) ? vp.duration : 0; }
-            // Плеер занят уже не нами (запустили раздачу)
             if (pb.seen && window.AppState && !AppState.isYoutubePlayback) finishExtPlayback('replaced');
             return;
         }
         if (pb.seen || Date.now() - pb.startedAt > 60000) finishExtPlayback('exit');
     }
-
-    /** Клавиша, нажатая с фокусом ввода внутри окна плагина (щёлкнули мышью) */
     function onPanelNativeKey(st, k) {
         if (panelPlugin !== st.id || !k) return;
         var dir = null;
@@ -2173,15 +1796,10 @@
         if (dir === 'back') { closePanel(); return; }
         emitTo(st, 'key', dir);
     }
-
-    // ==================== ЭКРАН И КАРТОЧКА: ОПРОС ====================
-
     var lastScreen = null, lastItem = null, lastDetailMeta = null;
-
     function currentScreen() {
         return (window.AppState && AppState.currentScreen) || '';
     }
-
     function poll() {
         var s = currentScreen();
         suspendInSettings(s === 'config');
@@ -2189,7 +1807,6 @@
             lastScreen = s;
             emitAll('screen', s);
             if (panelPlugin && s === 'player') closePanel();
-            // Экран сменился — захват пульта снят, плагин закрывает своё меню
             if (captureOwner) {
                 var owner = running[captureOwner];
                 releaseCapture();
@@ -2201,27 +1818,20 @@
             lastItem = item;
             lastDetailMeta = detailMeta(item);
             if (lastDetailMeta && s === 'detail') emitAll('detail', lastDetailMeta);
-            // Карточку перестроили — кнопки расширений могли выпасть из ряда. С
-            // источниками онлайна — всегда: «Онлайн» есть не у всякой карточки
             if (hasOnline() || (hasDetailExtras() && !document.querySelector('#catalog-detail-actions .ext-detail-btn'))) renderDetailExtras();
         }
         pollExtPlayback(s);
     }
-
     function hasDetailExtras() {
         for (var id in running) {
             if (running.hasOwnProperty(id) && (running[id].buttons.length || running[id].block || running[id].online)) return true;
         }
         return false;
     }
-
     function hasOnline() {
         for (var id in running) if (running.hasOwnProperty(id) && running[id].online) return true;
         return false;
     }
-
-    // ==================== ОКНО ПЛАГИНА ====================
-
     function panelHead() {
         var head = document.getElementById('ext-panel-head');
         if (head) return head;
@@ -2234,23 +1844,18 @@
         document.body.appendChild(head);
         return head;
     }
-
     function openPanel(st, title) {
-        // Окно открывается только в ответ на действие пользователя в интерфейсе,
-        // не само по себе посреди просмотра
         if (currentScreen() === 'player') return;
         if (panelPlugin && panelPlugin !== st.id) closePanel();
         panelPlugin = st.id;
         if (!panelReturnFocus) panelReturnFocus = document.querySelector('.focused');
         var head = panelHead();
-        // Имя расширения — всегда приложением, не плагином: видно, чьё это окно
         head.querySelector('.ext-panel-title').textContent = 'Расширение «' + (st.plugin.name || nameFromUrl(st.plugin.url)) + '»' + (title ? ' — ' + title : '');
         head.classList.add('open');
         st.frame.classList.add('open');
         document.documentElement.classList.add('ext-panel-open');
         emitTo(st, 'panel', { open: true });
     }
-
     function closePanel() {
         var id = panelPlugin;
         if (!id) return;
@@ -2261,8 +1866,6 @@
         if (st) {
             st.frame.classList.remove('open');
             emitTo(st, 'panel', { open: false });
-            // Щёлкнули мышью по окну — фокус ввода остался в iframe, и клавиши
-            // шли бы в спрятанную песочницу. Возвращаем его странице
             if (document.activeElement === st.frame) { try { st.frame.blur(); window.focus(); } catch (e) { } }
         }
         document.documentElement.classList.remove('ext-panel-open');
@@ -2270,7 +1873,6 @@
         panelReturnFocus = null;
         if (back && back.isConnected !== false && back.offsetParent !== null && typeof window.focusEl === 'function') window.focusEl(back);
     }
-
     function onKeyDown(e) {
         var k = e.keyCode || e.which;
         if (modal) { onModalKey(e, k); return; }
@@ -2280,7 +1882,6 @@
         else if (typeof isArrowKey === 'function' && isArrowKey(k)) dir = arrowDir(k);
         else if (typeof isOkKey === 'function' && isOkKey(k)) dir = 'enter';
         if (!dir) return;
-        // Встроенная клавиатура открыта — клавиши её
         if (window.OSK && OSK.isOpen && OSK.isOpen()) return;
         if (panelPlugin) {
             e.preventDefault();
@@ -2297,15 +1898,10 @@
             else if (taken) {
                 e.preventDefault();
                 e.stopImmediatePropagation();
-                // «Назад» возвращает пульт приложению всегда: плагин, забывший
-                // отпустить захват, не запрёт человека в своём меню
                 if (dir === 'back') releaseCapture();
                 emitTo(cst, 'key', dir);
                 return;
             } else if (dir === 'back') {
-                // «Назад» не в списке кнопок — работает в приложении как обычно, но
-                // пульт возвращается и тут: иначе захват держался бы до смены экрана,
-                // а на главной «Назад» экран не меняет. Плагину — тот же «back»
                 releaseCapture();
                 emitTo(cst, 'key', 'back');
             }
@@ -2315,23 +1911,17 @@
         if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
         emitNav(dir, document.querySelector('.focused'), screen);
     }
-
-    // ==================== НАСТРОЙКИ ====================
-
     function platformName() {
         try { if (typeof detectPlatform === 'function') return String(detectPlatform()); } catch (e) { }
         return '';
     }
-
     function focusColor() {
         try { if (window.UICustomizer && UICustomizer.getFocusColor) return UICustomizer.getFocusColor(); } catch (e) { }
         return '#ff8c00';
     }
-
     function esc(s) {
         return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
-
     function setStatus(text, isError) {
         var el = document.getElementById('extensions-status');
         if (!el) return;
@@ -2339,29 +1929,17 @@
         el.textContent = text || '';
         el.classList.toggle('is-error', !!isError);
     }
-
-    /*
-     * Раздел — списками строк, как остальные настройки (.settings-list, строка
-     * выбора .clock-zone-row): кнопка на всю строку, под названием серым —
-     * состояние. Пульт ходит по ним вверх/вниз (getConfigContentItems,
-     * control.js). ОК на строке — меню расширения, удержание ОК — удаление
-     * (полоска внизу строки заполняется).
-     */
-    // Значок в окне расширения — первая буква названия, без цвета
     function tileIcon(name) {
         var letter = String(name || '?').replace(/^[^0-9A-Za-zА-Яа-яЁё]+/, '').charAt(0).toUpperCase() || '?';
         return '<span class="ext-tile-icon">' + esc(letter) + '</span>';
     }
-
     function pluginTitle(p) { return p.name || nameFromUrl(p.url); }
-
     function extRow(attrs, cls, title, desc, holdable) {
         return '<div class="checkbox-container clock-zone-row ext-row' + cls + '">' +
             '<button type="button" class="ext-row-btn" ' + attrs + ' aria-label="' + esc(title) + '"></button>' +
             '<span>' + esc(title) + (desc ? '<small class="setting-desc">' + esc(desc) + '</small>' : '') + '</span>' +
             (holdable ? '<span class="ext-holdbar"><i></i></span>' : '') + '</div>';
     }
-
     function renderSettings() {
         var box = document.getElementById('extensions-installed');
         if (!box) return;
@@ -2384,11 +1962,9 @@
             window.focusEl(again || box.querySelector('[data-ext-add]'));
         }
     }
-
     function catalogMessage(box, text) {
         box.innerHTML = '<div class="checkbox-container ext-row ext-row-note"><span>' + text + '</span></div>';
     }
-
     function renderCatalog() {
         var box = document.getElementById('extensions-catalog');
         if (!box) return;
@@ -2409,7 +1985,6 @@
             if (again) window.focusEl(again);
         }
     }
-
     function loadCatalog() {
         fetch(mirrorBase() + 'extensions/catalog.json', { cache: 'no-cache', credentials: 'omit' })
             .then(function (r) { return r.ok ? r.json() : []; })
@@ -2419,7 +1994,6 @@
                 for (var i = 0; list && i < list.length; i++) {
                     var c = list[i];
                     if (!c || !c.url || !c.name) continue;
-                    // Относительная ссылка — от каталога
                     var url = /^https?:/i.test(c.url) ? c.url : parseUrl(mirrorBase() + 'extensions/' + c.url).href;
                     out.push({ name: String(c.name), description: String(c.description || ''), url: url });
                 }
@@ -2427,15 +2001,12 @@
             }, function () { catalogCache = []; })
             .then(renderCatalog);
     }
-
     function normalizeUrl(url) {
         url = String(url || '').trim();
         if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
         var u = validPluginUrl(url);
         return u ? u.href : '';
     }
-
-    /** @returns {string} '' — установлено, иначе текст ошибки */
     function install(url, meta) {
         var href = normalizeUrl(url);
         if (!href) return 'Нужна ссылка на файл расширения вида https://…/plugin.js';
@@ -2453,7 +2024,6 @@
         renderSettings();
         return '';
     }
-
     function uninstall(id) {
         var p = findPlugin(id);
         stopPlugin(id);
@@ -2465,7 +2035,6 @@
         setStatus(p ? 'Удалено: ' + pluginTitle(p) : '');
         renderSettings();
     }
-
     function setEnabled(id, on) {
         var p = findPlugin(id);
         if (!p) return;
@@ -2475,7 +2044,6 @@
         else { stopPlugin(id); p.error = ''; }
         renderSettings();
     }
-
     function disableAll() {
         var n = 0;
         for (var i = 0; i < plugins.length; i++) {
@@ -2488,15 +2056,7 @@
         renderSettings();
         setStatus(n ? 'Выключено расширений: ' + n + '. Включить — ОК на строке расширения' : 'Включённых расширений нет');
     }
-
-    /*
-     * В настройках расширения не действуют: их стили отключены, их элементы
-     * спрятаны. Что бы плагин ни сломал в оформлении, раздел «Расширения»
-     * остаётся рабочим — откатить можно на любом устройстве, в том числе там,
-     * где адресной строки для ?noext=1 нет (приложения ТВ, Android).
-     */
-    var suspended = null;   // [[элемент, его style.cssText]] на время настроек
-
+    var suspended = null;
     function suspendInSettings(on) {
         if (on && !suspended) {
             suspended = [];
@@ -2517,18 +2077,13 @@
             suspended = null;
         }
     }
-
     function openPluginSettings(id, from) {
         var st = running[id];
         if (!st) { setStatus('Расширение не запущено', true); return; }
         panelReturnFocus = from || null;
         emitTo(st, 'settings', {});
     }
-
-    // ---------- Модальные окна: «Добавить» и меню расширения ----------
-
-    var modal = null;   // { el, returnFocus }
-
+    var modal = null;
     function modalFocusables() {
         if (!modal) return [];
         var all = modal.el.querySelectorAll('input, button');
@@ -2536,13 +2091,11 @@
         for (var i = 0; i < all.length; i++) if (all[i].offsetParent !== null && !all[i].disabled) out.push(all[i]);
         return out;
     }
-
     function modalFocus(el) {
         var cur = document.querySelectorAll('.focused');
         for (var i = 0; i < cur.length; i++) cur[i].classList.remove('focused');
         if (el) el.classList.add('focused');
     }
-
     function modalMove(dir) {
         var list = modalFocusables();
         var c = modal.el.querySelector('.focused');
@@ -2561,7 +2114,6 @@
         }
         if (best) modalFocus(best);
     }
-
     function openModal(html, returnFocus) {
         closeModal(true);
         var el = document.createElement('div');
@@ -2574,7 +2126,6 @@
         modalFocus(modalFocusables()[0]);
         return el;
     }
-
     function closeModal(silent) {
         if (!modal) return;
         var m = modal;
@@ -2585,7 +2136,6 @@
             window.focusEl(m.returnFocus);
         }
     }
-
     function showAddModal(from) {
         var el = openModal(
             '<h3>Добавить расширение</h3>' +
@@ -2615,14 +2165,11 @@
             focusTile(pluginIdFor(normalizeUrl(url)));
         });
     }
-
     function showPluginMenu(id, from) {
         var p = findPlugin(id);
         if (!p) return;
         var info = p.error ? '<p class="ext-modal-error">⚠ ' + esc(p.error) + '</p>' :
             (p.description ? '<p class="ext-modal-desc">' + esc(p.description) + '</p>' : '');
-        // Рекомендации — снимком на момент открытия меню: применится ровно то, что
-        // человек видит в списке, даже если плагин пришлёт новые, пока меню открыто
         var rec = p.enabled && recommendPending(running[id]) ? recommendChanges(running[id].recommend) : null;
         if (rec) info += '<p class="ext-modal-desc">Рекомендует: ' + esc(rec.text) + '</p>';
         var el = openModal(
@@ -2640,14 +2187,11 @@
             var act = b.getAttribute('data-act');
             if (act === 'cancel') { closeModal(); return; }
             if (act === 'remove') {
-                // Подтверждение повторным нажатием: confirm() в Android-приложении
-                // молча отвечает «нет», а на телевизорах его бывает не видно
                 if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Точно удалить?'; return; }
                 closeModal(true); uninstall(id); focusTile('add'); return;
             }
             if (act === 'toggle') { closeModal(true); setEnabled(id, !p.enabled); focusTile(id); return; }
             if (act === 'recommend') {
-                // Только по нажатию человека: плагин настройки сам не меняет
                 closeModal(true);
                 if (rec && window.UICustomizer && typeof UICustomizer.set === 'function') UICustomizer.set(rec.settings);
                 setStatus('Применены настройки, рекомендованные «' + pluginTitle(p) + '»');
@@ -2657,16 +2201,13 @@
             if (act === 'open') { closeModal(true); focusTile(id); openPluginSettings(id, document.querySelector('.focused')); }
         });
     }
-
     function focusTile(id) {
         var box = document.getElementById('extensions-installed');
         if (!box || typeof window.focusEl !== 'function') return;
         var t = id === 'add' ? null : box.querySelector('[data-ext-id="' + id + '"]');
         window.focusEl(t || box.querySelector('[data-ext-add]'));
     }
-
     function onModalKey(e, k) {
-        // Печатают в поле (системная клавиатура) — стрелки влево/вправо его
         var a = document.activeElement;
         var typing = a && a.tagName === 'INPUT' && modal.el.contains(a);
         var dir = null;
@@ -2692,12 +2233,8 @@
         }
         modalMove(dir);
     }
-
-    // ---------- Удержание ОК на строке — удаление ----------
-
     var HOLD_MS = 1200;
-    var hold = null;   // { tile, id, timer, release }
-
+    var hold = null;
     function holdStart(tile) {
         holdCancel();
         hold = { tile: tile, id: tile.getAttribute('data-ext-id') };
@@ -2709,12 +2246,10 @@
             if (h.release) clearTimeout(h.release);
             h.tile.classList.remove('holding');
             h.tile.classList.add('removing');
-            // ОК ещё держат: его повторы не должны нажать то, что встанет на место
             swallowOk = true;
             setTimeout(function () { uninstall(h.id); focusTile('add'); }, 180);
         }, HOLD_MS);
     }
-
     function holdCancel() {
         if (!hold) return;
         clearTimeout(hold.timer);
@@ -2722,9 +2257,7 @@
         hold.tile.classList.remove('holding');
         hold = null;
     }
-
     var swallowOk = false, swallowTimer = null;
-
     function holdKeyDown(e, k) {
         if (typeof isOkKey !== 'function' || !isOkKey(k)) return false;
         if (swallowOk) {
@@ -2736,20 +2269,16 @@
         if (currentScreen() !== 'config') return false;
         var f = document.querySelector('.focused');
         if (!f || !f.classList.contains('ext-row-btn') || !f.hasAttribute('data-ext-id')) return false;
-        // Apple TV: keyup за ОК бывает не приходит — удержание там не различить,
-        // ОК сразу открывает меню (удалить можно из него)
         if (typeof isAppleRemote === 'function' && isAppleRemote()) return false;
         e.preventDefault();
         e.stopImmediatePropagation();
         if (hold && hold.tile === f) {
-            // Повтор удержания (на Tizen keyup приходит на каждый тик — ждём)
             if (hold.release) { clearTimeout(hold.release); hold.release = null; }
             return true;
         }
         holdStart(f);
         return true;
     }
-
     function onKeyUp(e) {
         var k = e.keyCode || e.which;
         if (typeof isOkKey !== 'function' || !isOkKey(k)) return;
@@ -2764,7 +2293,6 @@
         e.preventDefault();
         e.stopImmediatePropagation();
         if (hold.release) return;
-        // Отпускание засчитываем, если за ним не пришёл повтор нажатия
         hold.release = setTimeout(function () {
             var h = hold;
             if (!h) return;
@@ -2772,9 +2300,6 @@
             showPluginMenu(h.id, h.tile);
         }, 180);
     }
-
-    // ---------- Клики ----------
-
     function onSettingsClick(e) {
         var t = e.target;
         var btn = t && t.closest ? t.closest('button') : null;
@@ -2790,7 +2315,6 @@
             if (err) setStatus(err, true);
         }
     }
-
     function setupSettings() {
         var tab = document.getElementById('extensions-tab-content');
         if (!tab) return;
@@ -2800,7 +2324,6 @@
         window.addEventListener('keyup', onKeyUp, true);
         if (noExtensions()) setStatus('Расширения отключены: в адресе страницы ?noext=1', true);
         renderSettings();
-        // Каталог — при первом открытии раздела, не на старте приложения
         var loaded = false;
         function lazy() { if (!loaded && tab.style.display !== 'none') { loaded = true; loadCatalog(); } }
         if (window.MutationObserver) {
@@ -2809,18 +2332,12 @@
             loadCatalog();
         }
     }
-
     function noExtensions() {
         return /[?&]noext=1/.test(location.search);
     }
-
-    // ==================== СТАРТ ====================
-
     function start() {
         loadList();
         setupSettings();
-        // Капчер на window — раньше перехватчика control.js на document: пока
-        // окно расширения открыто, стрелки и OK уходят в него, «Назад» закрывает
         window.addEventListener('keydown', onKeyDown, true);
         window.addEventListener('message', onMessage);
         if (noExtensions()) { log('отключены (?noext=1)'); return; }
@@ -2834,12 +2351,10 @@
         setInterval(function () { if (hasRunning()) { poll(); pollHome(); } }, POLL_MS);
         document.addEventListener('click', onDocumentClick, true);
     }
-
     function hasRunning() {
         for (var id in running) if (running.hasOwnProperty(id)) return true;
         return false;
     }
-
     window.Extensions = {
         install: install,
         uninstall: uninstall,
@@ -2847,12 +2362,10 @@
         list: function () { return JSON.parse(JSON.stringify(plugins)); },
         closePanel: closePanel,
         isPanelOpen: function () { return !!panelPlugin; },
-        // для проверки правил
         _fetchAllowed: fetchAllowed,
         _running: function () { return running; },
         _cleanCss: cleanCss
     };
-
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();
 })();

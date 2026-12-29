@@ -1,4 +1,4 @@
-/* Сборка для старых браузеров (Chrome 53) из js/config.js — tools/legacy-build/build.js. Руками не править. */
+/* Сборка для старых браузеров (Chrome 53) из js-src/config.js — tools/legacy-build/build.js. Руками не править. */
 var TS_DEBUG = function () {
   if (/[?&]debug=1/.test(String(window.location && window.location.search))) return true;
   try {

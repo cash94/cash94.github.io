@@ -1,4 +1,4 @@
-/* Сборка для старых браузеров (Chrome 53) из js/start-module.js — tools/legacy-build/build.js. Руками не править. */
+/* Сборка для старых браузеров (Chrome 53) из js-src/start-module.js — tools/legacy-build/build.js. Руками не править. */
 var VERSION = Date.now();
 document.write('<script src="https://raw.githubusercontent.com/cash94/cash94.github.io/refs/heads/main/msx/js/config.js?v=' + VERSION + '"><\/script>');
 document.write('<script src="https://raw.githubusercontent.com/cash94/cash94.github.io/refs/heads/main/msx/js/tmdb.js?v=' + VERSION + '"><\/script>');

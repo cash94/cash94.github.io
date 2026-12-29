@@ -1,4 +1,4 @@
-/* Сборка для старых браузеров (Chrome 53) из js/torrents-worker-bridge.js — tools/legacy-build/build.js. Руками не править. */
+/* Сборка для старых браузеров (Chrome 53) из js-src/torrents-worker-bridge.js — tools/legacy-build/build.js. Руками не править. */
 var TorrentsWorker = function () {
   var worker = null;
   var pendingCallbacks = {};

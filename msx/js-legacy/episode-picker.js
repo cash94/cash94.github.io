@@ -1,4 +1,4 @@
-/* Сборка для старых браузеров (Chrome 53) из js/episode-picker.js — tools/legacy-build/build.js. Руками не править. */
+/* Сборка для старых браузеров (Chrome 53) из js-src/episode-picker.js — tools/legacy-build/build.js. Руками не править. */
 (function () {
   'use strict';
   var STAT_TIMEOUT_MS = 45000;

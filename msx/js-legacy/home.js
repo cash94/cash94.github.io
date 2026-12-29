@@ -1,4 +1,4 @@
-/* Сборка для старых браузеров (Chrome 53) из js/home.js — tools/legacy-build/build.js. Руками не править. */
+/* Сборка для старых браузеров (Chrome 53) из js-src/home.js — tools/legacy-build/build.js. Руками не править. */
 (function () {
   'use strict';
   var HOME = {
@@ -30,7 +30,7 @@
     LOGO_PRELOAD_MAX: 2,
     ART_NEAR: 2,
     ART_PREFETCH_DELAY_MS: 150,
-    PREFETCH_ROWS_AHEAD: 3,
+    PREFETCH_ROWS_AHEAD: 2,
     PREFETCH_ROWS_BEHIND: 1,
     PREFETCH_RESUME_MS: 700,
     STARTUP_BACKDROPS: 2,
@@ -2970,6 +2970,7 @@
   function setHeroFromCard(card) {
     if (card.dataset.homeCat) {
       setHeroCategory(card.dataset.homeCat);
+      prefetchNearCats(card);
       return;
     }
     var items = homeState.data[card.dataset.homeKey];
@@ -3019,7 +3020,7 @@
       for (var c = 0; c < cards.length; c++) {
         var card = cards[c];
         if (card.dataset.homeCat) {
-          if (catKeys.indexOf(card.dataset.homeCat) === -1) catKeys.push(card.dataset.homeCat);
+          if (Math.abs(c - (homeState.rowCols[r] || 0)) <= HOME.ART_NEAR && catKeys.indexOf(card.dataset.homeCat) === -1) catKeys.push(card.dataset.homeCat);
           continue;
         }
         var it = items[parseInt(card.dataset.itemIndex, 10)];
@@ -3031,7 +3032,7 @@
           var bd = homeState.goodBackdrops[it.backdrop_path] || backdropUrlFor(it.backdrop_path);
           if (!backdropImgs.get(bd)) add(art, bd);
         }
-        var k = heroKey(it);
+        var k = n < HOME.STARTUP_BACKDROPS ? heroKey(it) : null;
         var info = k ? knownLogo(it, k) : null;
         if (info && info.url && !info.loaded && !info.loading) add(art, info.url);
         n++;
@@ -3093,6 +3094,29 @@
     })();
   }
   var artPrefetchTimer = null;
+  function prefetchNearCats(card) {
+    if (!window.PosterPrefetch) return;
+    if (artPrefetchTimer) clearTimeout(artPrefetchTimer);
+    artPrefetchTimer = setTimeout(function run() {
+      if (window.navHold) {
+        artPrefetchTimer = setTimeout(run, HOME.ART_PREFETCH_DELAY_MS);
+        return;
+      }
+      artPrefetchTimer = null;
+      if (homeAway()) return;
+      var cards = homeState.rows[homeState.activeRow] || [];
+      var at = cards.indexOf(card),
+        keys = [];
+      if (at === -1) return;
+      for (var d = 1; d <= HOME.ART_NEAR; d++) {
+        var pair = [cards[at + d], cards[at - d]];
+        for (var j = 0; j < 2; j++) {
+          if (pair[j] && pair[j].dataset.homeCat) keys.push(pair[j].dataset.homeCat);
+        }
+      }
+      if (keys.length) prefetchCategoryBanners(keys);
+    }, HOME.ART_PREFETCH_DELAY_MS);
+  }
   function prefetchNearArt(items, idx) {
     if (!window.PosterPrefetch) return;
     if (artPrefetchTimer) clearTimeout(artPrefetchTimer);

@@ -1,20 +1,4 @@
-// player-diag.js — «Диагностика» плеера (шестерёнка → Диагностика).
-//
-// Зачем: на Hisense VIDAA файл играет сам <video> напрямую с TorrServer, и
-// бывает, что буфер встаёт, хотя кэш TorrServer полный. Где обрыв — по HUD не
-// понять. Панель показывает обе стороны сразу:
-//  - <video>: readyState / networkState, запас и диапазоны буфера, растёт ли
-//    он, когда браузер последний раз что-то скачал (progress), сколько было
-//    waiting / stalled / suspend, пропущенные кадры;
-//  - TorrServer (/cache): заполнение кэша, скорость, пиры и, главное, где
-//    стоит его читатель (Readers) — ровно то место файла, которое сейчас
-//    отдаётся плееру по HTTP. Сдвиг читателя за секунду = сколько браузер
-//    реально забирает; сравниваем с позицией просмотра.
-// Внизу — вывод «похоже» и журнал событий со временем: пользователь
-// фотографирует экран, и по снимку видно, кто перестал работать.
-//
-// События <video> пишутся в журнал всегда (дёшево), панель и опрос /cache —
-// только пока диагностика включена и открыт плеер.
+/* Собрано из js-src/player-diag.js (tools/legacy-build), руками не править: fdeb0553 */
 var PlayerDiag = (function () {
   var KEY = 'playerDiag';
   var RENDER_MS = 1000;
@@ -22,7 +6,6 @@ var PlayerDiag = (function () {
   var LOG_MAX = 12;
   var STALL_REPORT_MS = 3000;
   var HISTORY_MS = 10000;
-
   var on = false;
   var video = null;
   var box = null;
@@ -30,49 +13,38 @@ var PlayerDiag = (function () {
   var log = [];
   var counts = { waiting: 0, stalled: 0, suspend: 0, error: 0, progress: 0 };
   var lastProgressAt = 0;
-  var history = [];          // { at, bufEnd, pos } — рост буфера за HISTORY_MS
+  var history = [];
   var ts = null, tsAt = 0, tsErr = '', tsInFlight = false;
-  var readerPrev = null;     // { at, bytes } — для скорости читателя
-  var readerSpeed = null;    // байт/с
+  var readerPrev = null;
+  var readerSpeed = null;
   var stallSince = 0, stallReported = false;
   var hlsRef = null;
-
   var READY = ['HAVE_NOTHING', 'HAVE_METADATA', 'HAVE_CURRENT_DATA', 'HAVE_FUTURE_DATA', 'HAVE_ENOUGH_DATA'];
   var NETWORK = ['EMPTY', 'IDLE', 'LOADING', 'NO_SOURCE'];
-
   function enabled() {
     try { return localStorage.getItem(KEY) === 'true'; } catch (e) { return false; }
   }
-
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
-
   function clock(d) {
     d = d || new Date();
     return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
   }
-
   function fmtTime(s) {
     if (!(s >= 0) || !isFinite(s)) return '—';
     s = Math.floor(s);
     var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
     return (h ? h + ':' + pad(m) : m) + ':' + pad(sec);
   }
-
   function fmtMb(bytes) {
     if (!(bytes >= 0)) return '—';
     return bytes >= 1024 * 1024 * 1024 ? (bytes / 1073741824).toFixed(2) + ' ГБ' : Math.round(bytes / 1048576) + ' МБ';
   }
-
   function fmtSpeed(bps) {
     if (bps === null || !isFinite(bps)) return '—';
     return (bps / 1048576).toFixed(bps < 10485760 ? 2 : 1) + ' МБ/с';
   }
-
   function offset() { return (window.AppState && AppState.seekOffset) || 0; }
-
   function position() { return video ? video.currentTime + offset() : 0; }
-
-  // Конец того диапазона буфера, в котором сейчас позиция
   function bufferEnd() {
     if (!video || !video.buffered) return null;
     var b = video.buffered, t = video.currentTime;
@@ -81,28 +53,22 @@ var PlayerDiag = (function () {
     }
     return null;
   }
-
   function bufferAhead() {
     var end = bufferEnd();
     return end === null ? 0 : Math.max(0, end - video.currentTime);
   }
-
   function add(text) {
     log.push(clock() + ' ' + text);
     if (log.length > LOG_MAX) log.shift();
   }
-
   function eventLine(name) {
     if (!video) return name;
     return name + ' @' + fmtTime(position()) + ' (впереди ' + Math.floor(bufferAhead()) + ' с, rs ' + video.readyState + ', ns ' + video.networkState + ')';
   }
-
   function onVideoEvent(e) {
     var t = e.type;
     if (t === 'progress') { counts.progress++; lastProgressAt = Date.now(); return; }
     if (counts.hasOwnProperty(t)) counts[t]++;
-    // suspend браузер шлёт каждый раз, как добрал запас, — в журнал только
-    // когда видео стоит: тогда это и есть «сам перестал качать»
     if (t === 'suspend' && (video.paused || video.readyState >= 3)) return;
     if (t === 'error') {
       var err = video.error;
@@ -114,22 +80,17 @@ var PlayerDiag = (function () {
       lastProgressAt = 0;
       counts = { waiting: 0, stalled: 0, suspend: 0, error: 0, progress: 0 };
     }
-    // Перемотка — новый отсчёт роста буфера и скорости читателя, иначе скачок
-    // позиции выглядит как «буфер +2500 с»
     if (t === 'seeking') { history = []; readerPrev = null; readerSpeed = null; }
     add(eventLine(t));
   }
-
   var EVENTS = ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'suspend',
     'seeking', 'seeked', 'pause', 'play', 'ended', 'error', 'emptied', 'abort', 'progress'];
-
   function attachVideo() {
     if (video) return;
     video = document.getElementById('video-player');
     if (!video) return;
     for (var i = 0; i < EVENTS.length; i++) video.addEventListener(EVENTS[i], onVideoEvent);
   }
-
   function mode() {
     if (window.AndroidJS) return 'Android: нативный плеер';
     if (window.TizenAVPlay && TizenAVPlay.active()) return 'AVPlay (Tizen), файл напрямую с TorrServer';
@@ -142,7 +103,6 @@ var PlayerDiag = (function () {
     if (/\.m3u8/.test(src)) return 'HLS встроенным плеером браузера';
     return src ? 'другое' : 'нет источника';
   }
-
   function platform() {
     var A = window.AppState || {};
     var p = A.platform || '?';
@@ -150,7 +110,6 @@ var PlayerDiag = (function () {
     if (A.tizenVersion) p += ' · Tizen ' + A.tizenVersion;
     return p;
   }
-
   function ranges() {
     if (!video || !video.buffered || !video.buffered.length) return 'нет';
     var b = video.buffered, out = [], off = offset();
@@ -158,7 +117,6 @@ var PlayerDiag = (function () {
     if (b.length > 4) out.push('… всего ' + b.length);
     return out.join(', ');
   }
-
   function frames() {
     if (!video) return '';
     try {
@@ -172,13 +130,9 @@ var PlayerDiag = (function () {
     }
     return '';
   }
-
-  // ---------- TorrServer /cache ----------
-
   function hash() {
     return typeof currentTimecodeData !== 'undefined' && currentTimecodeData && currentTimecodeData.hash;
   }
-
   function pollTorrServer() {
     var h = hash();
     if (!h || tsInFlight || !window.AppState || !AppState.currentTorrserverUrl) return;
@@ -204,9 +158,6 @@ var PlayerDiag = (function () {
       tsErr = (e && e.message) || 'ошибка'; tsAt = Date.now();
     }).then(function () { tsInFlight = false; });
   }
-
-  // Смещение и размер текущего файла внутри раздачи: Readers у TorrServer —
-  // номера кусков всей раздачи, а позиция просмотра — внутри файла
   function fileSpan() {
     var t = ts && ts.Torrent, id = typeof currentTimecodeData !== 'undefined' && currentTimecodeData ? Number(currentTimecodeData.fileId) : NaN;
     var list = t && t.file_stats;
@@ -219,8 +170,6 @@ var PlayerDiag = (function () {
     }
     return null;
   }
-
-  // Читатель, ближе всех к позиции просмотра, — тот, что отдаёт файл плееру
   function mainReader() {
     var rs = ts && ts.Readers, pl = ts && ts.PiecesLength;
     if (!rs || !rs.length || !pl) return null;
@@ -233,26 +182,22 @@ var PlayerDiag = (function () {
     }
     return best;
   }
-
   function playByte() {
     var span = fileSpan();
     var dur = (window.AppState && (AppState.originalDuration || AppState.expectedDuration)) || (video && video.duration);
     if (!span || !span.length || !(dur > 0) || !isFinite(dur)) return null;
     return span.start + Math.min(1, position() / dur) * span.length;
   }
-
   function trackReader() {
     var r = mainReader(), pl = ts && ts.PiecesLength;
     if (!r || !pl) { readerPrev = null; readerSpeed = null; return; }
     var now = Date.now(), bytes = r.Reader * pl;
     if (readerPrev && now > readerPrev.at) {
       var d = bytes - readerPrev.bytes;
-      // Перемотка — скачок читателя, это не скорость чтения
       readerSpeed = d >= 0 && d < 200 * 1048576 ? d * 1000 / (now - readerPrev.at) : null;
     }
     readerPrev = { at: now, bytes: bytes };
   }
-
   function tsLines() {
     if (!hash()) return ['TorrServer: нет раздачи'];
     if (!ts) return ['TorrServer: ' + (tsErr ? 'ошибка ' + tsErr : 'запрос…')];
@@ -277,9 +222,6 @@ var PlayerDiag = (function () {
     }
     return lines;
   }
-
-  // ---------- вывод ----------
-
   function growth() {
     if (history.length < 2) return null;
     var a = history[0], b = history[history.length - 1];
@@ -287,7 +229,6 @@ var PlayerDiag = (function () {
     if (secs < 3 || a.bufEnd === null || b.bufEnd === null) return null;
     return { secs: secs, buf: b.bufEnd - a.bufEnd, played: b.pos - a.pos };
   }
-
   function verdict(g) {
     if (!video || !ts) return '';
     var waiting = !video.paused && video.readyState < 3;
@@ -311,7 +252,6 @@ var PlayerDiag = (function () {
     }
     return '';
   }
-
   function checkStall() {
     if (!video) return;
     var waiting = !video.paused && !video.seeking && video.readyState < 3 && !!(video.currentSrc || video.src);
@@ -328,7 +268,6 @@ var PlayerDiag = (function () {
       stallSince = 0; stallReported = false;
     }
   }
-
   function watchHls() {
     var h = window.AppState && AppState.hls;
     if (!h || h === hlsRef || typeof Hls === 'undefined') { if (!h) hlsRef = null; return; }
@@ -339,7 +278,6 @@ var PlayerDiag = (function () {
       });
     } catch (e) { }
   }
-
   function hlsLine() {
     var h = window.AppState && AppState.hls;
     if (!h) return '';
@@ -348,11 +286,9 @@ var PlayerDiag = (function () {
       ' · оценка канала ' + fmtSpeed((h.bandwidthEstimate || 0) / 8) +
       (lvl ? ' · уровень ' + h.currentLevel + ' ' + (lvl.width || '?') + '×' + (lvl.height || '?') : '');
   }
-
   function esc(s) {
     return String(s).replace(/[&<>]/g, function (c) { return c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'; });
   }
-
   function render() {
     attachVideo();
     if (!box) box = document.getElementById('player-diag');
@@ -362,12 +298,10 @@ var PlayerDiag = (function () {
     box.classList.remove('hidden');
     watchHls();
     pollTorrServer();
-
     var now = Date.now();
     history.push({ at: now, bufEnd: bufferEnd() === null ? null : bufferEnd() + offset(), pos: position() });
     while (history.length > 2 && now - history[0].at > HISTORY_MS) history.shift();
     checkStall();
-
     var g = growth();
     var dur = (AppState.originalDuration || AppState.expectedDuration) || video.duration;
     var sinceProgress = lastProgressAt ? Math.round((now - lastProgressAt) / 1000) + ' с назад' : 'не было';
@@ -378,8 +312,6 @@ var PlayerDiag = (function () {
       ' · readyState ' + video.readyState + ' ' + (READY[video.readyState] || '') +
       ' · сеть ' + video.networkState + ' ' + (NETWORK[video.networkState] || '') +
       (video.videoWidth ? ' · ' + video.videoWidth + '×' + video.videoHeight : ''));
-    // «Подряд» — без дыр от текущей позиции; HUD считает до конца последнего
-    // диапазона, и при дыре в буфере (бывает после перемотки) числа разные
     var bufLine = 'Буфер: подряд ' + Math.floor(bufferAhead()) + ' с';
     if (video.buffered && video.buffered.length) {
       bufLine += ', до конца последнего диапазона ' +
@@ -395,12 +327,10 @@ var PlayerDiag = (function () {
     if (fr) lines.push('Кадры: ' + fr);
     var hl = hlsLine();
     if (hl) lines.push(hl);
-    // WASM (wasm-playback.js): сеть, обработка, MSE — где теряется время
     var ws = window.WasmPlayback && WasmPlayback.statsLine && WasmPlayback.statsLine();
     if (ws) lines.push('WASM: ' + ws.line + ' → ' + ws.verdict);
     lines = lines.concat(tsLines());
     var v = verdict(g);
-
     var html = '';
     for (var i = 0; i < lines.length; i++) html += '<div>' + esc(lines[i]) + '</div>';
     if (v) html += '<div class="player-diag-verdict">' + esc(v) + '</div>';
@@ -411,7 +341,6 @@ var PlayerDiag = (function () {
     }
     box.innerHTML = html;
   }
-
   function setEnabled(value) {
     on = !!value;
     try { localStorage.setItem(KEY, on ? 'true' : 'false'); } catch (e) { }
@@ -420,17 +349,13 @@ var PlayerDiag = (function () {
     if (on) add('диагностика включена');
     render();
   }
-
   function init() {
     attachVideo();
     on = enabled();
     if (on && !timer) timer = setInterval(render, RENDER_MS);
   }
-
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
-
-  // event(text) — запись в журнал от других модулей (wasm-playback: фризы картинки)
   return { enabled: function () { return on; }, setEnabled: setEnabled, render: render,
     event: function (text) { add(eventLine(text)); } };
 })();

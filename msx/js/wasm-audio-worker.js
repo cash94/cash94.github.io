@@ -1,55 +1,17 @@
-/* Сборка из tools/wasm-audio/worker.src.js (tools/wasm-audio/build.js) — руками не править. */
-/*
- * Прямой файл с TorrServer в браузере без Dolby/DTS (wasm-playback.js).
- * Файл читается по Range, libav.js (ffmpeg в WASM, своя сборка wasm-audio/)
- * разбирает контейнер, видео идёт как есть, звук декодируется и кодируется в
- * AAC 2.0 (стерео AAC/MP3/Opus/FLAC с настройкой кодека — как есть), всё
- * собирается во фрагментированный MP4 и уходит странице для MediaSource.
- * Текстовые субтитры (SRT/ASS/WebVTT) — репликами, все дорожки сразу.
- *
- * Сборка libav.js: VPS /home/monotest/wasm-build (tools/wasm-audio/build.js), libav.js v6.11.9.0.2 (ffmpeg 9.0.2),
- * конфиг torrstream (configs/mkconfig.js) — демуксеры matroska/mov/avi,
- * mp4-муксер, декодеры ac3/eac3/dca/truehd/mlp/aac/mp3/mp2/flac/vorbis/alac/
- * pcm*, h264/hevc (нужны демуксеру для DTS при B-кадрах), кодеры aac/ac3/flac/libopus.
- *
- * Сообщения от страницы:
- *   {type:'open', url, base, audio, time}  — открыть файл (base — где wasm-audio/)
- *   {type:'tick', time}                    — где сейчас плеер
- *   {type:'seek', time, gen}               — перемотка за пределы буфера
- *   {type:'audio', index, time, gen}       — сменить дорожку
- * Страница получает: info, data {gen, bytes, t}, eof {gen}, cues, net, log,
- * error {code: 'ts' | 'net' | …, msg}.
- *
- * Превью кадров над полосой перемотки — отдельный экземпляр этого же воркера
- * (свой libav, свой демуксер и свои Range-запросы, показ не трогает):
- *   {type:'thumb-open', url, base, auth, size} → thumb-ready {ok, codec, desc, w, h}
- *   {type:'thumb', time, id}                   → thumb {id, t, data} | thumb-fail {id, msg}
- */
+/* Собрано из js-src/wasm-audio-worker.js (tools/legacy-build), руками не править: 5bf64f5f */
 'use strict';
-
 function asyncGeneratorStep(n, t, e, r, o, a, c) { try { var i = n[a](c), u = i.value; } catch (n) { return void e(n); } i.done ? t(u) : Promise.resolve(u).then(r, o); }
 function _asyncToGenerator(n) { return function () { var t = this, e = arguments; return new Promise(function (r, o) { var a = n.apply(t, e); function _next(n) { asyncGeneratorStep(a, r, o, _next, _throw, "next", n); } function _throw(n) { asyncGeneratorStep(a, r, o, _next, _throw, "throw", n); } _next(void 0); }); }; }
 self.LibAV = {
   nothreads: true
 };
 var LIBAV_JS = 'libav-6.11.9.0.2-torrstream.js';
-// Две сборки одного кода: быстрая — с bulk memory (memory.copy/fill,
-// Chrome 75+), совместимая — только базовый WebAssembly (Chrome 57–74, в том
-// числе VIDAA ниже 9.5: Chrome 68 быструю не открывал — «unexpected section:
-// Code»). Скачивается одна — какую браузер поймёт (wasmBulkMemory). Совместимая
-// на ПК медленнее примерно на 16 % (tools/wasm-audio/build.js)
 var LIBAV_WASM_FAST = 'libav-6.11.9.0.2-torrstream.wasm.wasm';
 var LIBAV_WASM_MVP = 'libav-6.11.9.0.2-torrstream.mvp.wasm';
-// Совместимая собрана отдельно (-Oz: в Chrome 66 компиляция 5,1 МБ -O3 —
-// 8,5–9 с на каждый запуск, -Oz — ~2 с меньше) — у неё своя фабрика Emscripten
 var LIBAV_GLUE_MVP = 'libav-6.11.9.0.2-torrstream.mvp.js';
 var libFast = true;
-// Загрузка libav.js, начатая заранее ('warm' — дежурный воркер страницы)
 var wasmLoading = null;
-
-/** Понимает ли WebAssembly браузера memory.copy (bulk memory) */
 function wasmBulkMemory() {
-  // (module (memory 1) (func (memory.copy (i32.const 0) (i32.const 0) (i32.const 0))))
   var bytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 5, 3, 1, 0, 1, 10, 14, 1, 12, 0, 65, 0, 65, 0, 65, 0, 252, 10, 0, 0, 11]);
   try {
     return WebAssembly.validate(bytes);
@@ -58,44 +20,21 @@ function wasmBulkMemory() {
   }
 }
 var libName = 'torrstream';
-
-// Запросы Range: после старта и каждой перемотки первый — CHUNK_MIN (быстрый
-// старт на холодной раздаче), каждый следующий подряд — вдвое больше, до
-// chunkMax (~6 с фильма по среднему битрейту, 2–16 МБ). По 2 МБ на 4K
-// (30 Мбит/с) выходило 2–4 запроса в секунду: у TorrServer/MonoServer
-// «читатель» то появлялся, то исчезал, и его окно докачки каждый раз
-// начиналось заново
 var CHUNK_MIN = 2 << 20;
 var CHUNK_MAX = 16 << 20;
 var chunkMax = CHUNK_MIN;
-var cacheBytes = 16 << 20; // сколько держим прочитанного (перемотка назад рядом)
-// Мало памяти (m.lowMem — VIDAA ниже 9.5): браузер ТВ 32-битный, и на фильмах
-// 50+ ГБ (60–80 Мбит/с) через 30–40 мин падал «нехватка памяти» — новые
-// буферы по 16 МБ каждые 2 с и рост кучи WASM дробили адресное пространство.
-// Здесь куски меньше и из пула (chunkBuf), фрагменты MP4 страница возвращает
-// (fragBuf). Куча libav на 1080p 63 Мбит/с + TrueHD не росла (24 МБ весь
-// фильм, стенд tools/wasm-audio-proto/soak.html) — её не трогаем
+var cacheBytes = 16 << 20;
 var lowMem = false;
-var poolOff = false; // m.poolOff — отладка стенда: lowMem без пулов (сверка выхода)
+var poolOff = false;
 var CHUNK_MAX_LOW = 8 << 20;
 var heapSizes = 0,
-  heapLast = 0; // сколько раз куча libav росла после старта
-var AHEAD = 25; // секунд держим собранными впереди плеера
-// Проснувшись, воркер собирает до AHEAD и засыпает, пока запас не станет
-// меньше AHEAD − WAKE_GAP: чтение идёт заметными заходами, а не по полсекунды
+  heapLast = 0;
+var AHEAD = 25;
 var WAKE_GAP = 6;
-// Ровный темп: пока впереди больше PACE_FROM секунд, собираем не быстрее
-// PACE_RATE × реального времени — после каждой порции пауза. Иначе воркер
-// догонял запас заходами на полной скорости (×2,6 на Tizen 5.0), и в эти
-// секунды картинка замирала при буфере 20+ с: процессор уходил декодеру DTS,
-// кодеру AC3 и копированию, а не выводу видео. Работы столько же, без пиков.
-// После старта и перемотки (запас меньше PACE_FROM) — полная скорость
 var PACE_FROM = 10;
 var PACE_RATE = 1.3;
 var paceOn = true;
 var paceWake = null;
-
-/** Пауза ровного темпа; перемотка и смена дорожки её прерывают (wakePace) */
 function pacePause(ms) {
   var ts0 = performance.now();
   return new Promise(function (r) {
@@ -117,8 +56,6 @@ function wakePace() {
     r();
   }
 }
-// За один заход демуксера — около полсекунды фильма (по среднему битрейту):
-// между заходами воркер замечает перемотку, крупные заходы её тормозили
 var READ_LIMIT = 256 * 1024;
 var libav, url, size;
 var fmt,
@@ -132,10 +69,7 @@ var outCodec = 'flac',
   requestedCodec = 'flac',
   dtsToAc3 = false,
   copyAudio = false;
-var opusLevel = 5; // сложность libopus (0–10), m.opusLevel
-// Версия воркера — в «Диагностику» и «Об устройстве»: сервер TorrStream отдаёт
-// воркер из своего кэша зеркала (5 мин), а без зеркала — свою копию из
-// установки, и тогда страница новее воркера. Повышать при заметных правках
+var opusLevel = 5;
 var WORKER_REV = '1.0.74-fastmux';
 var dec = null,
   enc = null,
@@ -144,7 +78,7 @@ var gen = 0,
   playhead = 0,
   outTime = 0,
   eof = false;
-var pending = null; // {kind:'seek'|'audio', time, gen, index}
+var pending = null;
 var wake = null,
   sleeping = false;
 var interruptReads = false,
@@ -158,13 +92,6 @@ var stats = {
   mediaSec: 0,
   aFrames: 0
 };
-
-// ---------- замеры скорости (диагностика: где теряется время) ----------
-// Сеть: байты и время, пока идёт хоть один запрос к TorrServer (netBusyMs) —
-// реальная скорость TorrServer → браузер. waitMs — сколько разбор файла
-// простоял, ожидая кусок. Процессор: разбор (без ожидания), декодирование
-// звука, кодирование AAC, сборка MP4. mediaSec — сколько секунд фильма
-// собрано. Страница (wasm-playback.js) сводит это с MSE и пишет в консоль.
 var perf = {
   netBytes: 0,
   netBusyMs: 0,
@@ -190,15 +117,13 @@ function netStart() {
 function netEnd() {
   if (--netActive === 0) perf.netBusyMs += performance.now() - netBusyFrom;
 }
-
-/** Раз в PERF_MS — что изменилось за окно (а не с начала: важна текущая картина) */
 function reportPerf(force) {
   var now = performance.now();
   if (!force && now - perfAt < PERF_MS) return;
   var cur = {},
     k;
   for (k in perf) cur[k] = perf[k];
-  if (netActive) cur.netBusyMs += now - netBusyFrom; // запрос ещё идёт
+  if (netActive) cur.netBusyMs += now - netBusyFrom;
   var w = {
     wallMs: perfPrev ? now - perfAt : 0
   };
@@ -251,8 +176,6 @@ function isMpegTs(b) {
 onmessage = function (ev) {
   var m = ev.data;
   if (m.type === 'open') open(m).catch(fail);
-  // Дежурный воркер страницы: libav.js компилируется заранее (в Chrome 66
-  // это секунды), 'open' потом её дождётся
   else if (m.type === 'warm') {
     var tw = performance.now();
     wasmLoading = loadWasm(m);
@@ -271,7 +194,7 @@ onmessage = function (ev) {
         msg: String(e && e.message || e)
       });
     });
-  } else if (typeof m.type === 'string' && m.type.indexOf('xc-') === 0) xcWorkerMessage(m); // вложенный воркер HEVC
+  } else if (typeof m.type === 'string' && m.type.indexOf('xc-') === 0) xcWorkerMessage(m);
   else if (m.type === 'tick') {
     playhead = m.time;
     poke();
@@ -313,8 +236,6 @@ function poke() {
     w();
   }
 }
-
-/** Сколько памяти держит воркер: кучи WASM и свои буферы, в байтах */
 function memReport() {
   var heap = function (m) {
     if (!m) return 0;
@@ -347,11 +268,6 @@ function memReport() {
     chunks: chunks.length
   };
 }
-
-// Вызовы libav.js (noworker) завершаются микрозадачами — пока есть работа,
-// цикл не отдаёт поток, и сообщения страницы (перемотка, tick) ждут по 1–2 с.
-// Раз в заход уступаем событийному циклу (MessageChannel — без задержки 4 мс
-// у вложенных setTimeout).
 var yieldCh = new MessageChannel(),
   yieldQ = [];
 yieldCh.port1.onmessage = function () {
@@ -375,14 +291,6 @@ function sleep() {
     reportPerf();
   });
 }
-
-// ---------- удержание раздачи на паузе ----------
-// <video src> на паузе держит соединение открытым, и у TorrServer остаётся
-// «читатель». Наш воркер читает короткими запросами: на паузе их нет, и через
-// TorrentDisconnectTimeout (по умолчанию 30 с) TorrServer закрывает раздачу —
-// после паузы она заново ищет пиров. Пока спим, раз в KEEPALIVE_MS просим
-// 1 байт с места, откуда читать дальше: таймер сбрасывается, а TorrServer
-// заодно знает, какие куски понадобятся.
 var KEEPALIVE_MS = 10000;
 var lastNetAt = 0,
   nextPos = 0,
@@ -401,10 +309,6 @@ function keepAlive() {
     keepAliveBusy = false;
   });
 }
-
-// ---------- заголовки запросов ----------
-// Только напрямую к TorrServer/MonoServer — через сервер TorrStream поток не
-// ходит (решение пользователя). m.auth — вход TorrServer (Basic) из настроек
 var net = {
   auth: ''
 };
@@ -419,51 +323,28 @@ function reqInit(extra, signal) {
   if (signal) init.signal = signal;
   return init;
 }
-
-// ---------- чтение по Range ----------
-
-// После долгой паузы TorrServer мог выгрузить раздачу, перезапуститься или
-// отвечать медленно (снова ищет пиров). Без повторов первая же ошибка
-// останавливала воркер, и видео вставало в конце буфера. Повторяем с
-// нарастающей паузой около минуты; у каждой попытки свой тайм-аут; повтор
-// продолжает кусок с того места, где оборвалось.
 var RETRY_DELAYS = [1000, 2000, 4000, 8000, 15000, 15000, 15000];
 var ATTEMPT_TIMEOUT = 30000;
-
-// Куски файла: { start, end, buf, got — сколько уже пришло, done, failed,
-// waiters — кто ждёт байты, ac — обрыв запроса, prefetch }. Порядок — по
-// давности использования (последний — свежий). Разбор получает данные по мере
-// прихода, не дожидаясь конца куска: крупный кусок не задерживает старт
 var chunks = [];
 var lastEnd = -1,
-  lastLen = 0; // последний запрошенный кусок — для разгона
+  lastLen = 0;
 function noop() {}
-
-// Чтение в два запроса (настройка «Читать файл двумя запросами», проба).
-// Обычно следующий кусок просим, когда текущий догружен целиком, — одно
-// соединение, и на Tizen 5.0 оно давало ~34 Мбит/с при нужных 24: разбор
-// 40 % времени ждал данных. Здесь следующий кусок начинается, когда у
-// предыдущего пришла половина, — два соединения внахлёст, впереди разбора
-// не больше PAR_AHEAD кусков. Только после разгона (кусок уже chunkMax): на
-// холодном старте с середины раздачи запросы делили скорость, и нужный
-// приходил вдвое позже
 var parallel = false;
 var PAR_AHEAD = 2;
-var readChunk = null; // кусок, который сейчас читает разбор
-
+var readChunk = null;
 function ensureAhead() {
   var c = readChunk;
   if (!parallel || !c || c.aborted) return;
   var busy = chunks.filter(function (x) {
     return !x.done && !x.failed && !x.aborted;
   }).length;
-  if (busy >= 2) return; // не больше двух соединений
+  if (busy >= 2) return;
   for (var k = 0; k < PAR_AHEAD; k++) {
     if (c.end + 1 >= size) return;
     var n = findChunk(c.end + 1, false);
     if (!n) {
-      if (c.buf.length < chunkMax) return; // ещё разгон
-      if (!c.done && c.got < c.buf.length / 2) return; // у предыдущего нет половины
+      if (c.buf.length < chunkMax) return;
+      if (!c.done && c.got < c.buf.length / 2) return;
       newChunk(c.end + 1, true);
       return;
     }
@@ -486,7 +367,6 @@ function findChunk(pos, touch) {
 function newChunk(start, prefetch) {
   var len = start === lastEnd + 1 ? Math.min(chunkMax, Math.max(CHUNK_MIN, lastLen * 2)) : CHUNK_MIN;
   var end = Math.min(start + len, size) - 1;
-  // не перекрывать уже прочитанное дальше
   for (var i = 0; i < chunks.length; i++) if (chunks[i].start > start && chunks[i].start <= end) end = chunks[i].start - 1;
   lastEnd = end;
   lastLen = end - start + 1;
@@ -508,8 +388,6 @@ function newChunk(start, prefetch) {
   loadChunk(c);
   return c;
 }
-
-/** Держим не больше cacheBytes; идущие запросы и два свежих куска не трогаем */
 function trimCache() {
   var total = 0,
     i;
@@ -519,22 +397,15 @@ function trimCache() {
     if (!c.done || readChunk && c.start > readChunk.end) {
       i++;
       continue;
-    } // идёт или ещё впереди разбора
+    }
     total -= c.buf.buffer.byteLength;
     chunks.splice(i, 1);
     recycleChunk(c);
   }
 }
-
-// ---------- пулы буферов (только lowMem) ----------
-// Буфер куска берётся размером chunkMax и после вытеснения из кэша идёт
-// следующему куску; фрагмент MP4 страница после appendBuffer (он копирует
-// данные сразу) присылает обратно — сообщение 'recycle'
 var POOL_MAX = 3;
 var chunkPool = [],
   fragPool = [];
-// Кусок, который блочное устройство libav читает сейчас: его буфер у libav
-// (ff_block_reader_dev_send без копии) — в пул не отдавать
 var libavChunk = null;
 function chunkBuf(len) {
   if (!lowMem || poolOff) return new Uint8Array(len);
@@ -553,7 +424,6 @@ function fragBuf(len) {
   for (var i = 0; i < fragPool.length; i++) {
     if (fragPool[i].byteLength >= len) return new Uint8Array(fragPool.splice(i, 1)[0], 0, len);
   }
-  // с запасом до целого МБ — чтобы буфер подошёл и следующим фрагментам
   return new Uint8Array(new ArrayBuffer(Math.ceil(len / 1048576) * 1048576), 0, len);
 }
 function dropChunk(c) {
@@ -573,8 +443,6 @@ function notify(c) {
     return true;
   });
 }
-
-/** Дождаться, пока у куска будет need байт с начала (или он кончится) */
 function waitChunk(c, need) {
   if (c.got >= need || c.done) return Promise.resolve();
   if (c.failed) return Promise.reject(c.failed);
@@ -586,8 +454,6 @@ function waitChunk(c, need) {
     });
   });
 }
-
-/** Положить пришедшие байты; true — кусок полон */
 function put(c, v) {
   if (c.aborted) return true;
   var room = c.buf.length - c.got;
@@ -618,7 +484,6 @@ function readInto(r, c, onProgress) {
     return reader.read().then(function (x) {
       if (x.done) return;
       onProgress();
-      // 200 на весь файл (сервер без Range) — берём сколько надо и обрываем
       if (put(c, x.value)) {
         try {
           reader.cancel();
@@ -646,9 +511,6 @@ function loadChunk(c) {
           netEnd();
         }
       };
-    // Тайм-аут — на тишину, а не на весь запрос: с середины раздачи TorrServer
-    // качает куски медленно (бывало 2 МБ дольше 30 с), и обрыв по общему
-    // таймеру начинал запрос заново, хотя данные шли
     var ac = typeof AbortController === 'function' ? new AbortController() : null;
     c.ac = ac;
     var timer = null;
@@ -687,7 +549,7 @@ function loadChunk(c) {
       throw e;
     }).catch(function (e) {
       if (c.aborted) return;
-      if (c.got > gotBefore) attempt = 0; // данные шли — счёт попыток заново
+      if (c.got > gotBefore) attempt = 0;
       if (attempt >= RETRY_DELAYS.length) {
         c.failed = e;
         dropChunk(c);
@@ -707,11 +569,6 @@ function loadChunk(c) {
   }
   once();
 }
-
-/**
- * Перемотка: недокачанные куски никому больше не нужны — обрываем, чтобы не
- * делили скорость с новым местом. Пришедшее оставляем (кусок укорачиваем)
- */
 function abortLoads(interrupt) {
   chunks = chunks.filter(function (c) {
     if (c.done || c.failed || !interrupt && c.waiters.length) return true;
@@ -738,24 +595,17 @@ function abortLoads(interrupt) {
   lastLen = 0;
   readChunk = null;
 }
-
-// Чтение — запросами с концом (Range a-b), а не одним длинным соединением на
-// весь файл: на VIDAA такое соединение подвешивало воспроизведение
-// (проверено пользователем, 2026-11-26)
 function onBlockRead(name, pos, len) {
   if (interruptReads && pending) {
     seekInterrupted = true;
     return Promise.reject(seekCancellation);
   }
   var c = findChunk(pos, true) || newChunk(pos, false);
-  // libav ждёт этот кусок — прежний буфер ему больше не нужен
   libavChunk = c;
   if (parallel) {
     readChunk = c;
     ensureAhead();
   }
-  // Следующий кусок — заранее, но когда этот догружен: на холодном старте с
-  // середины раздачи они делили скорость, и нужный приходил вдвое позже
   else if (!c.next && c.end + 1 < size) {
     c.next = true;
     waitChunk(c, c.buf.length).then(function () {
@@ -769,12 +619,10 @@ function onBlockRead(name, pos, len) {
     return libav.ff_block_reader_dev_send(name, pos, c.buf.subarray(pos - c.start, c.got));
   });
 }
-
-// Размер файла от страницы (file_stats TorrServer) — запасной путь, см. fileSize
 var knownSize = 0;
 function fileSize() {
   return _fileSize.apply(this, arguments);
-} // ---------- 64-битные метки ----------
+}
 function _fileSize() {
   _fileSize = _asyncToGenerator(function* () {
     var r;
@@ -783,11 +631,6 @@ function _fileSize() {
         Range: 'bytes=0-0'
       }));
     } catch (e) {
-      // TypeError без ответа: CORS или сеть. Старые браузеры (Chrome 68 на VIDAA
-      // ниже 9.5) на fetch с Range шлют предзапрос OPTIONS, а TorrServer MatriX
-      // Range в нём не разрешает: «Request header field Range is not allowed by
-      // Access-Control-Allow-Headers». Свежий Chrome Range не проверяет,
-      // MonoServer его разрешает. Обхода без посредника нет — говорим прямо
       var echo = null;
       try {
         echo = yield fetch(url.replace(/\/(stream|play)([/?].*)?$/, '/echo')).then(function (x) {
@@ -800,19 +643,14 @@ function _fileSize() {
     if (r.status === 401 || r.status === 403) throw codedError('net', 'TorrServer: нужен вход (HTTP ' + r.status + ')');
     if (r.status !== 206 && r.status !== 200) throw codedError('net', 'TorrServer: HTTP ' + r.status);
     var cr = r.headers.get('Content-Range');
-    // тело не нужно (а на 200 без Range это был бы весь файл)
     try {
       if (r.body && r.body.cancel) r.body.cancel();
     } catch (e) {}
     if (cr && /\/(\d+)$/.test(cr)) return Number(RegExp.$1);
-    // Старый Chrome (до 76) без Access-Control-Expose-Headers не показывает
-    // ни Content-Range, ни Content-Length чужого ответа, а TorrServer MatriX
-    // этот заголовок не шлёт. Тогда — размер из списка файлов раздачи
     if (knownSize > 0) {
       log('размер файла — из списка раздачи (заголовки ответа браузеру не видны)');
       return knownSize;
     }
-    // Content-Range не выставлен для CORS — пробуем HEAD
     var init = reqInit({});
     init.method = 'HEAD';
     var h = yield fetch(url, init);
@@ -834,9 +672,6 @@ function setTs(p, f, v) {
   p[f + 'hi'] = hi;
   p[f] = v - hi * 4294967296 | 0;
 }
-// Ко всем меткам прибавляем OFFSET секунд, страница вычитает их через
-// SourceBuffer.timestampOffset: так не бывает отрицательных DTS (B-кадры в
-// начале файла, «разгон» AAC), а fMP4 их не любит.
 var OFFSET = 10;
 function rescale(p, from, to, streamIndex) {
   var pts = ts(p, 'pts'),
@@ -847,7 +682,6 @@ function rescale(p, from, to, streamIndex) {
   var off = Math.round(OFFSET * to[1] / to[0]);
   setTs(p, 'pts', Math.round(pts * k) + off);
   setTs(p, 'dts', Math.round(dts * k) + off);
-  // libav.js 6.11: пакет с time_base ff_write_multi пересчитал бы второй раз
   delete p.time_base_num;
   delete p.time_base_den;
   if (p.duration !== undefined) {
@@ -857,39 +691,20 @@ function rescale(p, from, to, streamIndex) {
   p.stream_index = streamIndex;
   return p;
 }
-
-// ---------- открытие ----------
-
 var COPY_OK = {
   aac: 'mp4a.40.2',
   opus: 'opus',
   flac: 'flac',
   mp3: 'mp4a.6B'
 };
-// Звук, который браузер принимает в MSE сам (страница проверила isTypeSupported
-// и прислала { кодек ffmpeg: строка кодека MSE }). Сейчас — только VIDAA:
-// телевизор декодирует Dolby сам, кодировать в AAC незачем, а кодер AAC —
-// почти вся работа воркера. Такой звук идёт как есть, со всеми каналами
 var nativeAudio = {};
-// ПК (wasm-playback.js: pcNative): как есть — только то, что страница
-// проверила в MSE (nativeAudio), без правила COPY_OK «стерео — как есть»
 var nativeOnly = false;
-// Плагин Lampa, «Стерео 2.0»: на выходе не больше двух каналов — как есть только
-// моно и стерео, остальное сводим (downmixMatrix), и в AC3 тоже
 var stereoOut = false;
 function hex2(n) {
   return ('0' + (n & 255).toString(16)).slice(-2).toUpperCase();
 }
-
-// ---------- HDR и Dolby Vision ----------
-// Как серверный HLS (services/hls.js, doviPlan): HEVC — всегда с тегом hvc1
-// (ffmpeg по умолчанию пишет hev1, а строка кодека для MSE была hvc1);
-// Dolby Vision: P5 (без базового HDR10) — dvh1 с dvcC и строкой dvh1.05.LL;
-// P8 и прочие с совместимым слоем — dvcC только если в настройках выбран
-// Dolby Vision, иначе поток идёт как обычный HDR10. mov пишет dvcC/dvvC лишь
-// при strict ≤ unofficial — этим и включаем/выключаем
 var TAG_HVC1 = 0x31637668,
-  TAG_DVH1 = 0x31687664; // MKTAG('h','v','c','1'), ('d','v','h','1')
+  TAG_DVH1 = 0x31687664;
 var AV_PKT_DATA_DOVI_CONF = 29;
 var dvPreferred = false;
 var video = {
@@ -899,18 +714,9 @@ var video = {
   tag: 0,
   strip: 0
 };
-
-/**
- * Dolby Vision выключен (P8 и другие с совместимым слоем): одного отсутствия
- * dvcC/dvvC мало — RPU (NAL 62) и слой улучшения (NAL 63) остаются в пакетах,
- * и телевизор с DV включает Dolby Vision по ним сам (VIDAA U6.12). Как сервер
- * (services/hls.js: dovi_rpu=strip=1) вырезаем их из каждого пакета.
- * Длина префикса NAL — из hvcC (lengthSizeMinusOne); не hvcC — не трогаем
- */
 function hevcNalLength(_x) {
   return _hevcNalLength.apply(this, arguments);
 }
-/** Пакет HEVC без NAL 62/63; тот же массив, если вырезать нечего */
 function _hevcNalLength() {
   _hevcNalLength = _asyncToGenerator(function* (par) {
     var n = yield libav.AVCodecParameters_extradata_size(par);
@@ -931,7 +737,7 @@ function stripDoviNals(data, len) {
   while (o + len <= n) {
     size = 0;
     for (i = 0; i < len; i++) size = size * 256 + data[o + i];
-    if (o + len + size > n) return data; // битый пакет — как есть
+    if (o + len + size > n) return data;
     type = data[o + len] >> 1 & 0x3f;
     if (type === 62 || type === 63) drop += len + size;
     o += len + size;
@@ -952,8 +758,6 @@ function stripDoviNals(data, len) {
   }
   return out;
 }
-
-/** AVDOVIDecoderConfigurationRecord из параметров кодека или null */
 function doviConf(_x2) {
   return _doviConf.apply(this, arguments);
 }
@@ -967,7 +771,6 @@ function _doviConf() {
       var size = yield libav.AVPacketSideData_size(sd, i);
       if (size < 8) return null;
       var b = yield libav.copyout_u8(yield libav.AVPacketSideData_data(sd, i), 8);
-      // dv_version_major, minor, dv_profile, dv_level, rpu, el, bl, dv_bl_signal_compatibility_id
       return {
         profile: b[2],
         level: b[3],
@@ -1002,7 +805,6 @@ function _inspectVideo() {
     }
     if (!video.dv) return;
     if (video.dv.compat === 0) {
-      // P5: базового HDR10 нет — без DV картинка с неверными цветами
       video.tag = TAG_DVH1;
       video.dvKeep = true;
       if (video.hdr === 'SDR') video.hdr = 'PQ';
@@ -1042,20 +844,14 @@ function loadWasm(_x5) {
 }
 function _loadWasm() {
   _loadWasm = _asyncToGenerator(function* (m) {
-    // Сборка libav.js лежит не рядом с воркером (он идёт через маршрут сервера
-    // или Blob): адрес папки wasm-audio/ присылает страница — зеркало или
-    // локальный public/ при ?local=1
     var base = String(m.base || '').replace(/\/+$/, '');
     var tl = performance.now();
     importScripts(base + '/' + LIBAV_JS);
-    // без base/wasmurl сборка ищет .wasm.js и .wasm рядом с воркером
-    // m.mvp — отладка (?wasm=mvp у страницы): путь старых браузеров на ПК
     var fast = !m.mvp && wasmBulkMemory();
     libFast = fast;
     var assetVersion = '?v=' + WORKER_REV;
     var glue = fast ? LIBAV_JS.replace(/\.js$/, '.wasm.js') : LIBAV_GLUE_MVP;
     var wasm = fast ? LIBAV_WASM_FAST : LIBAV_WASM_MVP;
-    // .wasm — тоже с версией: фабрика и .wasm должны быть из одной сборки
     libav = yield LibAV.LibAV({
       noworker: true,
       nothreads: true,
@@ -1063,9 +859,6 @@ function _loadWasm() {
       toImport: base + '/' + glue + assetVersion,
       wasmurl: base + '/' + wasm + assetVersion
     });
-    // Rust-ядра (media-dsp.rs) в памяти LibAV: сведение/раскладка PCM для всех
-    // кодеров (AAC на VIDAA, AC3 на Tizen, FLAC/Opus на ПК) и вырезка RPU
-    // Dolby Vision прямо в пакетах кучи. ?wasm=nodsp у страницы — JS, как раньше
     if (!m.stock && !m.dspOff && libav.torrstreamMemory) {
       try {
         var dspResponse = yield fetch(base + '/media-dsp.wasm' + assetVersion);
@@ -1086,10 +879,8 @@ function _loadWasm() {
       }
     }
     log('libav.js ' + LibAV.VER + (fast ? '' : ' (совместимая сборка)') + ', загрузка ' + Math.round(performance.now() - tl) + ' мс');
-    // Журнал самого ffmpeg («[eac3 @ …] Could not update timestamps…» на
-    // каждом старте) — в консоль только при отладке (?debug=1 у страницы)
     try {
-      yield libav.av_log_set_level(m.debug ? 32 /* AV_LOG_INFO */ : 8 /* AV_LOG_FATAL */);
+      yield libav.av_log_set_level(m.debug ? 32   : 8  );
     } catch (e) {}
   });
   return _loadWasm.apply(this, arguments);
@@ -1100,9 +891,6 @@ function readFileHeader() {
 function _readFileHeader() {
   _readFileHeader = _asyncToGenerator(function* () {
     size = yield fileSize();
-    // MPEG-TS (.ts, .m2ts) не поддерживаем: у libav.js в нём раздувается куча
-    // (сотни МБ) и после перемотки пропадает звук. Узнаём по синхробайту 0x47
-    // каждые 188 байт (у M2TS — 192, со сдвигом 4) — по имени файла не всегда
     var head = newChunk(0, false);
     yield waitChunk(head, Math.min(1024, size));
     if (isMpegTs(head.buf.subarray(0, head.got))) throw codedError('ts', 'MPEG-TS не поддерживается');
@@ -1112,11 +900,6 @@ function _readFileHeader() {
 function open(_x6) {
   return _open.apply(this, arguments);
 }
-/**
- * В MKV длительность часто есть только у файла целиком, а её в этой сборке
- * не достать — перематываемся в конец и смотрим метки последних кадров
- * (одно-два чтения Range хвоста файла). В плеере длительность и так известна.
- */
 function _open() {
   _open = _asyncToGenerator(function* (m) {
     url = m.url;
@@ -1142,8 +925,6 @@ function _open() {
     stereoOut = !!m.stereo;
     lowMem = !!m.lowMem;
     poolOff = !!m.poolOff;
-    // Запрашиваем Range до importScripts: холодная сеть работает, пока грузится LibAV.
-    // libav.js уже грузится, если воркер дежурный (прогрет сообщением 'warm')
     if (m.stock) {
       yield wasmLoading || loadWasm(m);
       yield readFileHeader();
@@ -1176,8 +957,6 @@ function _open() {
         channels: s.channels || 0,
         text: !!TEXT_SUBS[s.name]
       };
-      // Язык и название дорожки из заголовка файла (теги MKV/MP4) — подписи в
-      // меню звука и субтитров без ffprobe CUB (он теперь запасной, см. player.js)
       if (type === 'audio' || type === 'subtitle') {
         var tags = null;
         try {
@@ -1185,21 +964,18 @@ function _open() {
         } catch (e) {}
         if (tags) {
           item.lang = tags.language || tags.LANGUAGE || '';
-          // handler_name у MP4 — обычно «SoundHandler», это не название
           item.title = tags.title || tags.TITLE || (/handler$/i.test(tags.handler_name || '') ? '' : tags.handler_name || '');
         }
       }
       list.push(item);
     }
     if (vIdx < 0) throw new Error('В файле нет видео');
-    // ненужные потоки демуксер может не разбирать
     aIdx = audioList[Math.min(m.audio || 0, audioList.length - 1)];
     yield applyDiscard();
     vTb = [streams[vIdx].time_base_num, streams[vIdx].time_base_den];
     var fn = 0,
       fd = 0;
     if (libav.AVStream_avg_frame_rate_num) {
-      // 6.0
       fn = yield libav.AVStream_avg_frame_rate_num(streams[vIdx].ptr);
       fd = yield libav.AVStream_avg_frame_rate_den(streams[vIdx].ptr);
       if (!(fn > 0 && fd > 0)) {
@@ -1207,13 +983,11 @@ function _open() {
         fd = yield libav.AVStream_r_frame_rate_den(streams[vIdx].ptr);
       }
     } else if (libav.AVCodecParameters_framerate_num) {
-      // 6.11: частота — в параметрах кодека
       fn = yield libav.AVCodecParameters_framerate_num(streams[vIdx].codecpar);
       fd = yield libav.AVCodecParameters_framerate_den(streams[vIdx].codecpar);
     }
     if (fn > 0 && fd > 0) streams[vIdx].fps = fn / fd;
     if (!duration && libav.AVFormatContext_duration) {
-      // 6.11: длительность файла целиком (в мкс) — без перемотки в конец
       var fdur = (yield libav.AVFormatContext_duration(fmt)) + (libav.AVFormatContext_durationhi ? yield libav.AVFormatContext_durationhi(fmt) : 0) * 4294967296;
       if (fdur > 0 && fdur < 1e15) duration = fdur / 1e6;
     }
@@ -1221,12 +995,8 @@ function _open() {
     if (duration > 0) {
       var bps = size / duration;
       READ_LIMIT = Math.max(64 * 1024, Math.min(lowMem ? 1 << 20 : 4 << 20, Math.round(bps * 0.5)));
-      // запас впереди — не больше ~80 МБ: у Chrome лимит MSE на видео около
-      // 150 МБ, а 25 с ремукса на 80 Мбит/с — это 250 МБ
-      // m.maxAhead — меньше на iPhone (ManagedMediaSource, памяти меньше)
       AHEAD = Math.max(6, Math.min(25, (m.maxAhead > 0 ? m.maxAhead : 80e6) / bps));
       WAKE_GAP = Math.min(6, AHEAD / 3);
-      // запрос — около 6 с фильма; кэш — два таких и ещё немного
       chunkMax = Math.max(CHUNK_MIN, Math.min(lowMem ? CHUNK_MAX_LOW : CHUNK_MAX, Math.round(bps * 6)));
       cacheBytes = Math.max(16 << 20, 2 * chunkMax + CHUNK_MIN);
     }
@@ -1240,7 +1010,6 @@ function _open() {
     }
     var vCodec = xcode ? xcode.codec : yield videoCodecString(streams[vIdx].codecpar, streams[vIdx].name);
     yield setupAudio();
-    // Раздельный выход — только когда есть звук; фрагменты тогда всегда свои (jsWrite)
     splitOut = splitOut && !!aCodecString() && (!dtsToAc3 || outCodec === 'ac3');
     if (splitOut) jsMuxOff = false;
     postMessage({
@@ -1310,13 +1079,10 @@ function _probeDuration() {
 }
 function applyDiscard() {
   return _applyDiscard.apply(this, arguments);
-} // ---------- субтитры ----------
-// Текстовые дорожки: пакет = одна реплика. Картинки (PGS, VobSub) — пока нет.
+}
 function _applyDiscard() {
   _applyDiscard = _asyncToGenerator(function* () {
     for (var i = 0; i < streams.length; i++) {
-      // AVDISCARD_ALL = 48, AVDISCARD_DEFAULT = 0. Текстовые субтитры читаем
-      // все сразу — они крошечные, а переключение тогда без перечитывания
       var keep = i === vIdx || i === aIdx || TEXT_SUBS[streams[i].name];
       yield libav.AVStream_discard_s(streams[i].ptr, keep ? 0 : 48);
     }
@@ -1336,16 +1102,13 @@ var utf8 = new TextDecoder('utf-8');
 function cueText(name, data) {
   var s;
   if (name === 'mov_text') {
-    // tx3g: 2 байта длины, потом текст (дальше — стили, их не берём)
     var n = data[0] << 8 | data[1];
     s = utf8.decode(data.subarray(2, 2 + n));
   } else s = utf8.decode(data);
   if (name === 'ass' || name === 'ssa') {
-    // в MKV: ReadOrder,Layer,Style,Name,MarginL,MarginR,MarginV,Effect,Text
     var parts = s.split(',');
     if (parts.length >= 9) s = parts.slice(8).join(',');
-    if (/\{[^}]*\\p[1-9]/.test(s)) return ''; // векторный рисунок
-    // курсив и жирный — в теги VTTCue, прочие override-теги ({\c…}, {\pos…}) убираем
+    if (/\{[^}]*\\p[1-9]/.test(s)) return '';
     s = s.replace(/\{([^}]*)\}/g, function (m, body) {
       var out = '';
       body.replace(/\\([ib])([01])(?![0-9])/g, function (x, tag, on) {
@@ -1355,12 +1118,9 @@ function cueText(name, data) {
       return out;
     }).replace(/\\[Nn]/g, '\n').replace(/\\h/g, ' ');
   }
-  // VTTCue понимает <i>, <b>, <u>; остальное (<font …>) убираем
   s = s.replace(/<(?!\/?[ibu]>)[^>]*>/gi, '').replace(/\r/g, '').trim();
   return s;
 }
-
-/** Реплики из пакетов субтитров: [{s: поток, a: начало c, b: конец c, t: текст}] */
 function subCues(list) {
   var cues = [];
   for (var i = 0; i < list.length; i++) {
@@ -1392,12 +1152,9 @@ function aCodecString() {
     opus: 'opus'
   }[outCodec];
 }
-
-// ---------- звук: декодер + кодер ----------
 function setupAudio() {
   return _setupAudio.apply(this, arguments);
 }
-/** Пакеты звука → кадры { data: Float32Array[] | …, nb_samples, channels, … } */
 function _setupAudio() {
   _setupAudio = _asyncToGenerator(function* () {
     freeSharedPcm();
@@ -1412,28 +1169,16 @@ function _setupAudio() {
     if (aIdx === undefined || aIdx < 0) return;
     var s = streams[aIdx];
     outCodec = requestedCodec;
-    // Как есть — только то, что уже стерео и с настройкой кодека (extradata):
-    // цель — AAC 2.0, а у AAC из TS (ADTS) настройки нет — mov пишет moov с
-    // пустым esds, и Chrome не может разобрать поток. Остальное перекодируем.
     copyAudio = false;
-    // VIDAA (dtsToAc3): как есть — что телевизор играет сам (nativeAudio:
-    // AC3, E-AC3, AAC с настройкой, DTS без HD), остальное (TrueHD, DTS-HD,
-    // неподдержанные DTS/E-AC3, Opus…) — в AC3 с каналами. Смена дорожки на
-    // VIDAA — перезапуск плеера (switchAudio), так что строка кодека может быть любой
     if (dtsToAc3) {
-      var hd = /^(dts|dca)$/.test(s.name) && (yield libav.AVCodecParameters_profile(s.codecpar)) >= 50; // FF_PROFILE_DTS_HD_HRA и выше
+      var hd = /^(dts|dca)$/.test(s.name) && (yield libav.AVCodecParameters_profile(s.codecpar)) >= 50;
       copyAudio = !!nativeAudio[s.name] && !hd && (s.name !== 'aac' || (yield libav.AVCodecParameters_extradata_size(s.codecpar)) >= 2);
     }
-    // Цель AC3: строка кодека в MSE (ac-3) не должна меняться при смене
-    // дорожки — SourceBuffer заведён под неё. Поэтому как есть только сам AC3,
-    // остальное (AAC, E-AC3, DTS…) — в AC3
     else if (outCodec === 'ac3') copyAudio = s.name === 'ac3';else if (nativeOnly) {
-      // AAC без настройки кодека (ADTS) — только перекодировать
       copyAudio = !!nativeAudio[s.name] && (s.name !== 'aac' || (yield libav.AVCodecParameters_extradata_size(s.codecpar)) >= 2);
     } else if (nativeAudio[s.name] && s.name !== 'aac') copyAudio = true;else if (COPY_OK[s.name] || nativeAudio[s.name]) {
       var ch = libav.AVCodecParameters_ch_layout_nb_channels ? yield libav.AVCodecParameters_ch_layout_nb_channels(s.codecpar) : libav.AVCodecParameters_channels ? yield libav.AVCodecParameters_channels(s.codecpar) : 0;
       var ex = yield libav.AVCodecParameters_extradata_size(s.codecpar);
-      // AAC без настройки кодека (ADTS из TS) — только перекодировать
       copyAudio = (ch > 0 && ch <= 2 || !!nativeAudio[s.name]) && (s.name === 'mp3' || ex >= 2);
     }
     if (copyAudio && stereoOut) {
@@ -1444,7 +1189,6 @@ function _setupAudio() {
     if (copyAudio) {
       log('звук ' + s.name + ' — как есть, без перекодирования');
       var cch = libav.AVCodecParameters_ch_layout_nb_channels ? yield libav.AVCodecParameters_ch_layout_nb_channels(s.codecpar) : 0;
-      // codec — строка MSE: при смене дорожки страница сменит тип буфера (changeType)
       postMessage({
         type: 'audio',
         from: s.name,
@@ -1457,7 +1201,7 @@ function _setupAudio() {
       return;
     }
     try {
-      var r = yield libav.ff_init_decoder(s.codec_id, s.codecpar); // [codec, c, pkt, frame]
+      var r = yield libav.ff_init_decoder(s.codec_id, s.codecpar);
       dec = {
         kind: 'libav',
         c: r[1],
@@ -1467,20 +1211,16 @@ function _setupAudio() {
     } catch (e) {
       throw codedError('codec', 'Звук ' + s.name + ' не поддерживается');
     }
-    // DTS-HD MA/HRA: только ядро DTS (до 5.1, 1,5 Мбит/с) — без lossless-слоя
-    // XLL, который и есть основная работа декодера. Звук всё равно уходит в
-    // AAC/AC3 с потерями, а у Blu-ray ядро обязательно. Нет ядра (не дождались
-    // кадров) — decodePackets выключит это обратно
     if (s.name === 'dts' || s.name === 'dca') {
       try {
-        yield libav.av_opt_set(dec.c, 'core_only', '1', 1 /* AV_OPT_SEARCH_CHILDREN */);
+        yield libav.av_opt_set(dec.c, 'core_only', '1', 1  );
         dec.coreOnly = true;
         dec.coreCheck = true;
         dec.coreMiss = 0;
       } catch (e) {}
     }
     log('декодер ' + s.name + (dec.coreOnly ? ' (только ядро DTS)' : ''));
-    enc = null; // кодер — по первому кадру, когда известны частота и каналы
+    enc = null;
     rechunk = null;
   });
   return _setupAudio.apply(this, arguments);
@@ -1506,7 +1246,7 @@ function _decodePackets() {
           sample_rate: r.sampleRate,
           format: libav.AV_SAMPLE_FMT_FLTP,
           srcPts: ts(aIn[i], 'pts')
-        }); // метка пакета, из которого кадр
+        });
       }
       return frames;
     }
@@ -1516,7 +1256,7 @@ function _decodePackets() {
     if (pointers) decodeOpts.copyoutFrame = 'ptr';
     var decoded = yield libav.ff_decode_multi(dec.c, dec.pkt, dec.frame, aIn, decodeOpts);
     if (dec.coreCheck) {
-      if (decoded.length) dec.coreCheck = false; // ядро есть — дальше не проверяем
+      if (decoded.length) dec.coreCheck = false;
       else if ((dec.coreMiss += aIn.length) > 60) {
         dec.coreCheck = dec.coreOnly = false;
         log('у DTS нет ядра — декодирую целиком');
@@ -1542,22 +1282,10 @@ var LAYOUTS = {
 function setupEncoder(_x9) {
   return _setupEncoder.apply(this, arguments);
 }
-/**
- * Коэффициенты сведения в стерео по маске каналов (порядок плоскостей —
- * порядок битов маски, как отдаёт ffmpeg). LFE не берём. Диалоги фильма — в
- * центре: он на 5 дБ громче, чем в обычном сведении (0.41), тылы на 1,5 дБ
- * тише, фронт прежний. Сумма весов больше 1 — громкие места держит limitStereo.
- */
 function _setupEncoder() {
   _setupEncoder = _asyncToGenerator(function* (fr) {
     var inChannels = fr.channels || Array.isArray(fr.data) && fr.data.length || 2;
     var inLayout = fr.channel_layout || LAYOUTS[inChannels] || 0x3;
-    // AAC — всегда стерео: многоканальное сводим сами (downmixMatrix).
-    // AC3 — каналы как есть, если такую раскладку он знает (до 5.1), иначе
-    // (7.1, 6.1, редкие маски) сводим в 5.1 (ac3Matrix)
-    // FLAC и Opus — тоже стерео (у Opus 5.1 — другая раскладка, у FLAC 5.1 —
-    // 3–4 Мбит/с при лимите MSE на звук в Chrome около 12 МБ)
-    // stereoOut — в стерео и AC3; моно и стерео кодер AC3 берёт как есть
     var stereo = outCodec !== 'ac3' || stereoOut && inChannels > 2;
     var channels = stereo ? 2 : inChannels;
     var layout = stereo ? 0x3 : inLayout;
@@ -1569,7 +1297,6 @@ function _setupEncoder() {
     }
     var inSr = fr.sample_rate,
       sr = inSr;
-    // libopus берёт только 48/24/16/12/8 кГц — 44,1 кГц и прочее переводим в 48
     if (outCodec === 'opus' && [48000, 24000, 16000, 12000, 8000].indexOf(sr) < 0) sr = 48000;
     var opts = {
       ctx: {
@@ -1589,11 +1316,6 @@ function _setupEncoder() {
     } else if (name === 'aac') {
       sfmt = libav.AV_SAMPLE_FMT_FLTP;
       opts.ctx.bit_rate = channels > 2 ? 384000 : 192000;
-      // Кодер AAC — 80–95 % всей работы воркера. twoloop, не fast: fast
-      // быстрее только на громком звуке, а на нормированном даунмиксе (RMS 0,13)
-      // тратит ~150 мс на секунду фильма против ~85 у twoloop и недобирает
-      // битрейт (144 и 94 кбит/с вместо 192). twoloop ровный при любой
-      // громкости (замер 2026-12-10, tools/wasm-audio-proto/prof/aac-coder.cjs)
       opts.options = {
         aac_coder: 'twoloop'
       };
@@ -1604,7 +1326,6 @@ function _setupEncoder() {
       name = 'libopus';
       sfmt = libav.AV_SAMPLE_FMT_FLT;
       opts.ctx.bit_rate = channels > 2 ? 384000 : 160000;
-      // сложность кодера 0–10 (по умолчанию 10); ?wasm=opusN у страницы — отладка
       opts.options = {
         compression_level: String(opusLevel)
       };
@@ -1614,8 +1335,6 @@ function _setupEncoder() {
     try {
       r = yield libav.ff_init_encoder(name, opts);
     } catch (e) {
-      // FLAC/Opus нет в сборке (у браузера в кэше старая .wasm) — страница
-      // перезапустит со следующим кодеком (wasm-playback.js: audioFallback)
       if (outCodec === 'flac' || outCodec === 'opus') throw codedError('encoder', 'Кодер ' + name + ': ' + (e && e.message || e));
       throw e;
     }
@@ -1639,7 +1358,6 @@ function _setupEncoder() {
       } : null
     };
     log('кодер ' + outCodec + (outCodec === 'opus' ? ' (сложность ' + opusLevel + ')' : '') + ': ' + inChannels + ' → ' + channels + ' кан., ' + (enc.rs ? inSr + ' → ' : '') + sr + ' Гц, кадр ' + enc.frameSize);
-    // Странице — что на входе и что на выходе (строка «звук» в диагностике)
     postMessage({
       type: 'audio',
       from: aIdx >= 0 ? streams[aIdx].name : '',
@@ -1688,19 +1406,11 @@ function downmixMatrix(layout, n) {
     return (R[x] || 0) * norm;
   })];
 }
-
-// Раскладки, которые кодер AC3 берёт как есть (ff_ac3_ch_layouts), с LFE и без
 var AC3_LAYOUTS = {};
 [0x4, 0x3, 0x103, 0x7, 0x603, 0x33, 0x107, 0x607, 0x37].forEach(function (m) {
   AC3_LAYOUTS[m] = 1;
   AC3_LAYOUTS[m | 0x8] = 1;
 });
-
-/**
- * Сведение в 5.1/5.0 (боковые тылы) для AC3: тылы и боковые — в боковые,
- * задний центр — поровну в обе боковые, центры слева/справа — во фронт.
- * Где сходятся несколько каналов — делим на √k (мощность сохраняется)
- */
 function ac3Matrix(inLayout, n, outLayout) {
   var bits = [];
   for (var b = 0; b < 32 && bits.length < n; b++) if (inLayout & 1 << b) bits.push(1 << b);
@@ -1740,14 +1450,6 @@ function ac3Matrix(inLayout, n, outLayout) {
   });
   return rows;
 }
-
-/**
- * Ограничитель пиков после сведения в стерео: выше LIMIT не выпускает, тише —
- * не трогает. Смотрит вперёд на два блока по LIMIT_N сэмплов (2,7 мс — на
- * столько звук и позже): усиление к концу блока уже такое, какое нужно
- * следующему, и меняется плавно, без щелчков. l и r — массивы каналов (или
- * один с чередованием: step = 2, r начинается с at = 1), правит на месте
- */
 var LIMIT = 0.89,
   LIMIT_N = 64;
 function newLimiter(sr) {
@@ -1760,7 +1462,7 @@ function newLimiter(sr) {
     g: 1,
     d: 0,
     release: LIMIT_N / (sr * 0.2)
-  }; // отпускает примерно за 0,2 с
+  };
 }
 function limitStereo(st, l, r, at, step, n) {
   var bl = st.l,
@@ -1783,7 +1485,6 @@ function limitStereo(st, l, r, at, step, n) {
     if (y > peak) peak = y;
     p++;
     if (p === LIMIT_N || p === LIMIT_N * 2) {
-      // дальше отдаём предыдущий блок (need), за ним — только что принятый
       var next = peak > LIMIT ? LIMIT / peak : 1;
       var end = Math.min(st.need, next, g + st.release);
       d = (end - g) / LIMIT_N;
@@ -1815,11 +1516,7 @@ function downmix(planes) {
   }
   return out;
 }
-
-// Перекладка декодированных кадров (обычно FLTP) в формат кодера и нарезка
-// ровно по frame_size кодера (у AC3 1536 сэмплов, у FLAC — 4608 и т. п.)
-var rechunk = null; // { planes: Float32Array[] (накопленное), len, nextPts }
-
+var rechunk = null;
 function pushFrames(frames, firstPts) {
   var out = [];
   for (var i = 0; i < frames.length; i++) {
@@ -1830,7 +1527,6 @@ function pushFrames(frames, firstPts) {
     if (Array.isArray(fr.data)) {
       for (var c = 0; c < ch; c++) planes.push(toFloat(fr.data[c] || fr.data[0], fr.format));
     } else {
-      // упакованный формат — разложить по каналам
       for (var c2 = 0; c2 < ch; c2++) planes.push(new Float32Array(n));
       var src = toFloat(fr.data, fr.format);
       for (var k = 0; k < n; k++) for (var c3 = 0; c3 < ch; c3++) planes[c3][k] = src[k * ch + c3];
@@ -1868,12 +1564,6 @@ function pushFrames(frames, firstPts) {
   }
   return out;
 }
-
-/**
- * Смена частоты для Opus (44,1 → 48 кГц): линейная интерполяция, потоком —
- * последний сэмпл прошлого куска и дробная позиция переходят в следующий.
- * Для фильмов редкость (почти всё 48 кГц), качество — как у простого ресемплера
- */
 function resample(planes) {
   var rs = enc.rs;
   if (!rs || !planes[0].length) return planes;
@@ -1882,7 +1572,6 @@ function resample(planes) {
   if (!rs.prev) rs.prev = planes.map(function (pl) {
     return pl[0];
   });
-  // позиция в координатах «prev = −1, planes[0] = 0»
   var pos = rs.pos,
     cnt = 0;
   for (var p0 = pos; p0 < n - 1 + 1e-9; p0 += step) cnt++;
@@ -1903,7 +1592,7 @@ function resample(planes) {
     }
     rs.prev[c] = src[n - 1];
   }
-  rs.pos = pos + cnt * step - n; // ≥ −1: следующий кусок начнётся с prev
+  rs.pos = pos + cnt * step - n;
   return out;
 }
 function toFloat(d, format) {
@@ -1937,7 +1626,7 @@ function makeFrame(planes, pts) {
   } else {
     data = planes.map(function (pl) {
       return new Float32Array(pl);
-    }); // FLTP
+    });
   }
   var fr = {
     data: data,
@@ -1996,8 +1685,6 @@ function sharedPcmInput(ref, config, samples) {
     for (var c = 0; c < (planar ? channels : 1); c++) table[c] = libav.AVFrame_data_a_sync(ref, c) || table[0];
     return fmt;
   }
-
-  // Редкие форматы сохраняют правила преобразования исходной JS-ветки.
   var frame = libav.ff_copyout_frame_sync(ref);
   var isPlanar = Array.isArray(frame.data);
   var input = reserveSharedPcm('input', samples * channels * 4);
@@ -2026,7 +1713,6 @@ function encodeSharedPcm(ptr, packets) {
   if (ret < 0) throw new Error('Не выделен кадр кодера: ' + ret);
   data = libav.AVFrame_data_a_sync(frame, 0);
   if (enc.fmt === libav.AV_SAMPLE_FMT_S16) audioDsp.pcm_s16(ptr, data, count * enc.channels);else if (enc.fmt === libav.AV_SAMPLE_FMT_FLTP) {
-    // AAC, AC3: по плоскостям кадра кодера (таблица адресов — config + 32)
     var table = sharedPcm.config.ptr + 32;
     var planes = new Uint32Array(libav.HEAPU8.buffer, table, enc.channels);
     for (var c = 0; c < enc.channels; c++) planes[c] = libav.AVFrame_data_a_sync(frame, c);
@@ -2062,7 +1748,7 @@ function pushSharedPcm(frames, firstPts) {
     outputs = enc.channels,
     rs = enc.rs,
     packets = [];
-  var stride = outputs * 4; // байт на сэмпл в очереди: outputs чередующихся f32
+  var stride = outputs * 4;
   if (!sharedPcm) {
     sharedPcm = {
       samples: 0,
@@ -2070,8 +1756,6 @@ function pushSharedPcm(frames, firstPts) {
       stride: stride
     };
     if (enc.limit) enc.limiter = newLimiter(enc.srcSr);
-    // config: 32 Б — адреса каналов входа, 32 Б — плоскостей кадра кодера,
-    // дальше матрица outputs × channels (f64) и рабочий блок mix (256 × f32)
     var addr = reserveSharedPcm('config', 64 + channels * outputs * 8 + 1024);
     var weights = new Float64Array(libav.HEAPU8.buffer, addr + 64, channels * outputs);
     weights.fill(0);
@@ -2110,14 +1794,6 @@ function pushSharedPcm(frames, firstPts) {
   }
   return packets;
 }
-
-// ---------- мультиплексор fMP4 ----------
-
-// Выход мультиплексора — как файл: mov пишет заголовок moof с размером 0
-// и потом возвращается дописать размер (pos у onwrite). Поэтому кладём байты
-// по позиции, а странице отдаём только целиком дописанные боксы верхнего
-// уровня. (Просто дописывать в конец нельзя: на настоящих 1080p-фрагментах
-// поправка размера уезжала в конец, и Chrome падал «stream parsing failed».)
 var out = {
   base: 0,
   buf: new Uint8Array(1 << 20),
@@ -2139,8 +1815,6 @@ function onWrite(name, pos, buf) {
   out.buf.set(buf, at);
   if (need > out.len) out.len = need;
 }
-
-/** Сколько байт с начала — целые боксы верхнего уровня с проставленным размером */
 function completeBoxes() {
   var b = out.buf,
     off = 0;
@@ -2150,13 +1824,11 @@ function completeBoxes() {
       if (off + 16 > out.len) break;
       size = ((b[off + 8] << 24 >>> 0) + (b[off + 9] << 16) + (b[off + 10] << 8) + b[off + 11]) * 4294967296 + (b[off + 12] << 24 >>> 0) + (b[off + 13] << 16) + (b[off + 14] << 8) + b[off + 15];
     }
-    if (size < 8 || off + size > out.len) break; // 0 — ещё не дописан
+    if (size < 8 || off + size > out.len) break;
     off += size;
   }
   return off;
 }
-
-/** Типы целых боксов верхнего уровня, что уже лежат в выходе libav */
 function topBoxes() {
   var b = out.buf,
     off = 0,
@@ -2179,16 +1851,11 @@ function resetOut() {
 function openMuxer(_x0, _x1, _x10) {
   return _openMuxer.apply(this, arguments);
 }
-/**
- * Звук, ради которого mov ждёт пакеты (delay_moov), прогоняем через libav
- * заранее: AC3 из своего кодера, AC3/E-AC3 как есть. Иначе фрагменты собирал
- * бы libav — на старых ТВ это вдвое больше работы всего воркера на 4K
- */
 function _openMuxer() {
   _openMuxer = _asyncToGenerator(function* (g, strictFallback, firstAs) {
     var cfg = [];
     var vpar;
-    if (xcode) vpar = yield xcodeVideoPar(); // H.264 из WebCodecs (avc3)
+    if (xcode) vpar = yield xcodeVideoPar();
     else {
       vpar = yield libav.avcodec_parameters_alloc();
       yield libav.avcodec_parameters_copy(vpar, streams[vIdx].codecpar);
@@ -2217,29 +1884,18 @@ function _openMuxer() {
     }, cfg);
     var oc = r[0],
       pb = r[2];
-    // ff_init_muxer обнуляет codec_tag у потоков — тег hvc1/dvh1 ставим после
     if (video.tag) {
       var vst = yield libav.AVFormatContext_streams_a(oc, 0);
       yield libav.AVCodecParameters_codec_tag_s(yield libav.AVStream_codecpar(vst), video.tag);
     }
-    // свои метки сохраняем как есть (иначе после перемотки всё съедет к нулю)
     yield libav.av_opt_set(oc, 'avoid_negative_ts', 'disabled', 0);
     lastVDts = null;
-    // dvcC/dvvC mov пишет только при strict ≤ unofficial (см. inspectVideo).
-    // Не принял заголовок на normal — повтор с experimental, как было до 1.0.69
     yield libav.av_opt_set(oc, 'strict', strictFallback ? 'experimental' : video.dvKeep ? 'unofficial' : 'normal', 0);
-    // frag_discont + use_editlist=0: tfdt первого фрагмента = DTS первого
-    // пакета (как у сегментатора HLS в ffmpeg). Без этого mov сдвигает начало
-    // каждой дорожки к нулю — рассинхрон и время «с нуля» после перемотки.
-    // AC3/E-AC3 (как есть и из своего кодера): настройку кодека (dac3/dec3) mov
-    // берёт из первого пакета, иначе «Cannot write moov atom before AC3 packets»,
-    // — moov с delay_moov выталкиваем первыми пакетами звука (firstAs, см. ниже)
     var ac3Enc = !copyAudio && !!enc && outCodec === 'ac3';
     var delay = copyAudio && aIdx >= 0 && /^e?ac3$/.test(streams[aIdx].name) || ac3Enc ? '+delay_moov' : '';
     var prime = !!delay && primeAudio();
-    yield libav.av_opt_set(oc, 'movflags', 'frag_keyframe+empty_moov+default_base_moof+frag_discont' + delay, 1 /* AV_OPT_SEARCH_CHILDREN */);
+    yield libav.av_opt_set(oc, 'movflags', 'frag_keyframe+empty_moov+default_base_moof+frag_discont' + delay, 1  );
     yield libav.av_opt_set(oc, 'use_editlist', '0', 1);
-    // фрагмент не длиннее секунды (иначе ждём ключевой кадр, а GOP бывает 5–10 с)
     yield libav.av_opt_set(oc, 'frag_duration', '1000000', 1);
     resetOut();
     mux = {
@@ -2260,14 +1916,8 @@ function _openMuxer() {
       return openMuxer(g, true, firstAs);
     }
     if (ret < 0) throw new Error('avformat_write_header: ' + ret);
-    // метки дальше переводим сами — в time_base, который выбрал мультиплексор
     mux.vTbOut = [yield libav.AVStream_time_base_num(yield libav.AVFormatContext_streams_a(oc, 0)), yield libav.AVStream_time_base_den(yield libav.AVFormatContext_streams_a(oc, 0))];
     if (cfg.length > 1) mux.aTbOut = [yield libav.AVStream_time_base_num(yield libav.AVFormatContext_streams_a(oc, 1)), yield libav.AVStream_time_base_den(yield libav.AVFormatContext_streams_a(oc, 1))];
-    // AC3/E-AC3: первые пакеты звука (копии — у самих пакетов метки не трогаем, они пойдут в
-    // первый фрагмент) и сброс av_write_frame(NULL) — mov с delay_moov пишет
-    // ftyp+moov с dac3 и выходит, не начиная фрагмент. Пакеты остаются в libav
-    // и пропадают вместе с ним, а фрагменты дальше собирает jsWrite — тот же
-    // быстрый путь, что у AAC
     var primed = false;
     if (prime && firstAs && firstAs.length && !jsMuxOff && mux.aTbOut) {
       var from = copyAudio ? aTb : [1, enc.sr];
@@ -2278,23 +1928,18 @@ function _openMuxer() {
       yield libav.av_write_frame(oc, 0);
       primed = true;
     }
-    // moov после avformat_write_header ещё в буфере AVIO — вытолкнуть
     if ((!delay || primed) && !jsMuxOff) {
       try {
         yield libav.avio_flush(pb);
       } catch (e) {}
     }
     var hasMoov = topBoxes().indexOf('moov') >= 0;
-    // AC3/E-AC3 как есть: из первых пакетов moov не вышел — заново без них, иначе
-    // они ушли бы в libav дважды; заголовок запишет libav с первым фрагментом
     if (primed && !hasMoov && copyAudio && !splitOut) {
       log('заголовок по первым пакетам звука не вышел — фрагменты собирает libav');
       yield closeMuxer();
       return openMuxer(g, strictFallback, null);
     }
-    var initBytes = splitOut && hasMoov ? flushSplitInit(g) : flushOut(g, 0); // init-сегмент (ftyp+moov)
-    // Дальше фрагменты собираем сами (jsWrite), если заголовок вышел целиком;
-    // не вышел (AC3/E-AC3: первых пакетов mov не хватило) — остаётся libav
+    var initBytes = splitOut && hasMoov ? flushSplitInit(g) : flushOut(g, 0);
     if ((!delay || primed) && !jsMuxOff && hasMoov && initBytes > 0 && out.len === 0) {
       var tb = {
         v: mux.vTbOut,
@@ -2328,7 +1973,6 @@ function primeAudio() {
 function closeMuxer() {
   return _closeMuxer.apply(this, arguments);
 }
-/** Отдать странице готовые боксы из выхода libav; сколько байт ушло */
 function _closeMuxer() {
   _closeMuxer = _asyncToGenerator(function* () {
     if (!mux) return;
@@ -2368,13 +2012,6 @@ function flushOut(g, t) {
   }, [all.buffer]);
   return n;
 }
-
-// ---------- раздельный выход: видео и звук в разные SourceBuffer ----------
-// Tizen 5.0 берёт «audio/mp4; ac-3», но не связку «video/mp4; avc1…,ac-3» в
-// одном SourceBuffer (hls.js и Shaka буферы всегда держат раздельно). Тогда
-// заголовок режем на два (moov с одной дорожкой и её trex), а фрагменты
-// jsWrite шлёт по дорожкам — сообщения с track 'v' / 'a'
-
 function u32(b, o) {
   return (b[o] << 24 >>> 0) + (b[o + 1] << 16) + (b[o + 2] << 8) + b[o + 3];
 }
@@ -2407,8 +2044,6 @@ function joinBox(type, parts) {
   });
   return r;
 }
-
-/** ftyp+moov → { v, a }: тот же заголовок, но в каждом одна дорожка */
 function splitInit(b, len) {
   var top = childBoxes(b, 0, len),
     ftyp = null,
@@ -2476,23 +2111,11 @@ function flushSplitInit(g) {
   }, [parts.a.buffer]);
   return n;
 }
-
-// ---------- свой сборщик фрагментов fMP4 ----------
-// Мультиплексор libav на каждом пакете: копия данных из JS обратно в WASM,
-// копия в буфер фрагмента, копия фрагмента из WASM наружу и ещё срез — на
-// Tizen 5.0 (Chromium 63, совместимая сборка) это было 55 % работы воркера
-// («MP4» в диагностике), и 4K не успевал. Заголовок (ftyp+moov) по-прежнему
-// пишет libav, а фрагменты moof+mdat собираем здесь: данные пакета копируются
-// один раз — сразу в выходной фрагмент. Метки — как у libav (frag_discont,
-// default_base_moof, без editlist): tfdt = DTS первого сэмпла (+OFFSET).
-// ?wasm=libavmux — отладка: фрагменты снова собирает libav
 var jsMuxOff = false;
 var borrowVideo = false;
-var splitOut = false; // видео и звук отдельными потоками (см. splitInit)
-var FLAG_SYNC = 0x02000000; // sample_depends_on = 2 (ни от кого)
-var FLAG_NON_SYNC = 0x01010000; // depends_on = 1, is_non_sync_sample
-
-/** Пакет → сэмпл в шкале дорожки init-сегмента (с OFFSET) */
+var splitOut = false;
+var FLAG_SYNC = 0x02000000;
+var FLAG_NON_SYNC = 0x01010000;
 function sampleOf(p, from, to) {
   var k = from[0] * to[1] / (from[1] * to[0]);
   var off = Math.round(OFFSET * to[1] / to[0]);
@@ -2530,7 +2153,6 @@ function packetFromRef(ref) {
   }
   var size = libav.AVPacket_size_sync(ref),
     address = libav.AVPacket_data_sync(ref);
-  // RPU Dolby Vision (NAL 62/63) — вырезаем на месте, без копии пакета в JS
   if (video.strip && audioDsp) size = audioDsp.strip_dovi_nals(address, size, video.strip);
   return {
     ref: ref,
@@ -2544,11 +2166,6 @@ function packetFromRef(ref) {
     flags: libav.AVPacket_flags_sync(ref)
   };
 }
-
-/**
- * Сэмплы дорожки, готовые к записи: длительность — до DTS следующего, поэтому
- * последний придерживаем до следующего захода (final — отдать и его)
- */
 function jsTake(tr, list, final) {
   var all = tr.held ? [tr.held].concat(list) : list;
   tr.held = null;
@@ -2563,8 +2180,6 @@ function jsTake(tr, list, final) {
   }
   return ready;
 }
-
-/** moof (mfhd + traf на дорожку: tfhd, tfdt v1, trun v1) + mdat */
 function jsFragment(trafs) {
   var moofSize = 8 + 16,
     payload = 0;
@@ -2596,14 +2211,13 @@ function jsFragment(trafs) {
     box(16, 'tfhd');
     dv.setUint32(o, 0x020000);
     dv.setUint32(o + 4, t.id);
-    o += 8; // default-base-is-moof
+    o += 8;
     var base = t.samples[0].dts;
     box(20, 'tfdt');
     dv.setUint32(o, 0x01000000);
     dv.setUint32(o + 4, Math.floor(base / 4294967296));
     dv.setUint32(o + 8, base % 4294967296);
     o += 12;
-    // trun v1: data-offset, duration, size, flags, composition offset (со знаком)
     box(20 + 16 * t.samples.length, 'trun');
     dv.setUint32(o, 0x01000F01);
     dv.setUint32(o + 4, t.samples.length);
@@ -2622,7 +2236,6 @@ function jsFragment(trafs) {
   trafs.forEach(function (t) {
     t.samples.forEach(function (s) {
       if (s.ref) {
-        // Берём представление перед копированием: куча LibAV могла вырасти.
         buf.set(libav.HEAPU8.subarray(s.address, s.address + s.size), o);
         perf.borrowedBytes += s.size;
         releasePacket(s);
@@ -2632,8 +2245,6 @@ function jsFragment(trafs) {
   });
   return buf;
 }
-
-/** Пакеты захода → фрагмент странице (final — в конце файла, без придержанных) */
 function jsWrite(vOut, aOut, final) {
   var trafs = [];
   var vs = jsTake(mux.tracks[0], vOut.map(function (p) {
@@ -2676,8 +2287,6 @@ function jsWrite(vOut, aOut, final) {
     t: outTime
   }, [bytes.buffer]);
 }
-
-// ---------- главный цикл ----------
 function doPending() {
   return _doPending.apply(this, arguments);
 }
@@ -2699,7 +2308,7 @@ function _doPending() {
       aIdx = audioList[p.index];
       yield applyDiscard();
     }
-    yield setupAudio(); // свежий декодер — без хвоста до перемотки
+    yield setupAudio();
     gen = p.gen;
     var target = Math.round(p.time * vTb[1] / vTb[0]);
     var hi = Math.floor(target / 4294967296);
@@ -2721,7 +2330,7 @@ function _doPending() {
   });
   return _doPending.apply(this, arguments);
 }
-var audioStart = null; // первая метка звука после перемотки, в сэмплах
+var audioStart = null;
 function encodeAudio(_x11) {
   return _encodeAudio.apply(this, arguments);
 }
@@ -2737,7 +2346,6 @@ function _encodeAudio() {
       var first = refs ? frameMetadata(frames[0]) : frames[0];
       if (!enc) yield setupEncoder(first);
       if (audioStart === null) {
-        // Начало звука берём у первого кадра декодера в его шкале времени.
         var tb = aTb;
         var pts = first.srcPts !== undefined ? first.srcPts : ts(first, 'pts');
         if (first.srcPts === undefined && first.time_base_num && first.time_base_den) tb = [first.time_base_num, first.time_base_den];
@@ -2789,7 +2397,6 @@ function _run() {
         continue;
       }
       sleeping = false;
-      // HEVC → H.264: все воркеры заняты и группа ждёт — читать дальше незачем
       if (xcode && xcodeBusy()) {
         yield sleep();
         continue;
@@ -2813,7 +2420,6 @@ function _run() {
         list = r[1][0] || [];
       if (borrowed) list = list.map(packetFromRef);
       perf.readMs += performance.now() - t0 - (perf.waitMs - w0);
-      // реплики с абсолютным временем — годятся при любом поколении
       var cues = subCues(list);
       if (cues.length) postMessage({
         type: 'cues',
@@ -2840,7 +2446,6 @@ function _run() {
         xcodeFeed(vOut, atEof);
         vOut = xcodeTake();
         if (!mux && !xcode.extradata) {
-          // moov ждёт SPS/PPS первой группы — звук пока придерживаем
           xcode.heldA = xcode.heldA.concat(aOut);
           if (atEof && xcodeIdle()) throw codedError('video', 'HEVC → H.264: ни одного кадра');
           if (atEof) yield sleep();
@@ -2850,14 +2455,10 @@ function _run() {
           aOut = xcode.heldA.concat(aOut);
           xcode.heldA = [];
         }
-        // конец файла — когда вернулись все группы
         atEof = atEof && xcodeIdle();
       }
       if (!mux && (vOut.length || aOut.length)) {
-        // AC3/E-AC3 (свой кодер или как есть) — ещё и первые
-        // пакеты: из них mov берёт dac3
         if (aIdx >= 0 && (!copyAudio && !enc || primeAudio() && !aOut.length)) {
-          // звук ещё не пошёл (видео впереди звука) — подождём кодер, видео придержим
           heldVideo = heldVideo.concat(vOut);
           if (heldVideo.length < 400) continue;
         }
@@ -2874,8 +2475,6 @@ function _run() {
         if (pts !== null) lastV = Math.max(lastV, pts * vTb[0] / vTb[1]);
         if (!mux.js) packets.push(rescale(p, vTb, mux.vTbOut, 0));
       });
-      // «Разгон» AAC (1024 сэмпла) кодер сам отражает в метках (первый пакет
-      // с pts −1024) — сдвигать не нужно, замер совпадает с родным AAC
       if (mux.aTbOut && !mux.js) aOut.forEach(function (p) {
         packets.push(rescale(p, copyAudio ? aTb : [1, enc.sr], mux.aTbOut, 1));
       });
@@ -2892,7 +2491,6 @@ function _run() {
         vOut.forEach(releasePacket);
         continue;
       }
-      // секунды фильма, собранные этим заходом (без скачков перемотки)
       var batchSec = lastV > outTime && lastV - outTime < 30 ? lastV - outTime : 0;
       perf.mediaSec += batchSec;
       outTime = lastV;
@@ -2901,7 +2499,7 @@ function _run() {
       reportPerf();
       var dt = performance.now() - t0;
       stats.workMs += dt;
-      stats.mediaSec += vOut.length ? vOut.length / 25 : 0; // грубо, уточняет страница
+      stats.mediaSec += vOut.length ? vOut.length / 25 : 0;
       postMessage({
         type: 'stats',
         bytes: stats.bytes,
@@ -2911,8 +2509,6 @@ function _run() {
         aFrames: stats.aFrames
       });
       if (atEof) {
-        // дописать хвост: последний фрагмент мультиплексор отдаёт на трейлере
-        // (свой сборщик отдал всё в jsWrite с final)
         if (!mux.js) {
           yield libav.av_write_trailer(mux.oc).catch(function () {});
           flushOut(gen, outTime);
@@ -2923,11 +2519,10 @@ function _run() {
           gen: gen
         });
       } else if (res === libav.AVERROR_EOF) {
-        yield sleep(); // HEVC → H.264: ждём последние группы
+        yield sleep();
       } else if (res < 0 && res !== -libav.EAGAIN && res !== -11) {
         throw new Error('Чтение файла: ошибка ' + res);
       }
-      // ровный темп (PACE_FROM): порция фильма batchSec — за batchSec / PACE_RATE
       if (paceOn && !eof && !pending && batchSec > 0 && outTime - playhead > PACE_FROM) {
         var rest = batchSec / PACE_RATE * 1000 - (performance.now() - t0);
         if (rest > 5) yield pacePause(Math.min(rest, 2000));
@@ -2938,16 +2533,9 @@ function _run() {
 }
 var heldVideo = [];
 var DEBUG_TS = 0;
-// журнал первых порций после старта/перемотки (pts — уже в шкале мультиплексора, +OFFSET)
 self.DEBUG_SEEK = false;
 var debugBatches = 0;
-var lastVDts = null; // последний записанный DTS видео (в его time_base)
-
-/**
- * После старта и каждой перемотки демуксер не знает DTS первых кадров, пока
- * не набралась очередь B-кадров (pts=0 dts=?, pts=120 dts=?, pts=40 dts=0…).
- * Достраиваем назад от первого известного DTS с шагом кадра.
- */
+var lastVDts = null;
 function fillVideoDts(list) {
   var step = frameStep();
   for (var i = 0; i < list.length; i++) {
@@ -2971,28 +2559,11 @@ function frameStep() {
   if (!s.fps) return Math.max(1, Math.round(vTb[1] / vTb[0] / 25));
   return Math.max(1, Math.round(vTb[1] / vTb[0] / s.fps));
 }
-
-// ---------- HEVC → H.264 на ПК (браузер без HEVC в MSE) ----------
-//
-// Видео HEVC до 1080p, которое MSE браузера не берёт (Chrome без аппаратного
-// HEVC, Firefox), перекодируем в H.264: декодер HEVC из libav (WASM, в одном
-// потоке ~20 кадров/с на 1080p — меньше реального времени) работает в
-// нескольких вложенных воркерах параллельно, каждый — свою группу кадров (GOP),
-// а кодирует H.264 WebCodecs (VideoEncoder — аппаратный или OpenH264). Каждая
-// группа начинается с ключевого кадра и кодируется своим кодером, поэтому
-// SPS/PPS идут в каждом ключевом кадре (Annex B) — выход 'avc3' (параметры в
-// потоке), кодеры разных воркеров не обязаны совпадать. Открытые GOP (CRA с
-// RASL): ведущие кадры следующей группы декодирует воркер предыдущей —
-// вместе с её CRA, выход каждой группы — кадры с pts в [fromPts, toPts).
-// HDR (PQ) → SDR: кривая яркости по таблице (plane_10_to_8 в media-dsp.rs),
-// HLG и SDR 10 бит — сдвигом. Отладка: ?wasm=hevc у страницы — даже если
-// браузер HEVC умеет. Звук и субтитры — как обычно.
-
 var XC_CODEC_H264 = 27,
   XC_CODEC_HEVC = 172,
   XC_PIX_420P = 0,
   XC_PIX_420P10 = 62;
-var TAG_AVC3 = 0x33637661; // MKTAG('a','v','c','3')
+var TAG_AVC3 = 0x33637661;
 var XC_BITRATE = 8e6;
 var xcode = null;
 function xcodeWanted(m, par) {
@@ -3002,7 +2573,7 @@ function xcodeWanted(m, par) {
     var ten = r[0] === 2,
       w = r[1],
       h = r[2];
-    if (!x.force && (ten ? x.main10 : x.main)) return null; // браузер играет сам
+    if (!x.force && (ten ? x.main10 : x.main)) return null;
     var why = '';
     if (typeof VideoEncoder !== 'function' || typeof VideoFrame !== 'function') why = 'нет WebCodecs';else if (w > 1920 || h > 1088) why = 'больше 1080p (' + w + '×' + h + ')';else if (video.dv && video.dv.compat === 0) why = 'Dolby Vision P5 без HDR10';
     if (why) {
@@ -3057,13 +2628,6 @@ function xcodeWanted(m, par) {
 function xcodeSetup(_x12) {
   return _xcodeSetup.apply(this, arguments);
 }
-/**
- * Пакеты HEVC (в порядке декодирования) → задания по группам от ключевого до
- * ключевого. Задание уходит воркеру с первого же пакета и дальше частями —
- * не дожидаясь конца группы (у x265 она бывает 10 с): старт и перемотка без
- * ожидания целой группы. Ведущие кадры следующей группы (pts раньше её CRA)
- * вместе с самим CRA идут и предыдущему заданию (ext) — в его конце
- */
 function _xcodeSetup() {
   _xcodeSetup = _asyncToGenerator(function* (m) {
     var par = streams[vIdx].codecpar;
@@ -3120,7 +2684,7 @@ function _xcodeSetup() {
       x.workers.push(wk);
     }
     video.tag = TAG_AVC3;
-    video.strip = 0; // RPU Dolby Vision декодер HEVC сам пропускает
+    video.strip = 0;
     log('HEVC → H.264: ' + want.w + '×' + want.h + (want.ten ? ' 10 бит' : '') + (video.hdr !== 'SDR' ? ' ' + video.hdr + ' → SDR' : '') + ', ' + want.cfg.codec + ', воркеров ' + n);
     postMessage({
       type: 'xcode',
@@ -3195,8 +2759,6 @@ function xcodeStart(fromPts) {
   xcodeAssign();
   return job;
 }
-
-/** Свободным воркерам — задания из очереди (с накопленными пакетами) */
 function xcodeAssign() {
   var x = xcode;
   for (var i = 0; i < x.workers.length && x.queue.length; i++) {
@@ -3300,8 +2862,6 @@ function xcodeOnResult(wk, ev) {
   }
   poke();
 }
-
-/** Готовое H.264 по порядку групп — пакеты для jsWrite (метки в time_base видео) */
 function xcodeTake() {
   var x = xcode,
     out = [];
@@ -3337,8 +2897,6 @@ function xcodeTake() {
   }
   return out;
 }
-
-/** Все задания вернулись (и новых не будет) */
 function xcodeIdle() {
   var x = xcode;
   if (!x.ended || x.queue.length || x.cur || x.closing) return false;
@@ -3346,12 +2904,6 @@ function xcodeIdle() {
   for (var k in x.results) return false;
   return true;
 }
-
-/**
- * Все воркеры заняты, задание ждёт в очереди — читать файл дальше незачем.
- * Пока у закрывающейся группы не дочитаны ведущие кадры следующей — читаем:
- * без них она не закончится и воркер не освободится
- */
 function xcodeBusy() {
   return xcode.queue.length > 0 && !xcode.closing;
 }
@@ -3365,7 +2917,6 @@ function xcodeReset() {
   x.closing = null;
   x.ended = false;
   x.heldA = [];
-  // воркеры пропустят хвост старых заданий сами (xc-cancel) — считаем их свободными
   x.workers.forEach(function (wk) {
     wk.busy = null;
     wk.postMessage({
@@ -3374,11 +2925,9 @@ function xcodeReset() {
     });
   });
 }
-
-/** Параметры H.264 для moov: SPS и PPS из первого ключевого кадра (Annex B) */
 function xcodeVideoPar() {
   return _xcodeVideoPar.apply(this, arguments);
-} // ---------- роль декодера (вложенный воркер) ----------
+}
 function _xcodeVideoPar() {
   _xcodeVideoPar = _asyncToGenerator(function* () {
     var x = xcode;
@@ -3396,8 +2945,7 @@ function _xcodeVideoPar() {
   });
   return _xcodeVideoPar.apply(this, arguments);
 }
-var xw = null; // { c, pkt, frame, enc, chunks, cancelGen, lut, scratch, chain, job }
-
+var xw = null;
 function xcWorkerMessage(m) {
   if (m.type === 'xc-init') {
     xcInit(m).catch(function (e) {
@@ -3413,7 +2961,6 @@ function xcWorkerMessage(m) {
     xw.cancelGen = m.gen;
     return;
   }
-  // сообщения задания — строго по очереди
   xw.ready = xw.ready.then(function () {
     if (m.type === 'xc-start') return xcStart(m);
     if (m.type === 'xc-packets') return xcPackets(m);
@@ -3431,8 +2978,6 @@ function xcWorkerMessage(m) {
     }, [empty]);
   });
 }
-
-/** Таблица яркости 10 → 8 бит для PQ: → SDR 100 кд/м² с мягким коленом, гамма 2.4 */
 function xcLuma(hdr) {
   if (hdr !== 'PQ') return null;
   var t = new Uint8Array(1024);
@@ -3449,7 +2994,6 @@ function xcLuma(hdr) {
 function xcInit(_x13) {
   return _xcInit.apply(this, arguments);
 }
-/** Кадр libav → VideoFrame I420 (8 бит — прямо из кучи, 10 бит — через plane_10_to_8) */
 function _xcInit() {
   _xcInit = _asyncToGenerator(function* (m) {
     xw = {
@@ -3527,7 +3071,7 @@ function xcVideoFrame(f, tsUs) {
     matrix: 'bt709',
     fullRange: false
   };
-  if (fmt === XC_PIX_420P || fmt === 12 /* yuvj420p */) {
+  if (fmt === XC_PIX_420P || fmt === 12  ) {
     return new VideoFrame(libav.HEAPU8, {
       format: 'I420',
       codedWidth: w,
@@ -3585,8 +3129,6 @@ function xcVideoFrame(f, tsUs) {
     })
   });
 }
-
-/** Запасной путь без media-dsp.wasm */
 function xcPlaneJs(s, d, lut) {
   var heap = libav.HEAPU8,
     h16 = new Uint16Array(heap.buffer);
@@ -3599,8 +3141,6 @@ function xcPlaneJs(s, d, lut) {
     }
   }
 }
-
-/** Очередь кодера не больше 3 кадров — иначе копии кадров копятся в памяти */
 function xcWaitEncoder() {
   if (xw.enc.encodeQueueSize <= 3) return Promise.resolve();
   return new Promise(function (r) {
@@ -3636,10 +3176,8 @@ function xcStale(job) {
 function xcStart(_x14) {
   return _xcStart.apply(this, arguments);
 }
-/** Пакеты → кадры → VideoEncoder; по несколько пакетов (все кадры разом — сотни МБ кучи) */
 function _xcStart() {
   _xcStart = _asyncToGenerator(function* (m) {
-    // хвост прежнего (отменённого) задания из кодера — выбросить
     if (xw.job && !xw.job.done && xw.job.frames) {
       try {
         yield xw.enc.flush();
@@ -3720,13 +3258,12 @@ function _xcPackets() {
 function xcEnd(_x18) {
   return _xcEnd.apply(this, arguments);
 }
-/** Готовое кодером — главному воркеру (Annex B → длина NAL; SPS/PPS остаются в ключевых кадрах, avc3) */
 function _xcEnd() {
   _xcEnd = _asyncToGenerator(function* (m) {
     var job = xw.job;
     if (!job || job.seq !== m.seq || xcStale(job)) return;
     job.toPts = m.toPts === null ? Infinity : m.toPts;
-    yield xcDecode(xcUnpack(m), true); // ведущие кадры следующей группы + слив декодера
+    yield xcDecode(xcUnpack(m), true);
     var te = performance.now();
     if (job.frames) yield xw.enc.flush();
     job.encMs += performance.now() - te;
@@ -3782,8 +3319,6 @@ function xcPost(done) {
   }
   postMessage(msg, transfer);
 }
-
-/** Annex B → NAL с длиной (4 байта); config — SPS+PPS в Annex B (для moov) */
 function annexbToAvcc(b) {
   var nals = [],
     i = 0,
@@ -3832,17 +3367,10 @@ function annexbToAvcc(b) {
     config: config
   };
 }
-
-// ---------- превью кадров над полосой перемотки ----------
-// Отдельный экземпляр воркера (wasm-playback.js: thumbs) — свой libav, свой
-// демуксер и свои короткие Range-запросы; показ (run, chunks) здесь не
-// запущен. На запрос — перемотка к ключевому кадру не позже time, пакеты
-// только видеодорожки до первого ключевого, его байты — странице: картинку
-// декодирует WebCodecs (VideoDecoder) браузера, пересборка libav.js не нужна
-var THUMB_CHUNK = 256 << 10; // один Range-запрос превью
-var THUMB_CACHE = 8 << 20; // прочитанное держим — соседние кадры рядом
-var THUMB_MAX_READ = 12 << 20; // столько прочитали без ключевого — сбой
-var thumbChunks = []; // { start, end, buf, p } — порядок по давности
+var THUMB_CHUNK = 256 << 10;
+var THUMB_CACHE = 8 << 20;
+var THUMB_MAX_READ = 12 << 20;
+var thumbChunks = [];
 var thumbNext = null,
   thumbBusy = false;
 function thumbFetch(c) {
@@ -3861,7 +3389,7 @@ function thumbFetch(c) {
     }).then(function (b) {
       clearTimeout(timer);
       var v = new Uint8Array(b);
-      if (v.length > c.end - c.start + 1) v = v.subarray(0, c.end - c.start + 1); // 200 на весь файл
+      if (v.length > c.end - c.start + 1) v = v.subarray(0, c.end - c.start + 1);
       if (!v.length) throw new Error('пустой ответ');
       c.buf = v;
       c.end = c.start + v.length - 1;
@@ -3889,7 +3417,6 @@ function thumbRead(name, pos, len) {
   }
   if (!c) {
     var end = Math.min(pos + Math.max(THUMB_CHUNK, len || 0), size) - 1;
-    // не перекрывать уже прочитанное дальше
     for (i = 0; i < thumbChunks.length; i++) if (thumbChunks[i].start > pos && thumbChunks[i].start <= end) end = thumbChunks[i].start - 1;
     c = {
       start: pos,
@@ -3914,8 +3441,6 @@ function thumbRead(name, pos, len) {
     return libav.ff_block_reader_dev_send(name, pos, c.buf.subarray(pos - c.start));
   });
 }
-
-/** Строка кодека для WebCodecs и description (avcC/hvcC) или null — Annex B */
 function thumbCodec(name, ex, profile, level) {
   var hasCfg = ex && ex.length > 6 && ex[0] === 1;
   if (name === 'h264') {
@@ -3930,7 +3455,6 @@ function thumbCodec(name, ex, profile, level) {
   }
   if (name === 'hevc') {
     if (hasCfg && ex.length > 22) {
-      // ISO/IEC 14496-15, приложение E: hvc1.[пространство]профиль.флаги(биты наоборот).[L|H]уровень.ограничения
       var b1 = ex[1],
         compat = u32(ex, 2),
         rev = 0;
@@ -3992,7 +3516,6 @@ function _thumbOpen() {
       if (s.codec_type === libav.AVMEDIA_TYPE_VIDEO && vIdx < 0 && !/^(mjpeg|png|bmp|gif)$/.test(s.name)) vIdx = i;
     }
     if (vIdx < 0) throw new Error('В файле нет видео');
-    // демуксер читает только видео: звук и субтитры пропускает, не разбирая
     for (i = 0; i < streams.length; i++) yield libav.AVStream_discard_s(streams[i].ptr, i === vIdx ? 0 : 48);
     var v = streams[vIdx],
       par = v.codecpar;
@@ -4042,7 +3565,6 @@ function _thumbLoop() {
             id: m.id,
             msg: String(e && e.message || e)
           });
-          // блочное устройство могло остаться в ожидании оборванного чтения
           try {
             yield libav.ff_block_reader_dev_send('in', 0, new Uint8Array(0));
           } catch (x) {}
@@ -4090,9 +3612,9 @@ function _thumbOne() {
         return;
       }
       if (r[0] === libav.AVERROR_EOF) throw new Error('нет ключевого кадра до конца файла');
-      if (r[0] < 0 && r[0] !== -11 /* EAGAIN */) throw new Error('чтение: ' + r[0]);
+      if (r[0] < 0 && r[0] !== -11  ) throw new Error('чтение: ' + r[0]);
       if (read > THUMB_MAX_READ || n > 400) throw new Error('нет ключевого кадра в ' + Math.round(read / 1048576) + ' МБ');
-      yield yieldTask(); // новые запросы страницы — в thumbNext
+      yield yieldTask();
     }
   });
   return _thumbOne.apply(this, arguments);

@@ -1,5 +1,5 @@
+/* Собрано из js-src/start-module.js (tools/legacy-build), руками не править: de9e6598 */
 var VERSION = Date.now();
-
 document.write('<script src="https://raw.githubusercontent.com/cash94/cash94.github.io/refs/heads/main/msx/js/config.js?v=' + VERSION + '"><\/script>');
 document.write('<script src="https://raw.githubusercontent.com/cash94/cash94.github.io/refs/heads/main/msx/js/tmdb.js?v=' + VERSION + '"><\/script>');
 document.write('<script src="https://raw.githubusercontent.com/cash94/cash94.github.io/refs/heads/main/msx/js/torrents.js?v=' + VERSION + '"><\/script>');
@@ -19,8 +19,6 @@ document.write('<script src="https://raw.githubusercontent.com/cash94/cash94.git
 document.write('<script src="https://raw.githubusercontent.com/cash94/cash94.github.io/refs/heads/main/msx/js/sync.js?v=' + VERSION + '"><\/script>');
 document.write('<script src="https://raw.githubusercontent.com/cash94/cash94.github.io/refs/heads/main/msx/js/animations.js?v=' + VERSION + '"><\/script>');
 document.write('<script src="https://raw.githubusercontent.com/cash94/cash94.github.io/refs/heads/main/msx/js/app.js?v=' + VERSION + '"><\/script>');
-
-// Скрываем загрузчик после инициализации
 document.write('<script>');
 document.write('  window.addEventListener("load", function() {');
 document.write('    setTimeout(function() {');

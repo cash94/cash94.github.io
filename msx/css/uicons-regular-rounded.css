@@ -1,3 +1,4 @@
+/* Собрано из css-src/uicons-regular-rounded.css (tools/legacy-build), руками не править: d46ad399 */
 /*!
 *   _____       _             __                 _____                               ______ _       _   _
 *  |_   _|     | |           / _|               |_   _|                             |  ____| |     | | (_)
@@ -25,7 +26,6 @@ line-height: 1;
 -webkit-font-smoothing: antialiased;
 -moz-osx-font-smoothing: grayscale;
 }
-
         .fi-rr-0:before {
     content: "\e001";
     }

@@ -1,4 +1,4 @@
-/* Сборка для старых браузеров (Chrome 53) из js/favorites-db.js — tools/legacy-build/build.js. Руками не править. */
+/* Сборка для старых браузеров (Chrome 53) из js-src/favorites-db.js — tools/legacy-build/build.js. Руками не править. */
 (function () {
   'use strict';
   var DB_NAME = Profiles.dbName('FavoritesDB');

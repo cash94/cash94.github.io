@@ -1,4 +1,4 @@
-/* Сборка для старых браузеров (Chrome 53) из js/tizen-avplay.js — tools/legacy-build/build.js. Руками не править. */
+/* Сборка для старых браузеров (Chrome 53) из js-src/tizen-avplay.js — tools/legacy-build/build.js. Руками не править. */
 var TizenAVPlay = function () {
   var video = null;
   var holder = null;

@@ -1,4 +1,4 @@
-/* Сборка для старых браузеров (Chrome 53) из js/nav.js — tools/legacy-build/build.js. Руками не править. */
+/* Сборка для старых браузеров (Chrome 53) из js-src/nav.js — tools/legacy-build/build.js. Руками не править. */
 var Nav = function () {
   'use strict';
 

@@ -1,4 +1,4 @@
-/* Сборка для старых браузеров (Chrome 53) из js/smooth-scroll.js — tools/legacy-build/build.js. Руками не править. */
+/* Сборка для старых браузеров (Chrome 53) из js-src/smooth-scroll.js — tools/legacy-build/build.js. Руками не править. */
 var SmoothScroll = function () {
   'use strict';
   var config = {

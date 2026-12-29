@@ -1,45 +1,15 @@
-// account.js — аккаунт: вход, регистрация, выход, восстановление пароля.
-//
-// Как устроено (сервер: services/accounts.js). Все данные приложения —
-// история, позиции просмотра, выбор дорожек, настройки TorrServer — сервер
-// хранит по clientId. У аккаунта свой идентификатор данных (dataId), и после
-// входа устройство просто работает под ним как под своим clientId: тот же
-// приём, что у «Синхронизации» по коду. Поэтому остальные модули ничего про
-// аккаунт не знают, а нативная часть Android (каналы, «Продолжить просмотр»,
-// встроенный плеер) подхватывает его сама — она берёт clientId из
-// localStorage страницы.
-//
-// В каждый аккаунт, куда на устройстве входили, можно вернуться без пароля —
-// это профиль. Кто есть кто и чьи данные сейчас на месте — profiles.js, здесь
-// только вход и экран.
-//
-// localStorage:
-//   authToken       — токен сессии (не пароль: пароль на устройстве не лежит)
-//   authLogin       — логин
-//   deviceClientId  — собственный clientId устройства до входа; при выходе из
-//                     последнего профиля устройство возвращается к нему
-//
-// Вход, выход и смена профиля перезагружают страницу: clientId и настройки
-// читают десятки мест, и подменить их на лету надёжно нельзя.
-//
-// Совместимость: ES5 (Chrome 66 на телевизорах).
+/* Собрано из js-src/account.js (tools/legacy-build), руками не править: 9f212f76 */
 (function () {
     'use strict';
-
     var LS_TOKEN = 'authToken';
     var LS_LOGIN = 'authLogin';
-    // Флаг «уже перезагружались, чтобы выровнять clientId» — от зацикливания
     var SS_ALIGN = 'authAlignReload';
-
     function ls(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
     function lsSet(key, val) { try { localStorage.setItem(key, val); } catch (e) { } }
     function lsDel(key) { try { localStorage.removeItem(key); } catch (e) { } }
-
     function el(id) { return document.getElementById(id); }
     function show(id, on) { var e = el(id); if (e) { if (on) e.removeAttribute('hidden'); else e.setAttribute('hidden', ''); } }
-
     function isSignedIn() { return !!ls(LS_TOKEN); }
-
     function api(path, body, token) {
         var opts = { method: body ? 'POST' : 'GET', headers: {} };
         if (body) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
@@ -51,9 +21,6 @@
             });
         });
     }
-
-    // ------------------------------------------------------------ сообщения
-
     function message(text, isError) {
         var m = el('account-message');
         if (!m) return;
@@ -62,15 +29,10 @@
         m.classList.toggle('account-message-error', !!isError);
         m.removeAttribute('hidden');
     }
-
     function busy(on) {
         var all = document.querySelectorAll('#account-tab-content button');
         for (var i = 0; i < all.length; i++) all[i].disabled = !!on;
     }
-
-    // --------------------------------------------------------- переключение
-
-    /** Какое из четырёх состояний вкладки показать. */
     function render(state) {
         var many = Profiles.list().length > 0;
         show('account-profiles', state === 'profiles');
@@ -78,24 +40,18 @@
         show('account-recovery-banner', state === 'banner');
         show('account-recover', state === 'recover');
         if (state === 'profiles') renderProfiles();
-        // Форма входа поверх уже заведённых профилей — «Добавить профиль»
         show('account-form-title', many);
         show('account-cancel-btn', many);
         show('account-copy-row', !!Profiles.owner().id);
         show('account-register-btn', true);
-        // Состав кнопок вкладки поменялся — пульту нужен свежий список
         if (typeof window.invalidateFocusCache === 'function') window.invalidateFocusCache();
     }
-
-    /** Исходное состояние вкладки: профили, а пока их нет — вход */
     function home() {
         message('', false);
         var any = Profiles.list().length > 0;
         render(any ? 'profiles' : 'out');
         focusIn(any ? 'profile-first' : 'account-login');
     }
-
-    /** Фокус пульта — на элемент вкладки, если пульт сейчас внутри неё. */
     function focusIn(id) {
         var e = el(id);
         if (!e || typeof window.focusEl !== 'function') return;
@@ -104,28 +60,16 @@
             window.focusEl(e);
         }
     }
-
-    // ------------------------------------------------------------ вход/выход
-
-    /**
-     * Вошли: аккаунт становится профилем устройства, данные под него подставит
-     * profiles.js при перезагрузке. Возвращает Promise — перезагружать после него.
-     */
     function enterAccount(data) {
         var box = el('account-copy-settings');
-        // Уже бывшему здесь профилю чужие настройки не нужны: у него есть свои
         var copy = !!Profiles.owner().id && !Profiles.known(data.dataId) && !!box && box.checked;
         var from = ls('clientId');
         Profiles.put(data.dataId, data.login, data.token);
         Profiles.request({ to: data.dataId, copy: copy });
         return copy && from && from !== data.dataId ? copyTorrServer(from, data.dataId, data.token) : Promise.resolve();
     }
-
-    /** Адрес TorrServer хранит сервер — новому профилю отдаём копию, если своего нет */
     function copyTorrServer(from, to, token) {
         var url = SERVER_URL + '/api/client/config';
-        // Настройки аккаунта сервер отдаёт только с его входом: прежний —
-        // с прежним токеном, новый — с только что полученным
         var headers = function (token) { return token ? { Authorization: 'Bearer ' + token } : {}; };
         var read = function (id, token) {
             return fetch(url + '?clientId=' + encodeURIComponent(id), { headers: headers(token) }).then(function (r) { return r.json(); });
@@ -137,30 +81,22 @@
                 method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers(token)),
                 body: JSON.stringify({ clientId: to, url: c.url, authEnabled: c.authEnabled, login: c.login, password: c.password })
             });
-        })['catch'](function () { /* адрес введут в настройках */ });
+        })['catch'](function () {   });
     }
-
     function reloadSoon(text) {
         message(text || 'Готово, перезагружаем приложение…', false);
         setTimeout(function () { location.reload(); }, 1200);
     }
-
     function credentials() {
         var l = el('account-login'), p = el('account-password');
         return { login: l ? l.value.trim() : '', password: p ? p.value : '' };
     }
-
-    /**
-     * clientId для слияния: данные устройства уходят в аккаунт — но только в
-     * первый. Второму профилю чужая история не нужна.
-     */
     function deviceIdForMerge(login) {
         var owner = Profiles.owner();
         if (Profiles.activeId() !== Profiles.DEVICE_ID) return undefined;
         if (owner.id && String(owner.login).toLowerCase() !== String(login).toLowerCase()) return undefined;
         return ls('clientId') || undefined;
     }
-
     function doLogin() {
         var c = credentials();
         if (!c.login || !c.password) { message('Введите логин и пароль', true); return; }
@@ -172,9 +108,7 @@
             });
         })['catch'](function () { busy(false); message('Сервер недоступен', true); });
     }
-
-    var entering = null;   // вход после регистрации — перезагрузка после показа кода
-
+    var entering = null;
     function doRegister() {
         var c = credentials();
         if (!c.login || !c.password) { message('Придумайте логин и пароль', true); return; }
@@ -182,8 +116,6 @@
         api('register', { login: c.login, password: c.password, clientId: deviceIdForMerge(c.login) }).then(function (d) {
             busy(false);
             if (!d.success) { message(d.error || 'Не удалось зарегистрироваться', true); return; }
-            // Сразу входим: токен уже выдан. Перезагрузка — после того как
-            // человек увидит и сохранит код, иначе код исчез бы вместе со страницей
             entering = enterAccount(d);
             message('', false);
             var nl = el('account-new-login'); if (nl) nl.textContent = d.login;
@@ -192,18 +124,10 @@
             focusIn('account-recovery-ok-btn');
         })['catch'](function () { busy(false); message('Сервер недоступен', true); });
     }
-
     function doRecoveryOk() {
         busy(true);
         entering.then(function () { reloadSoon(); });
     }
-
-    /**
-     * Выход из активного профиля: токен отзываем, с устройства профиль убираем.
-     * Остались другие — открываем первый из них, иначе устройство возвращается
-     * к своим данным. Настройки и избранное вышедшего не удаляются: войдёт
-     * снова — они на месте.
-     */
     function doLogout() {
         var token = ls(LS_TOKEN), id = Profiles.activeId();
         busy(true); message('Выходим…', false);
@@ -215,16 +139,11 @@
                 reloadSoon('Вы вышли из профиля. Перезагружаем приложение…');
             };
             if (!next) { go(Profiles.DEVICE_ID); return; }
-            // Заодно сервер ставит cookie нового профиля взамен снятой
             api('me', null, next.token).then(function (d) { go(d.success ? next.id : Profiles.DEVICE_ID); },
                 function () { go(next.id); });
         };
         api('logout', {}, token).then(finish, finish);
     }
-
-    // -------------------------------------------------------------- профили
-
-    /** Открыть форму входа; login — профиль уже есть, но вход устарел */
     function openAdd(login) {
         message(login ? 'Вход в «' + login + '» больше не действует — введите пароль' : '', !!login);
         var t = el('account-form-title'), l = el('account-login'), p = el('account-password');
@@ -233,13 +152,11 @@
         p.value = '';
         render('out');
         if (login) {
-            // Профиль уже есть: ни заводить его, ни копировать настройки не нужно
             show('account-copy-row', false);
             show('account-register-btn', false);
         }
         focusIn(login ? 'account-password' : 'account-login');
     }
-
     function switchTo(id) {
         var p = Profiles.find(id);
         if (!p || id === Profiles.activeId()) return;
@@ -252,18 +169,13 @@
             location.reload();
         })['catch'](function () { busy(false); message('Сервер недоступен', true); });
     }
-
     function esc(text) {
         return String(text).replace(/[&<>"]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; });
     }
-
-    /** Кружок с первой буквой логина; без профиля — «+» */
     function avatar(p) {
         return '<span class="profile-avatar" data-color="' + (p ? p.color : 'add') + '" aria-hidden="true">' +
             (p ? esc(p.login.charAt(0).toUpperCase()) : '+') + '</span>';
     }
-
-    /** Ряд кружков: профили и «Добавить», под ним — выход из текущего */
     function renderProfiles() {
         var active = Profiles.activeId(), cur = Profiles.find(active);
         var html = Profiles.list().map(function (p, i) {
@@ -280,10 +192,7 @@
                 '<span><span id="profile-logout-label">Выйти из профиля «' + esc(cur.login) + '»</span>' +
                 '<small class="setting-desc">Профиль исчезнет с этого устройства. История останется в аккаунте, настройки и избранное вернутся, когда войдёте снова</small></span></div></div>' : '');
     }
-
     var armTimer = null;
-
-    /** Первое нажатие взводит, второе за 4 секунды — выходит (как «Очистить историю») */
     function armLogout(btn) {
         var label = el('profile-logout-label');
         if (armTimer) { clearTimeout(armTimer); armTimer = null; doLogout(); return; }
@@ -296,7 +205,6 @@
             label.textContent = text;
         }, 4000);
     }
-
     function onProfilesClick(e) {
         var btn = e.target.closest ? e.target.closest('button') : null;
         if (!btn || btn.disabled) return;
@@ -306,12 +214,8 @@
         else if (act === 'add') openAdd();
         else if (act === 'logout') armLogout(btn);
     }
-
-    // ------------------------------------------------------- восстановление
-
     var recoverCode = '';
     var recoverLogin = '';
-
     function openRecover() {
         message('', false);
         recoverCode = '';
@@ -323,7 +227,6 @@
         render('recover');
         focusIn('account-recover-code');
     }
-
     function doRecoverCheck() {
         var c = el('account-recover-code');
         var code = c ? c.value.trim() : '';
@@ -344,7 +247,6 @@
             focusIn('account-new-password');
         })['catch'](function () { busy(false); message('Сервер недоступен', true); });
     }
-
     function doRecoverReset() {
         var p = el('account-new-password');
         var password = p ? p.value : '';
@@ -357,18 +259,6 @@
             });
         })['catch'](function () { busy(false); message('Сервер недоступен', true); });
     }
-
-    // -------------------------------------------------- проверка при старте
-
-    /**
-     * Сессия ещё жива? Выход на другом устройстве её не трогает, а вот
-     * восстановление пароля закрывает все сессии аккаунта — такое устройство
-     * возвращаем к его собственным данным, а профиль попросит войти снова.
-     *
-     * Если clientId разошёлся с аккаунтом (например, поверх сделали
-     * «Синхронизацию» по коду), выравниваем его — один раз за сессию вкладки,
-     * чтобы не уйти в цикл перезагрузок.
-     */
     function verifySession() {
         var token = ls(LS_TOKEN);
         if (!token) return;
@@ -390,16 +280,12 @@
                 lsSet('clientId', d.dataId);
                 location.reload();
             }
-        })['catch'](function () { /* сервер недоступен — работаем как есть */ });
+        })['catch'](function () {   });
     }
-
-    // ----------------------------------------------------------- подключение
-
     function bind(id, fn) {
         var e = el(id);
         if (e) e.addEventListener('click', function (ev) { ev.preventDefault(); fn(); });
     }
-
     function init() {
         if (!el('account-tab-content')) return;
         bind('account-login-btn', doLogin);
@@ -415,10 +301,8 @@
         render(Profiles.list().length ? 'profiles' : 'out');
         verifySession();
     }
-
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
-
     window.Account = {
         isSignedIn: isSignedIn,
         login: function () { return ls(LS_LOGIN); }

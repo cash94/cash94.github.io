@@ -1,5 +1,4 @@
-// app.js - Инициализация приложения и обработчики событий
-// ==================== КОНСТАНТЫ ====================
+/* Собрано из js-src/app.js (tools/legacy-build), руками не править: 070d09d2 */
 var APP_CONSTANTS = {
   DEBOUNCE_DELAY_MS: 300,
   CHECK_SERVER_TIMEOUT_MS: 500,
@@ -8,14 +7,11 @@ var APP_CONSTANTS = {
   TOUCH_MOVE_THRESHOLD_PX: 10,
   INITIAL_CHECK_DELAY_MS: 1000,
   NAVIGATION_DELAY_MS: 300,
-  // Пока шторка закрывает карточку (animations.js: DETAIL_FADE.closeHide = 160 мс):
-  // прокрутка и фокус экрана под ней встают невидимо и до её открытия
   DETAIL_HIDE_DELAY_MS: 100,
   FILTER_PANEL_DELAY_MS: 60,
   ZOOM_TOAST_DURATION_MS: 1500,
   JACRED_SAVE_DELAY_MS: 500
 };
-
 var CLICKABLE_SELECTORS = [
   'button', '.control-btn', '.play-btn', '.torrent-card', '.file-item',
   '.search-result-item', '.back-btn', '.settings-btn', '.view-tab',
@@ -27,8 +23,6 @@ var CLICKABLE_SELECTORS = [
   '#torrserver-tab-content', '#torrents-tab-content', '#player-tab-content', '#account-tab-content', '#sync-tab-content', '#other-tab-content', '#device-tab-content',
   '.menu-item', '.skip-button'
 ].join(', ');
-
-// ==================== УТИЛИТЫ ====================
 function debounce(fn, delay) {
   var timeoutId;
   return function () {
@@ -39,7 +33,6 @@ function debounce(fn, delay) {
     }, delay);
   };
 }
-
 function safeExecute(fn, errorMessage) {
   try {
     return fn();
@@ -48,67 +41,43 @@ function safeExecute(fn, errorMessage) {
     return null;
   }
 }
-
-// Экраны торрентов и каталога остаются смонтированными. При переключении вкладок
-// меняем только видимость и восстанавливаем позицию общего скролл-контейнера.
 function showContentScreen(screen, restoreScrollTop) {
-  // Страховка на случай, если шапку подняли поверх карточки (DetailTopbar в
-  // home.js) и карточку закрыли мимо обычного пути. Шапка физически одна на всё
-  // приложение, и оставленная внутри #detail-view она исчезла бы вместе с ним.
   if (window.DetailTopbar && typeof DetailTopbar.ensureHome === 'function') {
     DetailTopbar.ensureHome();
   }
-
   var torrentsScreen = getEl('content-torrents');
   var catalogScreen = getEl('content-catalog');
   var mainContainer = getEl('main-container');
   if (!torrentsScreen || !catalogScreen) return;
-
   if (typeof AppState !== 'undefined' && mainContainer &&
     (AppState.currentScreen === 'torrents' || AppState.currentScreen === 'catalog')) {
     AppState.contentScroll = AppState.contentScroll || {};
     AppState.contentScroll[AppState.currentScreen] = mainContainer.scrollTop;
   }
-
-  // Уходящий экран убираем сразу: оба экрана лежат в общем потоке #main-container,
-  // одновременно показать их нельзя — вторая вкладка встала бы под первой.
-  // Поэтому плавно проявляем только приходящий, и только когда вкладка реально
-  // сменилась (возврат из detail не должен мигать).
   var hasScreenFade = typeof Animations !== 'undefined' && typeof Animations.fadeIn === 'function';
   var incoming = screen === 'torrents' ? torrentsScreen : (screen === 'catalog' ? catalogScreen : null);
   var outgoing = incoming === torrentsScreen ? catalogScreen : torrentsScreen;
   var wasHidden = incoming ? incoming.hidden : false;
-
   if (hasScreenFade) Animations.resetFade(outgoing);
   outgoing.hidden = true;
-
   if (!incoming) {
-    // Неизвестный экран — как раньше, прячем оба
     if (hasScreenFade) Animations.resetFade(torrentsScreen);
     torrentsScreen.hidden = true;
     catalogScreen.hidden = true;
   } else if (wasHidden && hasScreenFade) {
-    // fadeIn сам снимает hidden и ведёт прозрачность от 0 к 1
     Animations.fadeIn(incoming, { duration: Animations.UI_FADE.screen });
   } else {
     if (hasScreenFade) Animations.resetFade(incoming);
     incoming.hidden = false;
   }
-
-  // Шапка снова на экране: ползунок «Шапка» мог быть выставлен, пока она была
-  // скрыта (панель «Внешний вид» открывают из настроек), — подгоняем по ширине
   if (typeof window.ensureTopbarFit === 'function') window.ensureTopbarFit();
-
   if (typeof AppState !== 'undefined') {
     AppState.currentScreen = screen;
     AppState.contentScroll = AppState.contentScroll || {};
-    // При возврате из detail передаётся позиция каталога явно: detail не является
-    // контентным экраном и не может обновить сохранённый scroll сам.
     if (typeof restoreScrollTop === 'number') {
       AppState.contentScroll[screen] = restoreScrollTop;
     }
   }
-
   requestAnimationFrame(function () {
     if (!mainContainer || typeof AppState === 'undefined' || !AppState.contentScroll) return;
     mainContainer.scrollTop = AppState.contentScroll[screen] || 0;
@@ -116,16 +85,12 @@ function showContentScreen(screen, restoreScrollTop) {
   });
 }
 window.showContentScreen = showContentScreen;
-
-// ==================== СОСТОЯНИЕ ====================
 var hideClockEnabled = false;
 var addToDbEnabled = true;
 var transcodingOnOff = false;
 var multiChannelEnabled = false;
 var dvPreferred = false;
 var detailView = getEl('detail-view');
-
-// ==================== ИНИЦИАЛИЗАЦИЯ ====================
 function initialServerCheck() {
   setTimeout(function () {
     var torrserverUrlInput = getEl('torrserver-url');
@@ -146,19 +111,15 @@ function initialServerCheck() {
     }
   }, APP_CONSTANTS.INITIAL_CHECK_DELAY_MS);
 }
-
 async function init() {
   try {
     tsLog('🚀 Начало инициализации приложения');
-
     safeExecute(loadClientConfig, '❌ Ошибка загрузки конфигурации');
     checkAppVersion();
-
     if (!window.AndroidJS) {
       setupVideoPlayerControls();
       setupClockVisibility();
     }
-
     setupNavigation();
     setupSearch();
     setupFavoritesTab();
@@ -170,13 +131,10 @@ async function init() {
     setupFullscreen();
     setupAutoFullscreen();
     setupSpeedTest();
-
-
     initialServerCheck();
     setupCheckboxes();
     initJacredUrlStorage();
     setupConfigMenu();
-
     if (typeof AppState !== 'undefined') {
       AppState.addToDbEnabled = addToDbEnabled;
       AppState.multiChannelEnabled = multiChannelEnabled;
@@ -184,14 +142,12 @@ async function init() {
       tsLog('🎵 AppState.multiChannelEnabled =', AppState.multiChannelEnabled);
     }
     initDolbyVisionCheck();
-
     tsLog('✅ Инициализация приложения завершена');
   } catch (error) {
     console.error('❌ Критическая ошибка при инициализации:', error);
     showInitError();
   }
 }
-
 function setupVideoPlayerControls() {
   var requiredElements = [
     'seek-slider', 'volume-slider', 'play-pause-btn',
@@ -200,41 +156,21 @@ function setupVideoPlayerControls() {
   var modes = ['contain', 'fill', 'cover', 'zoom', 'none'];
   var modeIndex = 0;
   var video = getEl('video-player');
-
   if (!video) {
     console.error('Video player element not found');
     return;
   }
-
-  // Режим масштаба задаётся прямоугольником самого <video>, а не object-fit. На
-  // части ТВ (Hisense Vidaa) видео выводит аппаратный слой: он берёт у элемента
-  // только положение и размер в пикселях, а object-fit не видит — кнопка там
-  // переключала режимы вхолостую. Проверка на Vidaa тестовым видео показала:
-  // object-fit не работает ни в одном режиме, а рамка нужного размера — во всех
-  // четырёх. Так
-  // что каждый режим — своя рамка (applyVideoBox), а object-fit: fill только
-  // вписывает кадр в неё; в обычном браузере результат тот же.
   var zoomMode = 'contain';
-  // «Увеличить»: кадр больше «С полосами» во столько раз, чтобы фильм 2,40:1 с
-  // впечатанными в кадр 16:9 чёрными полосами заполнил экран по высоте. Где
-  // кончается изображение, плеер не знает (пикселей видео на ТВ страница не
-  // видит), поэтому коэффициент фиксированный: 2,40 / (16/9) = 1,35
   var ZOOM_FACTOR = 2.4 / (16 / 9);
   var FIT_CLASSES = ['video-object-fit-contain', 'video-object-fit-fill',
     'video-object-fit-cover', 'video-object-fit-none'];
-
   function setFitClass(fit) {
     for (var i = 0; i < FIT_CLASSES.length; i++) video.classList.remove(FIT_CLASSES[i]);
     video.classList.add('video-object-fit-' + fit);
   }
-
-  // На весь экран развёрнут сам <video> (часть ТВ-браузеров, мобильный Chrome):
-  // размер и место ему тогда задаёт браузер (стили :fullscreen с !important),
-  // наша рамка не действует, и режим держится только на object-fit
   function videoItselfFullscreen() {
     return (document.fullscreenElement || document.webkitFullscreenElement) === video;
   }
-
   function applyVideoBox() {
     var st = video.style;
     var ps = getEl('player-screen');
@@ -243,16 +179,9 @@ function setupVideoPlayerControls() {
     var vw = video.videoWidth, vh = video.videoHeight;
     if (!vw || !vh || !cw || !ch || videoItselfFullscreen()) {
       st.position = st.left = st.top = st.width = st.height = st.maxWidth = st.maxHeight = '';
-      // Прямоугольник не посчитан (размер кадра ещё неизвестен) или не действует
-      // (полноэкранный <video>) — режим целиком на object-fit, в том числе none
-      // для «Оригинала»; у «Увеличить» своего object-fit нет — ближе всего cover
       setFitClass(zoomMode === 'zoom' ? 'cover' : zoomMode);
       return;
     }
-    // Рамка уже нужного размера — кадр просто вписывается в неё. Для «С полосами»,
-    // «Обрезки» и «Оригинала» у рамки пропорции кадра, и fill ничего не искажает;
-    // для «Растянуть» рамка — весь экран. Заодно старые WebView (Chrome 66 на ТВ)
-    // не видят object-fit: none, с которым картинка «Оригинала» сыпалась на пиксели
     setFitClass('fill');
     var w, h;
     if (zoomMode === 'fill') {
@@ -274,31 +203,19 @@ function setupVideoPlayerControls() {
     st.left = Math.round((cw - w) / 2) + 'px';
     st.top = Math.round((ch - h) / 2) + 'px';
   }
-
   function setVideoObjectFit(mode) {
     zoomMode = mode;
-    applyVideoBox();   // и прямоугольник, и класс object-fit
+    applyVideoBox();
   }
-
-  // Прямоугольник зависит от размера кадра и экрана: новый ролик или серия,
-  // смена качества в потоке, поворот/resize окна, вход в полный экран
   video.addEventListener('loadedmetadata', applyVideoBox);
   video.addEventListener('resize', applyVideoBox);
   window.addEventListener('resize', applyVideoBox);
   document.addEventListener('fullscreenchange', applyVideoBox);
   document.addEventListener('webkitfullscreenchange', applyVideoBox);
-
-  // «Запоминать масштаб» (раздел «Плеер» и шестерёнка): режим кнопки переживает
-  // перезапуск приложения. На Tizen с AVPlay отдельно делать ничего не нужно:
-  // его слой повторяет рамку <video> (tizen-avplay.js, syncRect/cropRect) и
-  // выставляется заново после старта кадра (rectAfterStart) — Tizen 9 рамку,
-  // заданную до play(), не держит. Внутри одного запуска режим и так общий
-  // для всех роликов: zoomMode при новом видео не сбрасывается
   var savedZoom = getRememberedZoomMode();
   if (savedZoom) modeIndex = modes.indexOf(savedZoom);
   setVideoObjectFit(savedZoom || 'contain');
   window.getVideoZoomMode = function () { return zoomMode; };
-
   var zoomBtn = getEl('zoom-mode-btn');
   if (zoomBtn) {
     zoomBtn.onclick = function () {
@@ -315,18 +232,15 @@ function setupVideoPlayerControls() {
       showToast(modeNames[modes[modeIndex]]);
     };
   }
-
   var missingElements = requiredElements.filter(function (el) { return !getEl(el); });
   if (missingElements.length > 0) {
     console.warn('⚠️ Отсутствуют DOM элементы:', missingElements);
   }
-
   var seekSlider = getEl('seek-slider');
   var volumeSlider = getEl('volume-slider');
   var playPauseBtn = getEl('play-pause-btn');
   var exitPlayerBtn = getEl('exit-player-btn');
   var overlay = getEl('player-overlay');
-
   if (seekSlider) {
     seekSlider.value = 0;
     seekSlider.max = 100;
@@ -336,33 +250,26 @@ function setupVideoPlayerControls() {
   if (playPauseBtn && video) setupPlayPauseButton(playPauseBtn, video);
   if (volumeSlider && video) setupVolumeSlider(volumeSlider, video);
   if (exitPlayerBtn) setupExitButton(exitPlayerBtn);
-
   if (typeof setupEpisodesButton === 'function') setupEpisodesButton();
   if (typeof setupAudioButton === 'function') setupAudioButton();
   if (typeof setupSubtitlesButton === 'function') setupSubtitlesButton();
   if (typeof setupTracksButton === 'function') setupTracksButton();
   if (typeof setupPlayerSettingsButton === 'function') setupPlayerSettingsButton();
   if (typeof setupSeekButtons === 'function') setupSeekButtons();
-
   setupEpisodeNavigation();
   if (video) setupVideoEvents(video, volumeSlider, seekSlider);
-  // Строка буфера включается в шестерёнке плеера и помнится между запусками
   try { AppState.bufferHidden = localStorage.getItem('playerBufferHidden') === 'true'; } catch (e) { }
   if (overlay) setupOverlayControls(overlay);
-
   var savedVolume = localStorage.getItem('playerVolume');
   if (savedVolume !== null && video) {
     video.volume = parseFloat(savedVolume);
     if (volumeSlider) volumeSlider.value = video.volume;
   }
 }
-
-// durationMs — для подсказок длиннее зума (config.js: applyServerHlsOff)
 function showToast(message, durationMs) {
   var toast = document.createElement('div');
   toast.textContent = message;
   toast.style.cssText = 'position:fixed;bottom:20%;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.8);color:white;padding:8px 16px;border-radius:8px;z-index:9999;font-size:14px;pointer-events:none;';
-  // В полноэкранном режиме виден только полноэкранный элемент и его потомки
   var host = (typeof window.getOverlayHost === 'function') ? window.getOverlayHost() : document.body;
   host.appendChild(toast);
   setTimeout(function () {
@@ -370,34 +277,14 @@ function showToast(message, durationMs) {
     else if (toast && toast.parentNode) toast.parentNode.removeChild(toast);
   }, durationMs || APP_CONSTANTS.ZOOM_TOAST_DURATION_MS);
 }
-
-/**
- * Крупный баннер об ошибке — замена alert() в путях воспроизведения и поиска.
- *
- * alert() на телевизоре бесполезен: WebView либо не показывает его вовсе, либо
- * рисует системный диалог, который не виден в полноэкранном режиме и не
- * управляется пультом. Поэтому ошибки, которые пользователь ОБЯЗАН увидеть
- * (TorrServer недоступен, Jacred не отвечает), показываем своим блоком.
- *
- * showToast для этого мелковат — он про мимолётные подсказки вроде зума.
- * Здесь крупный шрифт, красная рамка и время показа подлиннее.
- *
- * Хост берём через getOverlayHost(): в полноэкранном режиме браузер рисует
- * только полноэкранный элемент и его потомков, и баннер в body был бы не виден.
- */
 var ERROR_BANNER_ID = 'app-error-banner';
 var ERROR_BANNER_MS = 6000;
 var errorBannerTimer = null;
-
 function showErrorBanner(message, detail) {
   if (!message) return;
-  // Экран предзагрузки, оставленный до первого кадра, закрыл бы баннер
   if (typeof window.releasePreloadScreen === 'function') window.releasePreloadScreen(true);
-
   var host = (typeof window.getOverlayHost === 'function') ? window.getOverlayHost() : document.body;
   if (!host) return;
-
-  // Второй баннер поверх первого не копим — заменяем текст
   var banner = document.getElementById(ERROR_BANNER_ID);
   if (banner && banner.parentNode !== host) {
     if (banner.remove) banner.remove(); else banner.parentNode.removeChild(banner);
@@ -414,13 +301,11 @@ function showErrorBanner(message, detail) {
       'box-shadow:0 8px 40px rgba(0,0,0,0.6);';
     host.appendChild(banner);
   }
-
   banner.innerHTML =
     '<div style="font-size:22px;font-weight:600;color:#ff8a8a;line-height:1.3">' +
     escapeBannerText(message) + '</div>' +
     (detail ? '<div style="font-size:15px;color:#c8c8c8;margin-top:10px;line-height:1.35">' +
       escapeBannerText(detail) + '</div>' : '');
-
   if (errorBannerTimer) clearTimeout(errorBannerTimer);
   errorBannerTimer = setTimeout(function () {
     errorBannerTimer = null;
@@ -429,17 +314,12 @@ function showErrorBanner(message, detail) {
     if (b.remove) b.remove(); else if (b.parentNode) b.parentNode.removeChild(b);
   }, ERROR_BANNER_MS);
 }
-
 function escapeBannerText(s) {
   return String(s == null ? '' : s).replace(/[&<>]/g, function (m) {
     return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[m];
   });
 }
-
 window.showErrorBanner = showErrorBanner;
-
-// ==================== ПРОВЕРКА ВЕРСИИ ====================
-// Сервер старее клиента? Новее — не беда: клиент обновляется позже
 function isServerOlder(server, client) {
   var a = String(server || '').match(/\d+/g) || [];
   var b = String(client || '').match(/\d+/g) || [];
@@ -449,9 +329,8 @@ function isServerOlder(server, client) {
   }
   return false;
 }
-
 function checkAppVersion() {
-  bgFetch('/api/version')   // через фоновый поток
+  bgFetch('/api/version')
     .then(function (response) { return response.json(); })
     .then(function (data) {
       var serverVersion = data.version;
@@ -470,36 +349,27 @@ function checkAppVersion() {
     })
     .catch(function (error) { console.error('❌ Ошибка проверки версии:', error); });
 }
-
-// ==================== ОБРАБОТЧИКИ ПЛЕЕРА ====================
 function setupSeekSliderEvents(seekSlider, videoPlayer) {
   var currentTimeEl = getEl('current-time');
   var loadingOverlay = getEl('loading-player-overlay');
   var loadingTimeEl = getEl('loading-time');
-
-  // Переменная для отслеживания начального значения ползунка при начале перетаскивания
   var seekStartValue = 0;
-
   seekSlider.addEventListener('mousedown', function () {
     if (typeof AppState !== 'undefined') {
       AppState.isSliderDragging = true;
       AppState.suppressTimeUpdate = true;
     }
-    // Запоминаем значение в момент начала перетаскивания
     seekStartValue = parseFloat(seekSlider.value) || 0;
     if (typeof resetMouseIdleTimer === 'function') resetMouseIdleTimer();
   });
-
   seekSlider.addEventListener('touchstart', function () {
     if (typeof AppState !== 'undefined') {
       AppState.isSliderDragging = true;
       AppState.suppressTimeUpdate = true;
     }
-    // Запоминаем значение в момент начала перетаскивания
     seekStartValue = parseFloat(seekSlider.value) || 0;
     if (typeof resetMouseIdleTimer === 'function') resetMouseIdleTimer();
   });
-
   seekSlider.addEventListener('input', function (e) {
     var newPreviewTime = parseFloat(e.target.value);
     if (isFinite(newPreviewTime)) {
@@ -510,17 +380,13 @@ function setupSeekSliderEvents(seekSlider, videoPlayer) {
       if (typeof AppState !== 'undefined' && (AppState.isSeeking || (loadingOverlay && loadingOverlay.classList.contains('active')))) {
         if (loadingTimeEl) loadingTimeEl.textContent = formatTime(newPreviewTime);
       }
-
-      // ПОКАЗЫВАЕМ ОВЕРЛЕЙ ПЕРЕМОТКИ ПРИ ПЕРЕТАСКИВАНИИ ПОЛЗУНКА
       if (typeof window.showSeekOverlay === 'function') {
-        // Определяем направление на основе сравнения с начальным значением
         var direction = newPreviewTime >= seekStartValue ? 1 : -1;
         window.showSeekOverlay(newPreviewTime, direction);
       }
     }
     if (typeof resetMouseIdleTimer === 'function') resetMouseIdleTimer();
   });
-
   seekSlider.addEventListener('change', async function (e) {
     var targetAbsoluteTime = parseFloat(e.target.value);
     if (typeof AppState !== 'undefined') {
@@ -528,12 +394,9 @@ function setupSeekSliderEvents(seekSlider, videoPlayer) {
       AppState.previewTime = targetAbsoluteTime;
       AppState.suppressTimeUpdate = true;
     }
-
-    // СКРЫВАЕМ ОВЕРЛЕЙ С ЗАДЕРЖКОЙ после окончания перетаскивания
     if (typeof window.scheduleHideSeekOverlay === 'function') {
       window.scheduleHideSeekOverlay();
     }
-
     if (!isFinite(targetAbsoluteTime) || targetAbsoluteTime < 0) {
       if (typeof AppState !== 'undefined') {
         AppState.previewTime = null;
@@ -542,7 +405,6 @@ function setupSeekSliderEvents(seekSlider, videoPlayer) {
       return;
     }
     tsLog('🎚️ Seek to: ' + formatTime(targetAbsoluteTime));
-
     if (!AppState || !AppState.hls) {
       if (videoPlayer) {
         videoPlayer.currentTime = targetAbsoluteTime - (AppState && AppState.seekOffset || 0);
@@ -555,19 +417,15 @@ function setupSeekSliderEvents(seekSlider, videoPlayer) {
       if (typeof resetMouseIdleTimer === 'function') resetMouseIdleTimer();
       return;
     }
-
     if (typeof seekStream === 'function') {
       await seekStream(targetAbsoluteTime, 'slider');
     }
     if (typeof resetMouseIdleTimer === 'function') resetMouseIdleTimer();
   });
-
   seekSlider.addEventListener('mouseup', function () {
-    // СКРЫВАЕМ ОВЕРЛЕЙ С ЗАДЕРЖКОЙ
     if (typeof window.scheduleHideSeekOverlay === 'function') {
       window.scheduleHideSeekOverlay();
     }
-
     setTimeout(function () {
       if (!AppState || !AppState.isSliderDragging) return;
       if (typeof AppState !== 'undefined') {
@@ -581,13 +439,10 @@ function setupSeekSliderEvents(seekSlider, videoPlayer) {
     }, 200);
     if (typeof resetMouseIdleTimer === 'function') resetMouseIdleTimer();
   });
-
   seekSlider.addEventListener('touchend', function () {
-    // СКРЫВАЕМ ОВЕРЛЕЙ С ЗАДЕРЖКОЙ
     if (typeof window.scheduleHideSeekOverlay === 'function') {
       window.scheduleHideSeekOverlay();
     }
-
     setTimeout(function () {
       if (!AppState || !AppState.isSliderDragging) return;
       if (typeof AppState !== 'undefined') {
@@ -602,7 +457,6 @@ function setupSeekSliderEvents(seekSlider, videoPlayer) {
     if (typeof resetMouseIdleTimer === 'function') resetMouseIdleTimer();
   });
 }
-
 function setupPlayPauseButton(playPauseBtn, videoPlayer) {
   playPauseBtn.addEventListener('click', function (e) {
     var loadingOverlay = getEl('loading-player-overlay');
@@ -621,7 +475,6 @@ function setupPlayPauseButton(playPauseBtn, videoPlayer) {
     if (typeof resetMouseIdleTimer === 'function') resetMouseIdleTimer();
   });
 }
-
 function setupVolumeSlider(volumeSlider, videoPlayer) {
   volumeSlider.addEventListener('input', function (e) {
     var loadingOverlay = getEl('loading-player-overlay');
@@ -635,7 +488,6 @@ function setupVolumeSlider(volumeSlider, videoPlayer) {
     localStorage.setItem('playerVolume', vol);
   });
 }
-
 function setupExitButton(exitPlayerBtn) {
   exitPlayerBtn.addEventListener('click', function (e) {
     e.stopPropagation();
@@ -644,11 +496,9 @@ function setupExitButton(exitPlayerBtn) {
     if (typeof window.exitPlayer === 'function') window.exitPlayer();
   });
 }
-
 function setupEpisodeNavigation() {
   var prevEpisodeBtn = getEl('prev-episode-btn');
   var nextEpisodeBtn = getEl('next-episode-btn');
-
   if (prevEpisodeBtn) {
     prevEpisodeBtn.addEventListener('click', function (e) {
       e.stopPropagation();
@@ -664,7 +514,6 @@ function setupEpisodeNavigation() {
     });
   }
 }
-
 function setupVideoEvents(videoPlayer, volumeSlider, seekSlider) {
   var handlers = {
     volumechange: function () {
@@ -697,8 +546,6 @@ function setupVideoEvents(videoPlayer, volumeSlider, seekSlider) {
       tsLog('🏁 Видео закончилось');
       if (typeof resetMouseIdleTimer === 'function') resetMouseIdleTimer();
     },
-    // Иконка воспроизведения/паузы — по самому <video>: его ставит на паузу и
-    // запускает не только кнопка (автозапуск, смена серии, перемотка)
     play: function () {
       if (typeof updatePlayPauseButton === 'function') updatePlayPauseButton();
     },
@@ -706,50 +553,24 @@ function setupVideoEvents(videoPlayer, volumeSlider, seekSlider) {
       if (typeof updatePlayPauseButton === 'function') updatePlayPauseButton();
     }
   };
-
   Object.keys(handlers).forEach(function (event) {
     videoPlayer.addEventListener(event, handlers[event]);
   });
 }
-
-/**
- * Тик строки буфера и проверки «Пропустить вступление / титры».
- *
- * Живёт ровно столько, сколько открыт плеер. Раньше здесь стоял вечный
- * setInterval на 300 мс: он просыпался больше трёх раз в секунду и на главной,
- * и в каталоге, и в настройках — только чтобы посмотреть на AppState и уснуть
- * обратно. На телевизоре это заметная фоновая работа за всю сессию.
- *
- * Цепочка на setTimeout обрывается сама, как только экран перестал быть
- * плеерным, поэтому отдельная «остановка» никому не нужна: достаточно позвать
- * startBufferUpdates() там, где плеер открывается.
- *
- * Условия !bufferHidden в тике нет намеренно: на нём же висит проверка
- * вступления и титров, и со скрытой строкой буфера (жёлтая кнопка на пульте)
- * кнопка «Пропустить» переставала появляться. Саму строку updateBufferDisplay
- * при скрытом буфере всё так же не перерисовывает.
- */
 var BUFFER_TICK_MS = 300;
 var bufferTickTimer = null;
-
 function bufferTick() {
   bufferTickTimer = null;
   if (typeof AppState === 'undefined' || !AppState) return;
-  if (AppState.currentScreen !== 'player') return;   // ушли из плеера — цепочка кончилась
+  if (AppState.currentScreen !== 'player') return;
   if (!AppState.isSeeking && typeof updateBufferDisplay === 'function') updateBufferDisplay();
   bufferTickTimer = setTimeout(bufferTick, BUFFER_TICK_MS);
 }
-
 function startBufferUpdates() {
-  if (bufferTickTimer) return;   // уже идёт, второй цепочки не нужно
+  if (bufferTickTimer) return;
   bufferTick();
 }
 window.startBufferUpdates = startBufferUpdates;
-
-/**
- * Показать/скрыть строку буфера и статистику TorrServer. Зовут шестерёнка
- * плеера (player.js: setupPlayerSettingsButton) и жёлтая кнопка пульта.
- */
 function toggleBufferVisibility() {
   AppState.bufferHidden = !AppState.bufferHidden;
   try { localStorage.setItem('playerBufferHidden', AppState.bufferHidden ? 'true' : 'false'); } catch (e) { }
@@ -761,48 +582,29 @@ function toggleBufferVisibility() {
     var subtitleElement = getEl('player-subtitle');
     if (subtitleElement) subtitleElement.classList.add('hidden');
   }
-  // Строка статистики TorrServer появилась или пропала — опрос /cache
-  // переходит на секундный или десятисекундный шаг (torrserverstats.js)
   if (typeof refreshTorrentStatsCadence === 'function') refreshTorrentStatsCadence();
   if (typeof window.updatePlayerSettingsMenu === 'function') window.updatePlayerSettingsMenu();
   if (typeof resetMouseIdleTimer === 'function') resetMouseIdleTimer();
 }
 window.toggleBufferVisibility = toggleBufferVisibility;
-
 function setupOverlayControls(overlay) {
-  // Панель видна по .touch-active (или :hover мыши над видео). Гасит её один
-  // таймер бездействия — resetMouseIdleTimer в player.js, его продлевают и
-  // мышь, и пульт. Раньше здесь был второй, свой таймер на 3 с: его заводило
-  // только движение мыши, а нажатия пульта не продлевали: после одного
-  // mousemove панель гасла через 3 с, сколько ни нажимай. На Tizen так и было
-  // посреди листания кнопок (курсора не видно, а событие, похоже, приходит),
-  // на ПК это прятал :hover мыши над видео.
   function showControls() {
     if (typeof resetMouseIdleTimer === 'function') resetMouseIdleTimer();
     else overlay.classList.add('touch-active');
   }
-
   overlay.addEventListener('mousemove', function () {
-    // Сразу после «Назад» движение HUD не показывает (player.js: mutePlayerMouse)
     if (typeof isPlayerMouseMuted === 'function' && isPlayerMouseMuted()) return;
     showControls();
     if (typeof resetMouseIdleTimer === 'function') resetMouseIdleTimer();
   });
-
-  // Клик или касание по самому видео (не по кнопкам): одно — пауза и снятие
-  // с паузы, два подряд — полный экран и выход из него (кнопки «Полный
-  // экран» в панели больше нет). Одиночное ждёт VIDEO_DOUBLE_TAP_MS: иначе
-  // двойной клик успевал бы поставить паузу и тут же снять её.
   var VIDEO_DOUBLE_TAP_MS = 300;
   var tapTimer = null;
   var tapStartX = 0, tapStartY = 0, lastTouchAt = 0;
-
   function anyPlayerPanelOpen() {
     if (typeof PLAYER_PANELS === 'undefined' || typeof isPlayerPanelOpen !== 'function') return false;
     for (var name in PLAYER_PANELS) if (isPlayerPanelOpen(name)) return true;
     return false;
   }
-
   function toggleVideoPause() {
     var vp = getEl('video-player');
     if (!vp) return;
@@ -814,10 +616,7 @@ function setupOverlayControls(overlay) {
     }
     if (typeof updatePlayPauseButton === 'function') updatePlayPauseButton();
   }
-
   function videoTap() {
-    // Открыта панель серий/звука/субтитров — нажатие мимо неё только
-    // закрывает панель (клик закроет и обработчик на document)
     if (anyPlayerPanelOpen()) {
       if (typeof closePlayerPanels === 'function') closePlayerPanels();
       return;
@@ -833,7 +632,6 @@ function setupOverlayControls(overlay) {
       toggleVideoPause();
     }, VIDEO_DOUBLE_TAP_MS);
   }
-
   overlay.addEventListener('touchstart', function (e) {
     showControls();
     if (typeof resetMouseIdleTimer === 'function') resetMouseIdleTimer();
@@ -843,43 +641,32 @@ function setupOverlayControls(overlay) {
       tapStartY = e.touches[0].clientY;
     }
   }, { passive: false });
-
   overlay.addEventListener('touchend', function (e) {
     lastTouchAt = Date.now();
     if (typeof resetMouseIdleTimer === 'function') resetMouseIdleTimer();
-    // По кнопкам и ползункам — их обрабатывает делегирование касаний
     if (e.target !== overlay) return;
     var t = e.changedTouches && e.changedTouches[0];
     if (t && (Math.abs(t.clientX - tapStartX) > 20 || Math.abs(t.clientY - tapStartY) > 20)) return;
     videoTap();
   });
-
   overlay.addEventListener('click', function (e) {
     if (e.target !== overlay) return;
-    // Следом за касанием браузер может прислать и click — его не считаем
     if (Date.now() - lastTouchAt < 800) return;
     videoTap();
   });
 }
-
-// ==================== НАВИГАЦИЯ ====================
 function setupNavigation() {
   var settingsBtn = getEl('settings-btn');
   if (settingsBtn) {
     settingsBtn.addEventListener('click', function () {
       var torrserverSection = getEl('torrserver-section');
       var configScreen = getEl('config-screen');
-      // Куда вернёт «назад» из настроек, помнит стек переходов (nav.js): запись
-      // кладём здесь, снимает её onBack (control.js). Повторное открытие поверх
-      // уже открытых (ветка «сервер недоступен», torrents.js) стек склеит сам.
       if (window.Nav) Nav.push('config', { key: 'config' });
       if (torrserverSection) torrserverSection.style.display = 'none';
-      // Вкладку — до показа экрана, иначе мелькала та, с которой ушли (control.js)
       if (configScreen && window.getComputedStyle(configScreen).display === 'none') {
         if (typeof window.resetConfigScreenTab === 'function') window.resetConfigScreenTab();
       }
       if (configScreen) {
-        // Проявление как у вкладок (showContentScreen); fadeIn сам выставит display
         if (typeof Animations !== 'undefined' && typeof Animations.fadeIn === 'function') {
           Animations.fadeIn(configScreen, { display: 'flex', duration: Animations.UI_FADE.screen });
         } else {
@@ -893,47 +680,25 @@ function setupNavigation() {
       }, APP_CONSTANTS.NAVIGATION_DELAY_MS);
     });
   }
-
   var backFromDetail = getEl('back-from-detail');
   if (backFromDetail) {
     backFromDetail.addEventListener('click', function () {
       tsLog('🔙 Возврат из детального просмотра');
-      // Куда возвращаться, решает стек переходов (nav.js): под записью карточки
-      // лежит то, откуда её открыли, — предыдущая карточка цепочки, раздача,
-      // сетка, раздел или выдача поиска.
       var navLeft = window.Nav ? Nav.top() : null;
       var navTo = (navLeft && (navLeft.screen === 'detail' || navLeft.screen === 'torrent-detail'))
         ? Nav.pop(navLeft.screen) : null;
       var mainContainer = getEl('main-container');
-      // Фон карточки здесь больше не сбрасываем: подложка должна оставаться на месте,
-      // пока идёт затухание. Её снимает animations.js в конце анимации закрытия
-      // (finishDetailHide), а ветки ниже, которые сразу открывают другую карточку,
-      // делают это сами.
       var savedScroll = typeof AppState.backupScroll === 'number' ? AppState.backupScroll : 0;
-
       var currentTorrentHash = AppState && AppState.currentDetailItem ? AppState.currentDetailItem.hash : null;
       tsLog('🔍 Hash для восстановления:', currentTorrentHash);
-      // Карточка раздачи закрывается — раздачу останавливаем (torrents.js)
       if (typeof window.dropOpenTorrentDetail === 'function') window.dropOpenTorrentDetail();
-
-      // Детали раздачи, открытые из выдачи «Поиска торрентов», уходят обратно в
-      // выдачу (ниже, ветка поиска): она не уничтожена, оверлей только спрятан.
-      // Каталожную карточку под поиском перерисует hideSearchResults, когда до
-      // неё дойдёт «назад», — по записи 'detail' в стеке.
       if (navLeft && navLeft.screen === 'torrent-detail' && navTo && navTo.screen === 'search') {
         AppState.playFromHash = false;
         AppState.isCatalogSerials = false;
       }
-
-      // Запасной путь — карточку открыли в обход стека: в раздел, где мы были
       var target = navTo ? navTo.screen : null;
       if (!target) target = (AppState.inSearch === 'catalog' || AppState.inSearch === 'home') ? AppState.inSearch : 'torrents';
       tsLog('📍 «назад» из карточки →', target);
-
-      // Предыдущая карточка той же цепочки (рекомендации, «Открыть карточку» из
-      // раздачи): закрывать нечего, новая подменит текущую через beginDetailSwap.
-      // resetDetailBackground здесь не зовём — он разобрал бы карточку, которая
-      // ещё на экране; чисткой занимается сам showCatalogDetail / showDetail.
       if (target === 'detail' || target === 'torrent-detail') {
         setTimeout(function () {
           if (target === 'detail') window.showCatalogDetail(navTo.data.item, navTo.data.index || 0, null);
@@ -941,64 +706,33 @@ function setupNavigation() {
         }, APP_CONSTANTS.DETAIL_HIDE_DELAY_MS);
         return;
       }
-
-      // Затухание запускаем сразу по нажатию «назад»: восстановление экрана ниже
-      // (скролл, фокус) идёт параллельно, под уходящей карточкой — поэтому реакция
-      // мгновенная, а сам переход плавный.
-      //
-      // Назад в выдачу поиска: карточку не гасим и экран под поиском не
-      // показываем — выдача проявится поверх карточки сама (ветка 'search' в
-      // restoreFocusAfterNavigation). Иначе между карточкой и выдачей мелькал
-      // экран, с которого пришли в поиск.
       var backToSearch = target === 'search';
       if (!backToSearch) hideDetailView();
       if (mainContainer) mainContainer.style.pointerEvents = 'auto';
-
       var torrserverSection = getEl('torrserver-section');
       if (torrserverSection && !backToSearch) torrserverSection.style.display = 'block';
-
       var returnTo = target === 'grid' ? 'catalog' : target;
-      // Прокрутка того экрана, куда возвращаемся, — из его записи в стеке
       if (navTo && navTo.restore && typeof navTo.restore.scrollTop === 'number') savedScroll = navTo.restore.scrollTop;
-      // Под карточкой не бывает настроек, доната или плеера — но если стек так
-      // говорит, лучше уйти в текущий раздел, чем в никуда
       if (['home', 'catalog', 'torrents', 'search'].indexOf(returnTo) === -1) {
         returnTo = (AppState.inSearch === 'catalog' || AppState.inSearch === 'home') ? AppState.inSearch : 'torrents';
       }
       var restoreCtx = { currentTorrentHash: currentTorrentHash, savedScroll: savedScroll, navEntry: navTo };
-
-      // Без задержки DETAIL_HIDE_DELAY_MS: она нужна, пока карточка гаснет, а
-      // здесь реакцией на «назад» и служит проявление выдачи
       if (backToSearch) {
         restoreFocusAfterNavigation('search', restoreCtx);
         return;
       }
-
       setTimeout(function () {
         if (typeof updateFocusableElements !== 'function' || typeof setFocus !== 'function') {
           console.error('❌ Функции навигации еще не загружены');
           return;
         }
-
         restoreFocusAfterNavigation(returnTo, restoreCtx);
-
-        // Страховка: если ветка выше не тронула карточку, закрываем её здесь.
-        // Повторный вызов ничего не перезапускает — анимация уже идёт.
         if (typeof Animations !== 'undefined') Animations.animateDetailHide();
       }, APP_CONSTANTS.DETAIL_HIDE_DELAY_MS);
     });
     AppState.isCatalogSearch = false;
   }
 }
-
-/**
- * Прячем детальный просмотр плавно.
- *
- * display:none ставит сама анимация в конце затухания (animations.js:
- * animateDetailHide). Прямое присваивание display:none обрывало бы затухание:
- * раньше все ветки ниже прятали элемент сразу, а Animations.animateDetailHide()
- * вызывался уже по скрытому — поэтому карточка закрывалась резко.
- */
 function hideDetailView(opts) {
   if (typeof Animations !== 'undefined' && typeof Animations.animateDetailHide === 'function') {
     Animations.animateDetailHide(null, opts);
@@ -1006,11 +740,6 @@ function hideDetailView(opts) {
   }
   if (detailView) detailView.style.display = 'none';
 }
-
-// Прокрутку раздела запоминает его запись в стеке переходов (nav.js) в момент
-// ухода из него. Общему AppState.backupScroll верить нельзя: пока открыт поиск
-// или плеер, раздел скрыт и #main-container прокручен в ноль, а перерисовка
-// карточки по дороге обратно (setupDetailLayout) записывает этот ноль поверх.
 if (window.Nav) {
   var navScrollSnapshot = {
     snapshot: function () {
@@ -1021,64 +750,42 @@ if (window.Nav) {
   Nav.register('catalog', navScrollSnapshot);
   Nav.register('torrents', navScrollSnapshot);
 }
-
 function restoreFocusAfterNavigation(returnTo, context) {
   if (returnTo === 'catalog') {
     showContentScreen('catalog', context.savedScroll);
-
     if (typeof isCatalogRowsMode === 'function' && isCatalogRowsMode()) {
       hideDetailView();
-      // Позицию ставим мгновенно: карточка только начала таять и ещё
-      // непрозрачна, так что переезд к нужному ряду проходит незаметно.
-      // Плавная прокрутка здесь доезжала бы уже сквозь полупрозрачную карточку.
       if (typeof window.withInstantScroll === 'function') window.withInstantScroll(restoreRowFocus);
       else restoreRowFocus();
       return;
     }
-
-    // Сетка «Избранное», где в карточке сняли звёздочку, — перечитать
-    // (reloadFavoritesGrid, catalog.js): иначе фильм остаётся в сетке
     if (catalogState.currentCatalog === 'favorites' && catalogState.favoritesGridStale &&
       typeof window.reloadFavoritesGrid === 'function') {
       hideDetailView();
       window.reloadFavoritesGrid();
       return;
     }
-
-    // если каталог уже загружен и сетка в DOM — НЕ перерендериваем
     var catalogGrid = getEl('catalog-grid');
     if (catalogState.currentCatalog === AppState.backCurrentCatalog &&
       catalogState.items.length > 0 && catalogGrid && catalogGrid.children.length > 0) {
-
       hideDetailView();
-
-      // Восстанавливаем скролл ДО фокусировки
       var mc = getEl('main-container');
       if (mc && typeof context.savedScroll === 'number') {
         mc.scrollTop = context.savedScroll;
       }
-
-      // Фокус на нужную карточку без перерендера
       if (typeof window.ensureCatalogFocus === 'function') {
         window.ensureCatalogFocus(true);
       }
       return;
     }
-
-    // Возвращаться не в чего: пустой ключ loadCatalog молча пропустит, и экран
-    // останется без сетки и без фокуса. Лучше домой, чем в пустоту
     if (!AppState.backCurrentCatalog && !catalogState.items.length) {
       hideDetailView();
       if (typeof window.showCatalogList === 'function') window.showCatalogList();
       return;
     }
-
-    // Только если каталог реально нужно загрузить заново
     window.loadCatalog(AppState.backCurrentCatalog).then(function () {
-      // Карточка могла быть глубже первой страницы
       return typeof window.extendCatalogToSelected === 'function' ? window.extendCatalogToSelected() : null;
     }).then(function () {
-      // Восстанавливаем скролл ДО фокусировки
       var mc = getEl('main-container');
       if (mc && typeof context.savedScroll === 'number') {
         mc.scrollTop = context.savedScroll;
@@ -1094,27 +801,14 @@ function restoreFocusAfterNavigation(returnTo, context) {
     });
     return;
   }
-
-  // Карточку открывали с главной (раньше это перехватывал home.js по флагу
-  // detailFromHome — теперь место возврата знает стек)
   if (returnTo === 'home' && window.HomeScreen && typeof window.HomeScreen.show === 'function') {
     hideDetailView();
     window.HomeScreen.show({ restoreFocus: true });
     return;
   }
-
   if (returnTo === 'search') {
     if (typeof window.showSearchResults === 'function') {
-      // Выдачу TMDB могли подменить раздачами («Поиск торрентов» из карточки):
-      // вернуть её из памяти, иначе проявится пустой или чужой список
       if (typeof window.restoreSearchEntry === 'function') window.restoreSearchEntry(context && context.navEntry);
-      // restoreCard — фокус на карточку, из которой открывали фильм, а не в строку.
-      // Выдача проявляется ПОВЕРХ ещё видимой карточки, и прячем карточку, только
-      // когда выдача закрыла экран. Раньше карточка гасла сразу, и сквозь
-      // проявляющуюся выдачу было видно экран, с которого пришли в поиск.
-      // Флаг — на случай, если за время проявления успеют уйти дальше: новую
-      // карточку прятать нельзя (снимает showGlobalSearchDetail), а при выходе из
-      // поиска карточку надо убрать сразу (hideSearchResults в torrents.js)
       AppState.detailUnderSearch = true;
       window.showSearchResults({
         restoreCard: true,
@@ -1130,35 +824,25 @@ function restoreFocusAfterNavigation(returnTo, context) {
     hideDetailView();
     return;
   }
-
   if (returnTo === 'torrents') {
     if (typeof window.clearSearchResultsContainer === 'function') window.clearSearchResultsContainer();
     showContentScreen('torrents');
-
-    // Скролл восстанавливаем синхронно, ДО фокусировки, как в ветке каталога:
-    // showContentScreen применяет его только в requestAnimationFrame, а
-    // ensureTorrentFocus проверяет видимость карточки прямо сейчас. Иначе он
-    // решает, что скроллить не нужно, а кадром позже rAF уводит список наверх.
     var mcTorrents = getEl('main-container');
     var savedTorrentsScroll = AppState.contentScroll ? AppState.contentScroll.torrents : null;
     if (mcTorrents && typeof savedTorrentsScroll === 'number') {
       mcTorrents.scrollTop = savedTorrentsScroll;
     }
-
     if (context.currentTorrentHash) {
       window.lastSelectedTorrentHash = context.currentTorrentHash;
       tsLog('💾 Сохранен hash для восстановления:', context.currentTorrentHash);
     }
-
     updateFocusableElements();
-
     if (typeof window.ensureTorrentFocus === 'function') {
       hideDetailView();
       window.ensureTorrentFocus(true);
       tsLog('🎯 Фокус восстановлен через ensureTorrentFocus');
       return;
     }
-
     var targetIndex = findTorrentCardIndex(context.currentTorrentHash);
     if (targetIndex === -1 && typeof lastSelectedTorrentIndex !== 'undefined') {
       targetIndex = findTorrentCardByIndex(lastSelectedTorrentIndex);
@@ -1166,12 +850,10 @@ function restoreFocusAfterNavigation(returnTo, context) {
     if (targetIndex === -1) {
       targetIndex = findFirstTorrentCardIndex();
     }
-
     setFocus(targetIndex !== -1 ? targetIndex : 0);
     hideDetailView();
   }
 }
-
 function findTorrentCardIndex(hash) {
   if (!hash) return -1;
   tsLog('🔍 Поиск карточки с hash:', hash);
@@ -1188,7 +870,6 @@ function findTorrentCardIndex(hash) {
   }
   return -1;
 }
-
 function findTorrentCardByIndex(savedIndex) {
   tsLog('🔍 Поиск по сохраненному индексу:', savedIndex);
   var cardIndices = [];
@@ -1205,7 +886,6 @@ function findTorrentCardByIndex(savedIndex) {
   }
   return -1;
 }
-
 function findFirstTorrentCardIndex() {
   var fLen = focusableElements.length;
   for (var k = 0; k < fLen; k++) {
@@ -1216,8 +896,6 @@ function findFirstTorrentCardIndex() {
   }
   return -1;
 }
-
-// ==================== ПОИСК ====================
 function setupSearch() {
   var searchInput = getEl('search-query');
   var searchBtn = getEl('search-btn');
@@ -1225,24 +903,15 @@ function setupSearch() {
   var tabTorrents = getEl('tab-torrents');
   var tabSearch = getEl('tab-search');
   var tabCatalog = getEl('tab-catalog');
-
   if (searchBtn && searchInput) {
     searchBtn.addEventListener('click', function () {
-      // Под замком кнопка бессмысленна: запрос задан карточкой фильма и не
-      // меняется, результаты уже на экране. А снять здесь замок означало бы
-      // открыть ровно ту дыру, ради которой он и появился — поэтому просто
-      // ничего не делаем. С пульта кнопка в этом режиме и так недостижима
-      // (control.js убирает её из фокусируемых), это про мышь и тач.
       if (window.AppState && AppState.searchLocked) return;
-
       var query = searchInput.value.trim();
-      // Свободный поиск: контекст карточки каталога больше не действует
       if (typeof window.clearCatalogSearchContext === 'function') window.clearCatalogSearchContext();
       if (typeof showSearchResults === 'function') showSearchResults();
       if (query && typeof searchTorrents === 'function') searchTorrents(query);
     });
   }
-
   if (searchInput) {
     searchInput.addEventListener('keypress', function (e) {
       if (e.key === 'Enter') {
@@ -1252,18 +921,13 @@ function setupSearch() {
       }
     });
   }
-
   if (closeSearchBtn && typeof hideSearchResults === 'function') {
     closeSearchBtn.addEventListener('click', function () {
-      // Куда вернуться, в том числе в карточку под поиском, знает стек (nav.js)
       hideSearchResults();
     });
   }
-
   if (tabTorrents && typeof hideSearchResults === 'function' && typeof loadTorrents === 'function') {
     tabTorrents.addEventListener('click', function () {
-      // Уже загруженный список сверяем с TorrServer на каждое нажатие, в том
-      // числе повторное: торрент мог добавиться в обход этого экрана
       if (AppState.torrentsLoaded && typeof window.syncTorrentsList === 'function') {
         window.syncTorrentsList();
       }
@@ -1275,9 +939,6 @@ function setupSearch() {
         if (typeof AppState !== 'undefined') AppState.inSearch = 'torrents';
         hideSearchResults();
         if (window.Nav) Nav.reset('torrents');
-        // Ушли из сетки категории в «Мои торренты»: стек сброшен, вернуться в
-        // неё можно только плиткой с главной — как и при уходе кнопкой
-        // «Главная» (home.js), карточки в скрытом DOM не держим
         if (typeof catalogState !== 'undefined' && catalogState.currentCatalog &&
           typeof window.releaseCatalogGrid === 'function') {
           window.releaseCatalogGrid();
@@ -1287,8 +948,6 @@ function setupSearch() {
         if (tabCatalog) tabCatalog.classList.remove('active');
         var tabFavoritesEl = getEl('tab-favorites');
         if (tabFavoritesEl) tabFavoritesEl.classList.remove('active');
-        // Оверлей поиска прячет сам hideSearchResults — в конце затухания.
-        // Ставить .hidden здесь нельзя: display:none оборвал бы переход.
         showContentScreen('torrents');
         var torrentsGrid = getEl('torrents-grid');
         if (!AppState.torrentsLoaded && !AppState.torrentsLoading) {
@@ -1305,11 +964,8 @@ function setupSearch() {
       }
     });
   }
-
   if (tabSearch && typeof showSearchResults === 'function') {
     tabSearch.addEventListener('click', function () {
-      // Осознанный переход к свободному поиску: снимаем замок и забываем,
-      // из какой карточки пришли — иначе к найденному прикрепится чужой TMDB
       if (typeof window.setSearchLocked === 'function') window.setSearchLocked(false);
       if (typeof window.clearCatalogSearchContext === 'function') window.clearCatalogSearchContext();
       showSearchResults();
@@ -1318,15 +974,12 @@ function setupSearch() {
       }
     });
   }
-
   if (tabCatalog && typeof window.loadCatalogList === 'function') {
     tabCatalog.addEventListener('click', function () {
       if (typeof AppState !== 'undefined') AppState.inSearch = 'catalog';
       if (!tabCatalog.classList.contains('active')) {
         window.pendingCatalogPoster = null;
         window.pendingCatalogItem = null;
-        // Обычное открытие вкладки всегда начинает каталог с первой карточки.
-        // Состояние lastSelected* сохраняется только для возврата из detail.
         if (typeof catalogState !== 'undefined') {
           catalogState.lastSelectedIndex = 0;
           catalogState.lastSelectedId = null;
@@ -1339,7 +992,6 @@ function setupSearch() {
         }
         localStorage.removeItem('lastCatalogCardIndex');
         if (typeof hideSearchResults === 'function') hideSearchResults();
-        // .hidden на оверлее поиска ставит hideSearchResults в конце затухания
         var tabTorrentsEl = getEl('tab-torrents');
         var tabSearchEl = getEl('tab-search');
         var tabFavoritesEl = getEl('tab-favorites');
@@ -1349,22 +1001,17 @@ function setupSearch() {
         tabCatalog.classList.add('active');
         showContentScreen('catalog');
         if (window.Nav) Nav.reset('catalog');
-        // «Избранное» открывали кнопкой шапки — это был отдельный раздел, и
-        // «Каталог» после него начинается с рядов, а не с той же сетки
         if (typeof catalogState !== 'undefined' && catalogState.favoritesFromTopbar) {
           catalogState.favoritesFromTopbar = false;
           window.loadCatalogList();
           return;
         }
-        // Смотрим на активный вид: открыта категория — на её сетку, иначе на ряды.
-        // Раньше вид был один, и проверять было нечего.
         var catalogView = (typeof catalogState !== 'undefined' && catalogState.currentCatalog)
           ? getEl('catalog-grid')
           : getEl('catalog-rows');
         if (!catalogView || !catalogView.hasChildNodes()) {
           window.loadCatalogList();
         } else {
-          // DOM уже тёплый, поэтому загрузки нет; задаём первую карточку явно.
           setTimeout(function () {
             if (AppState.currentScreen === 'catalog' && typeof window.ensureCatalogFocus === 'function') {
               window.ensureCatalogFocus(true);
@@ -1374,53 +1021,32 @@ function setupSearch() {
       }
     });
   }
-
   setupVoiceSearch(searchInput);
 }
-
-/**
- * Голосовой ввод в строку поиска — микрофон слева от неё.
- *
- * Только в Android-приложении: Web Speech API в WebView нет, речь распознаёт
- * само приложение (AndroidJS.voiceSearchStart, MainActivity.startVoiceSearch)
- * и шлёт события в window.onAndroidVoiceSearch(event, text):
- *   listening — микрофон открыт;
- *   partial   — промежуточный текст, пока человек говорит;
- *   result    — итог (пустой, если ничего не разобрали);
- *   cancel    — отменили или запись так и не началась;
- *   error     — распознавание недоступно, text — что показать.
- * Старое приложение без voiceSearchStart кнопку просто не показывает.
- */
 function setupVoiceSearch(searchInput) {
   var btn = getEl('voice-search-btn');
   if (!btn || !searchInput) return;
   if (!window.AndroidJS || typeof AndroidJS.voiceSearchStart !== 'function') return;
-
   var header = btn.parentNode;
   if (header && header.classList) header.classList.add('voice-search-on');
   var placeholder = searchInput.getAttribute('placeholder') || '';
   var listening = false;
-
   function setListening(on) {
     listening = on;
     btn.classList.toggle('listening', on);
     searchInput.setAttribute('placeholder', on ? 'Говорите…' : placeholder);
   }
-
   btn.addEventListener('click', function () {
     if (window.AppState && AppState.searchLocked) return;
-    // Повторное нажатие — «хватит»: приложение отдаст то, что успело разобрать
     if (listening) {
       try { AndroidJS.voiceSearchStop(); } catch (e) { setListening(false); }
       return;
     }
-    // Новый запрос диктуется с чистого листа
     if (searchInput.value) searchInput.value = '';
     if (document.activeElement === searchInput) searchInput.blur();
     setListening(true);
     try { AndroidJS.voiceSearchStart(); } catch (e) { setListening(false); }
   });
-
   window.onAndroidVoiceSearch = function (event, text) {
     text = text ? String(text) : '';
     if (event === 'listening') { setListening(true); return; }
@@ -1434,36 +1060,24 @@ function setupVoiceSearch(searchInput) {
       if (text) showToast(text);
       return;
     }
-    // Итог после ухода с экрана поиска (stopVoiceSearch) не нужен
     if (!wasListening || event !== 'result') return;
     searchInput.value = text;
     if (!text) showToast('Не удалось разобрать речь');
-    // С пульта фокус переходит на «Поиск»: запрос уже в строке, одно ОК — и
-    // поиск. На касание это не влияет.
     if (text && btn.classList.contains('focused') && typeof focusEl === 'function') {
       var searchBtn = getEl('search-btn');
       if (searchBtn) focusEl(searchBtn);
     }
   };
-
   window.stopVoiceSearch = function () {
     if (!listening) return;
     setListening(false);
     try { AndroidJS.voiceSearchStop(); } catch (e) { }
   };
 }
-
-/**
- * «Избранное» в шапке — та же категория каталога, что открывается из ряда
- * «Избранное» (loadFavoritesCatalog), но как отдельный раздел: подсвечена своя
- * кнопка, а «Каталог» после неё открывает ряды (обработчик вкладки выше).
- * «Назад» из сетки ведёт в ряды каталога — как из любой категории.
- */
 function setupFavoritesTab() {
   var tabFavorites = getEl('tab-favorites');
   if (!tabFavorites || typeof window.loadFavoritesCatalog !== 'function') return;
   tabFavorites.addEventListener('click', function () {
-    // Как у остальных вкладок: свой открытый раздел повторно не открываем
     if (tabFavorites.classList.contains('active')) return;
     AppState.inSearch = 'catalog';
     window.pendingCatalogPoster = null;
@@ -1477,13 +1091,10 @@ function setupFavoritesTab() {
     showContentScreen('catalog');
     if (window.Nav) Nav.reset('catalog');
     if (typeof catalogState !== 'undefined') catalogState.favoritesFromTopbar = true;
-    // Раздел начинается с первой карточки, как и вкладка «Каталог»
     localStorage.removeItem('lastCatalogCardIndex');
     Promise.resolve(window.loadFavoritesCatalog()).then(function () {
       setTimeout(function () {
         if (AppState.currentScreen !== 'catalog' || !tabFavorites.classList.contains('active')) return;
-        // Фокус остался на спрятанной главной; в пустом избранном карточек нет —
-        // ставим его на саму кнопку, иначе пульт «теряется»
         if (typeof window.ensureCatalogFocus === 'function' && window.ensureCatalogFocus(true)) return;
         if (typeof updateFocusableElements === 'function') updateFocusableElements();
         if (typeof focusEl === 'function') focusEl(tabFavorites);
@@ -1491,22 +1102,12 @@ function setupFavoritesTab() {
     });
   });
 }
-
-// ==================== ФИЛЬТРЫ ПОИСКА ====================
-// Фильтры раздач Jacred — в глобальном поиске (TMDB) они скрыты
 var TORRENT_ONLY_FILTERS = ['sort-by', 'filter-quality', 'filter-tracker', 'filter-year',
   'filter-season', 'filter-voice', 'filter-videotype'];
-// Фильтры глобального поиска — в режиме «Торренты» скрыты (torrents.js)
 var GLOBAL_SEARCH_FILTERS = [
   { id: 'global-filter-year', label: 'Год', options: [['all', 'Все']] },
   { id: 'global-filter-type', label: 'Тип', options: [['all', 'Все'], ['movie', 'Фильмы'], ['tv', 'Сериалы']] }
 ];
-
-/**
- * Разметить пункты панели по режимам и добавить пункты глобального поиска.
- * Создаются здесь, а не в index.html: index.html из пакета сервера бывает
- * старым, а js приходит свежий. Видимость по режиму — syncSearchFilterScope.
- */
 function ensureSearchFilterScopes() {
   var panel = getEl('search-filters-panel'); if (!panel) return;
   for (var i = 0; i < TORRENT_ONLY_FILTERS.length; i++) {
@@ -1543,14 +1144,12 @@ function ensureSearchFilterScopes() {
   }
   if (typeof window.syncSearchFilterScope === 'function') window.syncSearchFilterScope();
 }
-
 function createFilterHandler(setter) {
   return function (e) {
     setter(e.target.value);
     if (typeof applyFiltersAndSort === 'function') applyFiltersAndSort();
   };
 }
-
 function setupSearchFilters() {
   var filterToggleBtn = getEl('filter-toggle');
   var torrentmovie = getEl('torrent-movie');
@@ -1563,8 +1162,6 @@ function setupSearchFilters() {
   var filterVoice = getEl('filter-voice');
   ensureSearchFilterScopes();
   var filtervideotype = getEl('filter-videotype');
-
-  // ==================== ОТКРЫТИЕ ПАНЕЛИ ФИЛЬТРОВ ====================
   if (filterToggleBtn) {
     filterToggleBtn.addEventListener('click', function () {
       tsLog('🔘 filter-toggle нажат');
@@ -1607,8 +1204,6 @@ function setupSearchFilters() {
       }
     });
   }
-
-  // ==================== ОБРАБОТЧИКИ SELECT'ов (для совместимости) ====================
   var filterConfigs = [
     { el: sortBy, setter: function (v) { if (typeof currentSort !== 'undefined') currentSort = v; } },
     { el: filterQuality, setter: function (v) { if (typeof currentQualityFilter !== 'undefined') currentQualityFilter = v; } },
@@ -1618,14 +1213,11 @@ function setupSearchFilters() {
     { el: filterVoice, setter: function (v) { if (typeof currentVoiceFilter !== 'undefined') currentVoiceFilter = v; } },
     { el: filtervideotype, setter: function (v) { if (typeof currentvideotypeFilter !== 'undefined') currentvideotypeFilter = v; } }
   ];
-
   filterConfigs.forEach(function (config) {
     if (config.el) {
       config.el.addEventListener('change', createFilterHandler(config.setter));
     }
   });
-
-  // Смена режима поиска: свой набор фильтров и своя выдача (torrents.js)
   if (torrentmovie) {
     torrentmovie.addEventListener('change', function (e) {
       if (typeof onSearchModeChanged === 'function') onSearchModeChanged();
@@ -1635,7 +1227,6 @@ function setupSearchFilters() {
       }
     });
   }
-
   if (resetFiltersBtn && typeof resetFilters === 'function') {
     resetFiltersBtn.addEventListener('click', function () {
       resetFilters();
@@ -1646,8 +1237,6 @@ function setupSearchFilters() {
       }, 100);
     });
   }
-
-  // ==================== DRILL-DOWN ПАНЕЛЬ ФИЛЬТРОВ ====================
   var filterPanel = getEl('search-filters-panel');
   if (filterPanel) {
     var filterMainScreen = filterPanel.querySelector('.filter-main-screen');
@@ -1657,8 +1246,6 @@ function setupSearchFilters() {
     var filterCloseBtn = getEl('filter-close-btn');
     var currentFilterId = null;
     var filterPanelTitle = filterPanel.querySelector('.filter-panel-title');
-    // Подпись над значениями — только у «Качества», где можно отметить несколько.
-    // Создаётся здесь: index.html из пакета сервера бывает старым
     var filterValuesCaption = null;
     if (filterValuesScreen && filterValuesList) {
       filterValuesCaption = document.createElement('div');
@@ -1666,8 +1253,6 @@ function setupSearchFilters() {
       filterValuesCaption.textContent = 'Можно отметить несколько';
       filterValuesScreen.insertBefore(filterValuesCaption, filterValuesList);
     }
-
-    // Показать главный экран
     function showFilterMainScreen() {
       if (filterMainScreen) filterMainScreen.style.display = 'block';
       if (filterValuesScreen) filterValuesScreen.style.display = 'none';
@@ -1676,31 +1261,21 @@ function setupSearchFilters() {
       currentFilterId = null;
       updateFilterValueDisplays();
     }
-
-    // Показать экран значений фильтра
     function showFilterValuesScreen(filterId) {
       var filterSelect = getEl(filterId);
       if (!filterSelect || !filterValuesList) return;
-
       currentFilterId = filterId;
       if (filterMainScreen) filterMainScreen.style.display = 'none';
       if (filterValuesScreen) filterValuesScreen.style.display = 'block';
       if (filterBackBtn) filterBackBtn.style.display = 'flex';
-      // В заголовке — имя фильтра: «Фильтры» над списком значений не говорили,
-      // что именно выбирается
       var filterLabel = filterPanel.querySelector('.filter-item[data-filter="' + filterId + '"] .filter-item-label');
       if (filterPanelTitle) filterPanelTitle.textContent = filterLabel ? filterLabel.textContent : 'Фильтры';
-
       filterValuesList.innerHTML = '';
       var currentValue = filterSelect.value;
       var options = filterSelect.querySelectorAll('option');
-      // Качество выбирается набором: OK ставит и снимает галочку, экран не
-      // закрывается. Отмеченные значения — из currentQualityFilter, select
-      // держит только одно значение и здесь не источник правды.
       var multi = filterId === 'filter-quality' && typeof window.parseQualityFilter === 'function';
       var multiSelected = multi ? window.parseQualityFilter(currentQualityFilter) : null;
       if (filterValuesCaption) filterValuesCaption.classList.toggle('hidden', !multi);
-
       for (var i = 0; i < options.length; i++) {
         var option = options[i];
         var item = document.createElement('button');
@@ -1711,7 +1286,6 @@ function setupSearchFilters() {
         if (isSelected) {
           item.classList.add('selected');
         }
-
         var label = document.createElement('span');
         label.className = 'filter-value-label';
         label.textContent = option.textContent;
@@ -1719,7 +1293,6 @@ function setupSearchFilters() {
         item.dataset.value = option.value;
         item.dataset.label = option.textContent;
         item.dataset.filterId = filterId;
-
         item.addEventListener('click', (function (fid, val, lbl) {
           return function () {
             if (fid === 'filter-quality' && typeof window.toggleQualityFilterValue === 'function') {
@@ -1729,11 +1302,8 @@ function setupSearchFilters() {
             applyFilterValue(fid, val, lbl);
           };
         })(filterId, option.value, option.textContent));
-
         filterValuesList.appendChild(item);
       }
-
-      // Фокус на текущем выбранном значении
       setTimeout(function () {
         if (typeof invalidateFocusCache === 'function') invalidateFocusCache();
         if (typeof updateFocusableElements === 'function') updateFocusableElements();
@@ -1746,9 +1316,6 @@ function setupSearchFilters() {
         }
       }, 50);
     }
-
-    // Качество: переключить одно значение и остаться на экране значений —
-    // чтобы отметить 1080 и 720, не заходя в фильтр дважды
     function toggleQualityValue(value) {
       currentQualityFilter = window.toggleQualityFilterValue(currentQualityFilter, value);
       var selected = window.parseQualityFilter(currentQualityFilter);
@@ -1761,14 +1328,10 @@ function setupSearchFilters() {
       if (typeof applyFiltersAndSort === 'function') applyFiltersAndSort();
       updateFilterValueDisplays();
     }
-
-    // Применить значение фильтра
     function applyFilterValue(filterId, value, label) {
       var filterSelect = getEl(filterId);
       if (filterSelect) {
         filterSelect.value = value;
-
-        // Обновляем переменные фильтров напрямую
         switch (filterId) {
           case 'torrent-movie':
             if (typeof currentSearchMode !== 'undefined') {
@@ -1802,26 +1365,16 @@ function setupSearchFilters() {
             if (typeof window.setGlobalSearchFilter === 'function') window.setGlobalSearchFilter(filterId, value);
             break;
         }
-
-        // Dispatch change event для совместимости (у torrent-movie на нём
-        // висит смена режима — onSearchModeChanged сама перерисует выдачу)
         try {
           var event = new Event('change', { bubbles: true });
           filterSelect.dispatchEvent(event);
         } catch (e) { }
-
-        // Применяем фильтры раздач — только для них: выдачу TMDB фильтры
-        // глобального поиска перерисовали сами, а режим — его обработчик
         var ownRender = filterId === 'torrent-movie' || filterId.indexOf('global-filter-') === 0;
         if (!ownRender && typeof applyFiltersAndSort === 'function') {
           applyFiltersAndSort();
         }
       }
-
-      // Возврат на главный экран
       showFilterMainScreen();
-
-      // Фокус на filter-item который редактировали
       setTimeout(function () {
         if (typeof invalidateFocusCache === 'function') invalidateFocusCache();
         if (typeof updateFocusableElements === 'function') updateFocusableElements();
@@ -1831,10 +1384,7 @@ function setupSearchFilters() {
         }
       }, 50);
     }
-
-    // Обновить отображаемые значения на главном экране
     function updateFilterValueDisplays() {
-      // Какие пункты показать — по текущему режиму поиска
       if (typeof window.syncSearchFilterScope === 'function') window.syncSearchFilterScope();
       var filterIds = [
         'torrent-movie', 'sort-by', 'filter-quality', 'filter-tracker',
@@ -1846,7 +1396,6 @@ function setupSearchFilters() {
         var sel = getEl(fid);
         var display = getEl('filter-value-' + fid);
         if (fid === 'filter-quality' && display && typeof window.qualityFilterLabel === 'function') {
-          // Несколько значений select не выразит — подпись собираем сами
           display.textContent = window.qualityFilterLabel(currentQualityFilter);
           if (display.parentNode && display.parentNode.classList) {
             display.parentNode.classList.toggle('filter-item-set',
@@ -1857,11 +1406,6 @@ function setupSearchFilters() {
         if (sel && display) {
           var selectedOption = sel.options[sel.selectedIndex];
           display.textContent = selectedOption ? selectedOption.textContent : 'Все';
-
-          // Подсвечиваем фильтры, уведённые со значения по умолчанию: у всех этих
-          // select'ов первый option и есть дефолт («Все», «Глобальный поиск»,
-          // «Сначала новые»). Класс красит чип со значением в синий (styles.css),
-          // чтобы сразу было видно, какие фильтры реально сужают выдачу.
           var item = display.parentNode;
           if (item && item.classList) {
             if (sel.selectedIndex > 0) item.classList.add('filter-item-set');
@@ -1870,13 +1414,7 @@ function setupSearchFilters() {
         }
       }
     }
-
-    // Подписи надо обновлять и тогда, когда значения меняют не из панели:
-    // syncSearchFilterButtons (torrents.js) выставляет select'ам значения по
-    // умолчанию без события change, и панель показывала «Все» при HDR и «Сиды ↓»
     window.updateFilterValueDisplays = updateFilterValueDisplays;
-
-    // Обработчики кликов на filter-item (открытие экрана значений)
     var filterItems = filterPanel.querySelectorAll('.filter-item');
     for (var fi = 0; fi < filterItems.length; fi++) {
       filterItems[fi].addEventListener('click', (function (item) {
@@ -1888,12 +1426,8 @@ function setupSearchFilters() {
         };
       })(filterItems[fi]));
     }
-
-    // Обработчик кнопки "Назад"
     if (filterBackBtn) {
       filterBackBtn.addEventListener('click', function () {
-        // Возвращаемся на строку того фильтра, из которого вышли: из качества
-        // (множественный выбор) выходят именно «назад», а не выбором значения
         var fromId = currentFilterId;
         showFilterMainScreen();
         setTimeout(function () {
@@ -1905,15 +1439,11 @@ function setupSearchFilters() {
         }, 50);
       });
     }
-
-    // Обработчик кнопки "Закрыть"
     if (filterCloseBtn) {
       filterCloseBtn.addEventListener('click', function () {
         if (typeof closeFilterPanel === 'function') closeFilterPanel();
       });
     }
-
-    // Обработчик кнопки "Сбросить" (новая, внутри панели)
     var resetBtnNew = filterPanel.querySelector('.filter-reset-btn-new');
     if (resetBtnNew) {
       resetBtnNew.addEventListener('click', function () {
@@ -1927,11 +1457,7 @@ function setupSearchFilters() {
         }, 100);
       });
     }
-
-    // Инициализация отображаемых значений
     updateFilterValueDisplays();
-
-    // Наблюдатель за изменениями select'ов (для синхронизации при внешних изменениях)
     var observeIds = ['torrent-movie', 'sort-by', 'filter-quality', 'filter-tracker',
       'filter-year', 'filter-season', 'filter-voice', 'filter-videotype',
       'global-filter-year', 'global-filter-type'];
@@ -1943,8 +1469,6 @@ function setupSearchFilters() {
     }
   }
 }
-
-// ==================== ПРОВЕРКА СЕРВЕРА ====================
 function setupServerCheck() {
   var torrserverUrl = getEl('torrserver-url');
   if (torrserverUrl) {
@@ -1954,17 +1478,13 @@ function setupServerCheck() {
     torrserverUrl.addEventListener('input', debouncedCheck);
   }
 }
-
-// ==================== АВТОРИЗАЦИЯ ====================
 function setupAuth() {
   var authCheckbox = getEl('auth-checkbox');
   var authLogin = getEl('auth-login');
   var authPassword = getEl('auth-password');
-
   var debouncedCheckAuth = debounce(function () {
     if (typeof checkServer === 'function') checkServer(true);
   }, APP_CONSTANTS.DEBOUNCE_DELAY_MS);
-
   if (authCheckbox) {
     authCheckbox.addEventListener('change', function (e) {
       if (typeof AppState !== 'undefined') AppState.authEnabled = e.target.checked;
@@ -1976,59 +1496,38 @@ function setupAuth() {
       setTimeout(debouncedCheckAuth, APP_CONSTANTS.CHECK_SERVER_TIMEOUT_MS);
     });
   }
-
   if (authLogin) authLogin.addEventListener('input', debouncedCheckAuth);
   if (authPassword) authPassword.addEventListener('input', debouncedCheckAuth);
 }
-
-// ==================== АВТОСКРЫТИЕ ПЛЕЕРА ====================
 function setupPlayerAutoHide() {
   var playerScreen = getEl('player-screen');
   if (!playerScreen || typeof resetMouseIdleTimer !== 'function') return;
-  // Хватает трёх слушателей на самом экране. Раньше те же два вешались ещё и на
-  // каждую кнопку управления (около двух десятков лишних подписок): все они
-  // лежат внутри #player-screen, и любое движение мыши над ними всё равно
-  // приходит сюда через mousemove.
-  // Движение — через onPlayerMouseMove: сразу после «Назад» оно HUD не
-  // показывает (дрожание аэромыши webOS), нажатие кнопки мыши — всегда
   var onMove = typeof onPlayerMouseMove === 'function' ? onPlayerMouseMove : resetMouseIdleTimer;
   playerScreen.addEventListener('mousemove', onMove);
   playerScreen.addEventListener('mousedown', resetMouseIdleTimer);
   playerScreen.addEventListener('mouseenter', onMove);
 }
-
-// ==================== СЕНСОРНОЕ УПРАВЛЕНИЕ ====================
 function setupTouchControls(seekSlider, volumeSlider) {
   var touchTarget = null;
   var touchStartX = 0;
   var touchStartY = 0;
   var touchStartTime = 0;
   var touchMoved = false;
-
-  // ============ ОБРАБОТЧИКИ (логика без изменений) ============
   function handleTouchStart(e) {
     var target = e.target;
-
-    // Пропускаем элементы в search-overlay (кроме кнопок)
     var isInSearchOverlay = target.closest && target.closest('#search-overlay');
     var isCloseBtn = target.id === 'close-search' || (target.closest && target.closest('#close-search'));
     var isFilterBtn = target.id === 'filter-toggle' || (target.closest && target.closest('#filter-toggle'));
     if ((isCloseBtn || isFilterBtn) && isInSearchOverlay) return;
-
     touchTarget = target;
     touchStartX = e.touches[0].clientX;
     touchStartY = e.touches[0].clientY;
     touchStartTime = Date.now();
     touchMoved = false;
-
     if (touchTarget.closest('button') || touchTarget.closest('.control-btn')) {
       touchTarget.classList.add('touch-active');
     }
   }
-
-  // Запасной пояс к preventDefault: часть WebView всё равно досылает настоящий
-  // click (иногда — уже после возврата из внешнего плеера, вместе с resume).
-  // Такой click узнаём по isTrusted и по тому же элементу, и глушим один раз.
   var syntheticClickTarget = null;
   var syntheticClickTime = 0;
   function suppressNextRealClick(el) {
@@ -2043,35 +1542,20 @@ function setupTouchControls(seekSlider, volumeSlider) {
     e.stopImmediatePropagation();
     e.preventDefault();
   }, true);
-
   function handleTouchEnd(e) {
     if (!touchStartX) return;
-
     var deltaX = e.changedTouches[0].clientX - touchStartX;
     var deltaY = e.changedTouches[0].clientY - touchStartY;
     var deltaTime = Date.now() - touchStartTime;
-
     if (touchTarget) touchTarget.classList.remove('touch-active');
-
     var elementAtTouch = document.elementFromPoint(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
     var clickableElement = null;
     if (elementAtTouch) {
       clickableElement = elementAtTouch.closest(CLICKABLE_SELECTORS);
     }
-
-    // Тап (не свайп, не долгое нажатие)
     if (!touchMoved && deltaTime < APP_CONSTANTS.TOUCH_TAP_THRESHOLD_MS &&
       Math.abs(deltaX) < APP_CONSTANTS.TOUCH_MOVE_THRESHOLD_PX &&
       Math.abs(deltaY) < APP_CONSTANTS.TOUCH_MOVE_THRESHOLD_PX) {
-
-      // Список сознательно уже, чем CLICKABLE_SELECTORS: подсветку тапа мы
-      // даём всему кликабельному, а синтетический click досылаем только тому,
-      // у кого он действительно что-то делает.
-      //
-      // .skip-button сюда не входила, хотя в CLICKABLE_SELECTORS была: тап по
-      // «Пропустить» подсвечивал кнопку и на этом заканчивался — она отвечала
-      // только на OK с пульта. Это <div>, а не <button>, поэтому ни одна из
-      // проверок ниже её не ловила.
       var targetToClick = clickableElement || touchTarget;
       if (targetToClick && (
         targetToClick.closest('button') ||
@@ -2089,47 +1573,31 @@ function setupTouchControls(seekSlider, volumeSlider) {
         targetToClick.id === 'search-btn'
       )) {
         e.stopPropagation();
-        // preventDefault гасит «совместимостные» mouse/click, которые WebView
-        // шлёт следом за touchend. Без него каждый тап приходил дважды: сначала
-        // наш синтетический click, потом настоящий — и AndroidJS.openPlayer
-        // запускал две копии плеера подряд (вторая всплывала при выходе).
         if (e.cancelable) e.preventDefault();
         suppressNextRealClick(targetToClick);
         targetToClick.click();
       }
     }
-
     touchStartX = 0;
     touchStartY = 0;
   }
-
   function handleTouchCancel(e) {
     if (touchTarget) touchTarget.classList.remove('touch-active');
     touchStartX = 0;
     touchStartY = 0;
   }
-
-  // ============ ДЕЛЕГИРОВАНИЕ: один listener на document ============
-  // Работает с ЛЮБЫМИ динамически добавленными элементами.
-  // Не нужен MutationObserver. Не нужен setupTouchButtons.
   document.addEventListener('touchstart', function (e) {
     var el = e.target.closest ? e.target.closest(CLICKABLE_SELECTORS) : null;
     if (el) handleTouchStart.call(el, e);
   }, { passive: true });
-
-  // touchend — НЕ passive: внутри нужен preventDefault против дубля клика.
-  // На скролл это не влияет (его определяют touchstart/touchmove).
   document.addEventListener('touchend', function (e) {
     var el = e.target.closest ? e.target.closest(CLICKABLE_SELECTORS) : null;
     if (el) handleTouchEnd.call(el, e);
   }, { passive: false });
-
   document.addEventListener('touchcancel', function (e) {
     var el = e.target.closest ? e.target.closest(CLICKABLE_SELECTORS) : null;
     if (el) handleTouchCancel.call(el, e);
   }, { passive: true });
-
-  // ============ СЛАЙДЕРЫ (без изменений) ============
   if (seekSlider) {
     seekSlider.addEventListener('touchstart', function (e) {
       e.stopPropagation();
@@ -2147,30 +1615,18 @@ function setupTouchControls(seekSlider, volumeSlider) {
       }, 100);
     }, { passive: true });
   }
-
   if (volumeSlider) {
     volumeSlider.addEventListener('touchstart', function (e) { e.stopPropagation(); }, { passive: true });
     volumeSlider.addEventListener('touchmove', function (e) { e.stopPropagation(); }, { passive: true });
     volumeSlider.addEventListener('touchend', function (e) { e.stopPropagation(); }, { passive: true });
   }
-
-  // ============ MutationObserver и setupTouchButtons УДАЛЕНЫ ============
-  // Больше не нужны: делегирование обрабатывает все элементы автоматически.
 }
-
-// ==================== ПОЛНОЭКРАННЫЙ РЕЖИМ ====================
 function setupFullscreen() {
   var fullscreenBtn = getEl('fullscreen-btn');
   if (!fullscreenBtn) return;
-
   function toggleFullscreen() {
     var isFullscreen = document.fullscreenElement || document.webkitFullscreenElement;
     if (!isFullscreen) {
-      // Именно documentElement, а не #player-screen. В полноэкранном режиме
-      // браузер рисует только полноэкранный элемент и его потомков, а
-      // #playback-overlay («Переключение на серию…»), #loading-overlay и кнопка
-      // пропуска лежат в <body> рядом с плеером — с #player-screen их не было
-      // видно вообще. То же самое делает setupAutoFullscreen ниже.
       var element = document.documentElement;
       if (element.requestFullscreen) element.requestFullscreen();
       else if (element.webkitRequestFullscreen) element.webkitRequestFullscreen();
@@ -2187,37 +1643,26 @@ function setupFullscreen() {
       fullscreenBtn.title = 'Полный экран';
     }
   }
-
   function updateFullscreenIcon() {
     var isFullscreen = !!(document.fullscreenElement || document.webkitFullscreenElement);
     fullscreenBtn.innerHTML = isFullscreen ? '<i class="fi fi-rr-compress"></i>' : '<i class="fi fi-rr-expand"></i>';
     fullscreenBtn.title = isFullscreen ? 'Выйти из полноэкранного режима' : 'Полный экран';
-    // Если полноэкранным стал не документ (часть ТВ-браузеров разворачивает
-    // сам <video>), player.js перенесёт оверлеи внутрь него
     if (typeof window.syncFullscreenOverlays === 'function') window.syncFullscreenOverlays();
   }
-
-  // Двойной клик/касание по видео (setupOverlayControls) — кнопку
-  // «Полный экран» из панели убрали, переключаем отсюда же
   window.togglePlayerFullscreen = toggleFullscreen;
-
   fullscreenBtn.addEventListener('click', function (e) {
     e.stopPropagation();
     toggleFullscreen();
     if (typeof resetMouseIdleTimer === 'function') resetMouseIdleTimer();
   });
-
   document.addEventListener('fullscreenchange', updateFullscreenIcon);
   document.addEventListener('webkitfullscreenchange', updateFullscreenIcon);
 }
-
 function setupAutoFullscreen() {
   var autoFullscreenCheckbox = getEl('auto-fullscreen');
   if (!autoFullscreenCheckbox) return;
-
   var savedAutoFullscreen = localStorage.getItem('autoFullscreen') === 'true';
   autoFullscreenCheckbox.checked = savedAutoFullscreen;
-
   autoFullscreenCheckbox.addEventListener('change', function (e) {
     localStorage.setItem('autoFullscreen', e.target.checked);
     if (e.target.checked) {
@@ -2228,7 +1673,6 @@ function setupAutoFullscreen() {
       else if (element.msRequestFullscreen) element.msRequestFullscreen();
     }
   });
-
   function enterFullscreenIfEnabled() {
     var autoFullscreen = localStorage.getItem('autoFullscreen') === 'true';
     if (autoFullscreen) {
@@ -2241,36 +1685,20 @@ function setupAutoFullscreen() {
       }, 500);
     }
   }
-
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', enterFullscreenIfEnabled);
   } else {
     enterFullscreenIfEnabled();
   }
 }
-
-// ==================== ФИЛЬТРЫ ПОИСКА ПО УМОЛЧАНИЮ ====================
-/**
- * «Прочее»: фильтры поиска по умолчанию — три строки выбора, как «Часовой
- * пояс» (setupChoiceRow): сортировка, качество (можно несколько — select
- * multiple, как языки онлайн-субтитров), тип видео. Списки значений — те же,
- * что у панели фильтров (torrents.js), чтобы настройка не разошлась с самими
- * фильтрами.
- *
- * Новое значение по умолчанию сразу становится и текущим фильтром: иначе,
- * выбрав здесь «1080p», человек увидел бы в поиске всё подряд до первого
- * нажатия «Сбросить».
- */
 function setupSearchFilterDefaults() {
   if (typeof window.getSearchFilterDefaults !== 'function') return;
-
   var groups = [
     { key: 'sort', options: window.SORT_OPTIONS },
     { key: 'quality', options: window.QUALITY_OPTIONS },
     { key: 'videotype', options: window.VIDEOTYPE_OPTIONS }
   ];
   var rows = [];
-
   function render() {
     var d = window.getSearchFilterDefaults();
     var qualityList = window.parseQualityFilter(d.quality);
@@ -2287,11 +1715,6 @@ function setupSearchFilterDefaults() {
       if (rows[r].value) rows[r].value.textContent = label;
     }
   }
-
-  // Какое значение качества переключили: окно (control.js:
-  // toggleCustomFilterMenuOption) меняет одну галочку и шлёт change.
-  // Считаем через toggleQualityFilterValue — «Все» снимает остальные, все
-  // качества разом становятся «Все»; render() возвращает галочки как надо
   function toggledQuality(select, d) {
     var list = window.parseQualityFilter(d.quality);
     for (var i = 0; i < select.options.length; i++) {
@@ -2301,7 +1724,6 @@ function setupSearchFilterDefaults() {
     }
     return null;
   }
-
   groups.forEach(function (grp) {
     var btn = getEl('search-default-' + grp.key + '-btn');
     var select = getEl('search-default-' + grp.key + '-select');
@@ -2329,36 +1751,22 @@ function setupSearchFilterDefaults() {
     });
     setupChoiceRow(btn, select);
   });
-
   render();
 }
-
-// ==================== ЧЕКБОКСЫ ====================
 function setupCheckboxWithStorage(elementId, storageKey, stateKey, onChange) {
   var checkbox = getEl(elementId);
   if (!checkbox) return;
-
   var saved = localStorage.getItem(storageKey) === 'true';
   if (stateKey && typeof AppState !== 'undefined') AppState[stateKey] = saved;
   checkbox.checked = saved;
-
   checkbox.addEventListener('change', function (e) {
     var value = e.target.checked;
     localStorage.setItem(storageKey, value);
     if (stateKey && typeof AppState !== 'undefined') AppState[stateKey] = value;
     if (onChange) onChange(value);
   });
-
   return saved;
 }
-
-/**
- * «Обработка файла в браузере (WASM)». Видна только там, где WASM-путь возможен
- * (браузер, VIDAA — WasmPlayback.available). Включена по умолчанию;
- * выключили — при «Полностью отключить транскодирование» файл идёт прямо в
- * <video>, как до WASM. Хранится наоборот («выключен»), чтобы по умолчанию
- * — без записи — было включено; читает её WasmPlayback.eligible
- */
 function setupWasmSetting() {
   var box = getEl('wasm-playback');
   if (!box || !window.WasmPlayback || !WasmPlayback.available()) return;
@@ -2372,12 +1780,6 @@ function setupWasmSetting() {
     tsLog('🧩 WASM: ' + (e.target.checked ? 'включён' : 'выключен — прямой файл в <video>'));
   });
 }
-
-/**
- * «Преобразовать DTS в Dolby Digital, сохраняя количество каналов» — для
- * VIDAA с WASM и Tizen. На Tizen также применяется к TrueHD.
- * Включена по умолчанию, хранится как «выключена»; читает WasmPlayback.ac3Wanted
- */
 function setupDtsAc3Setting() {
   var box = getEl('dts-to-ac3');
   if (!box || !window.WasmPlayback || !WasmPlayback.ac3Available || !WasmPlayback.ac3Available()) return;
@@ -2391,13 +1793,6 @@ function setupDtsAc3Setting() {
     tsLog('🧩 WASM: DTS → ' + (e.target.checked ? 'Dolby Digital (AC3), каналы как есть' : 'AAC 2.0'));
   });
 }
-
-/**
- * «Читать файл двумя запросами» (проба) — WASM: следующий кусок файла качается
- * внахлёст с текущим, двумя соединениями к TorrServer. Видна там же, где WASM
- * (браузер, VIDAA, Tizen ради DTS/TrueHD). Выключена по умолчанию;
- * читает WasmPlayback (parallelWanted) при запуске файла
- */
 function setupWasmParallelSetting() {
   var box = getEl('wasm-parallel');
   if (!box || !window.WasmPlayback) return;
@@ -2411,13 +1806,6 @@ function setupWasmParallelSetting() {
     tsLog('🧩 WASM: чтение файла ' + (e.target.checked ? 'двумя запросами внахлёст' : 'одним запросом'));
   });
 }
-
-/**
- * «Кадры при перемотке» — WASM: над полосой перемотки кадр из того места
- * фильма (wasm-playback.js: thumbAt). Видна, где WASM возможен и браузер
- * умеет WebCodecs (Chrome 94+); включена по умолчанию. Выключить — если на
- * каком-то ТВ (VIDAA и др.) превью мешает: показ фильма от неё не зависит
- */
 function setupSeekThumbsSetting() {
   var box = getEl('wasm-seek-thumbs');
   if (!box || !window.WasmPlayback || !WasmPlayback.thumbsCan || !WasmPlayback.thumbsCan()) return;
@@ -2431,16 +1819,9 @@ function setupSeekThumbsSetting() {
     tsLog('🧩 WASM: кадры при перемотке ' + (e.target.checked ? 'включены' : 'выключены'));
   });
 }
-
 function setupCheckboxes() {
-  // 1. Внешний плеер
   setupExternalPlayerCheckbox();
   var container = '';
-
-  // Автопропуск заставки и титров. В Android-приложении его выполняет
-  // встроенный плеер (auto_skip в openAndroidPlayer, с 1.1.31) — галку не
-  // прячем; переключённый в шестерёнке плеера, он возвращается сюда через
-  // setAutoSkip из MainActivity.
   var autoSkipCheckbox = getEl('auto-skip-intro');
   if (autoSkipCheckbox) {
     AppState.autoSkipIntro = localStorage.getItem('autoSkipIntro') === 'true';
@@ -2449,9 +1830,6 @@ function setupCheckboxes() {
       setAutoSkip(e.target.checked);
     });
   }
-
-  // Скринсейвер целиком (раздел «Прочее», screensaver.js). Читаем до галки
-  // плеера: от него зависит, видна ли она (updatePlayerScreensaverRow).
   var screensaverAllCheckbox = getEl('screensaver-enabled');
   if (screensaverAllCheckbox) {
     AppState.screensaver = localStorage.getItem('screensaver') !== 'false';
@@ -2460,8 +1838,6 @@ function setupCheckboxes() {
       setScreensaver(e.target.checked);
     });
   }
-
-  // Скринсейвер в плеере (пелена и заставка на паузе, screensaver.js).
   var screensaverCheckbox = getEl('player-screensaver');
   if (screensaverCheckbox) {
     updatePlayerScreensaverRow();
@@ -2471,9 +1847,6 @@ function setupCheckboxes() {
       setPlayerScreensaver(e.target.checked);
     });
   }
-
-  // Ручное скрытие интерфейса плеера. В Android-приложении панель рисует
-  // нативный плеер — галка там ни на что бы не влияла, прячем.
   var manualHideCheckbox = getEl('player-manual-hide');
   if (manualHideCheckbox) {
     if (window.AndroidJS) {
@@ -2486,9 +1859,6 @@ function setupCheckboxes() {
       setPlayerManualHide(e.target.checked);
     });
   }
-
-  // Запоминать масштаб видео (кнопка масштаба в плеере). В Android-приложении
-  // фильм идёт в нативном плеере со своим масштабом — галку прячем.
   var rememberZoomCheckbox = getEl('player-remember-zoom');
   if (rememberZoomCheckbox) {
     if (window.AndroidJS) {
@@ -2501,9 +1871,6 @@ function setupCheckboxes() {
       setPlayerRememberZoom(e.target.checked);
     });
   }
-
-  // Встроенная экранная клавиатура (раздел «Прочее»). Сама клавиатура — в
-  // js/osk.js, флаг она читает из AppState на каждом открытии поля.
   var builtinKeyboardCheckbox = getEl('builtin-keyboard');
   if (builtinKeyboardCheckbox) {
     AppState.builtinKeyboard = localStorage.getItem('builtinKeyboard') === 'true';
@@ -2515,9 +1882,6 @@ function setupCheckboxes() {
       tsLog('⌨️ Встроенная клавиатура:', AppState.builtinKeyboard ? 'включена' : 'выключена');
     });
   }
-
-  // «Отключить добавление в избранное по удержанию» (раздел «Прочее»). Флаг
-  // читает control.js на каждом нажатии ОК на карточке фильма
   var noFavoriteHoldCheckbox = getEl('no-favorite-hold');
   if (noFavoriteHoldCheckbox) {
     AppState.noFavoriteHold = localStorage.getItem('noFavoriteHold') === 'true';
@@ -2527,10 +1891,7 @@ function setupCheckboxes() {
       localStorage.setItem('noFavoriteHold', AppState.noFavoriteHold);
     });
   }
-
   setupSearchFilterDefaults();
-
-  // 2. Скрытие часов
   var hideClockCheckbox = getEl('hide-clock');
   if (window.AndroidJS) {
     container = hideClockCheckbox.closest('.checkbox-container');
@@ -2540,8 +1901,6 @@ function setupCheckboxes() {
     var savedHideClock = localStorage.getItem('hideClockEnabled') === 'true';
     hideClockEnabled = savedHideClock;
     hideClockCheckbox.checked = savedHideClock;
-    // init() уже вызвал setupClockVisibility(), но до чтения сохранённого значения —
-    // без повторного вызова после перезагрузки часы снова видны в плеере
     setupClockVisibility();
     hideClockCheckbox.addEventListener('change', function (e) {
       hideClockEnabled = e.target.checked;
@@ -2550,12 +1909,8 @@ function setupCheckboxes() {
       tsLog('🕐 Скрытие часов:', hideClockEnabled ? 'включено' : 'выключено');
     });
   }
-
-
-  // 3. Добавление в базу
   var addToDbCheckbox = getEl('add-to-db');
   if (addToDbCheckbox) {
-    // По умолчанию включено: выключено — только если пользователь снял галочку
     var savedAddToDb = localStorage.getItem('addToDbEnabled') !== 'false';
     addToDbEnabled = savedAddToDb;
     addToDbCheckbox.checked = savedAddToDb;
@@ -2571,12 +1926,8 @@ function setupCheckboxes() {
       tsLog('💾 Добавление в базу:', addToDbEnabled ? 'включено' : 'выключено');
     });
   }
-
-  // Предзагрузка перед воспроизведением. Флаг читает startHLSPlayback
-  // (player.js) на каждом запуске, само окно — в torrserverstats.js.
   var preloadCheckbox = getEl('preload-before-play');
   if (preloadCheckbox) {
-    // По умолчанию включена: выключена — только если пользователь снял галочку
     AppState.preloadBeforePlay = localStorage.getItem('preloadBeforePlay') !== 'false';
     preloadCheckbox.checked = AppState.preloadBeforePlay;
     preloadCheckbox.addEventListener('change', function (e) {
@@ -2585,18 +1936,6 @@ function setupCheckboxes() {
       tsLog('⏳ Предзагрузка:', AppState.preloadBeforePlay ? 'включена' : 'выключена');
     });
   }
-
-  // 4. Транскодирование
-  // Приложения для ТВ — Android и webOS (TorrStream-webOS) — одинаковы во всём,
-  // кроме плеера: Android отдаёт поток внешнему плееру, webOS играет файл
-  // <video> напрямую с TorrServer. Серверное транскодирование не нужно обоим,
-  // и его настройки (здесь, многоканальный звук, полное отключение) скрыты
-  // Apple TV, iPhone, iPad — так же: файл напрямую с TorrServer во встроенном
-  // плеере или ссылка внешнему (Infuse, VLC…), поток через сервер не нужен.
-  // Hisense на VIDAA 9.5+ (config.js: detectVidaaInfo) — как webOS: <video>
-  // сам играет файл с TorrServer, раньше этот режим включали вручную
-  // Samsung Tizen в приложении TorrStream-Tizen (config.js: detectTizenApp) —
-  // как webOS: аппаратный плеер телевизора открывает файл с TorrServer сам
   var appleDevice = AppState.applePlatform === 'apple_tv' || AppState.applePlatform === 'apple';
   var directPlay = AppState.platform === 'webos' || AppState.tizenApp || appleDevice || AppState.vidaaDirectPlay;
   var tvApp = !!window.AndroidJS || directPlay;
@@ -2625,8 +1964,6 @@ function setupCheckboxes() {
       tsLog('🎬 Транскодирование:', transcodingOnOff ? 'включено' : 'выключено');
     });
   }
-
-  // 5. Многоканальный звук
   var multiChannelCheckbox = getEl('multi-channel-audio');
   if (tvApp) {
     container = multiChannelCheckbox.closest('.checkbox-container');
@@ -2660,30 +1997,20 @@ function setupCheckboxes() {
       }
     });
   }
-
-  // Прямой файл через WASM (wasm-playback.js) — переключатель только там, где
-  // он вообще возможен
   setupWasmSetting();
   setupDtsAc3Setting();
   setupWasmParallelSetting();
   setupSeekThumbsSetting();
-
-  // 6. Включить или отключить полностью транскодинг
   var transcodingCheckboxOnOff = getEl('transcoding-on-off');
   if (tvApp) {
     container = transcodingCheckboxOnOff.closest('.checkbox-container');
     if (container) container.classList.add('hidden');
   }
-  // webOS (LG) и VIDAA 9.5+ (Hisense): видео играет аппаратный плеер телевизора
-  // прямо с TorrServer — <video> там сам открывает MKV, HEVC, многоканальный
-  // звук, без ffmpeg и серверного HLS. Apple TV, iPhone, iPad — по просьбе пользователей так же,
-  // как Android: напрямую, минуя обработку потока на сервере. Прямой режим
-  // включаем всегда и в localStorage не пишем: переключатель скрыт выше
   if (transcodingCheckboxOnOff && directPlay) {
     transcodingFullOnOff = true;
     AppState.transcodingFullOnOff = true;
     transcodingCheckboxOnOff.checked = true;
-    transcodingCheckboxOnOff = null;   // обработчик ниже не вешаем
+    transcodingCheckboxOnOff = null;
   }
   if (transcodingCheckboxOnOff) {
     var savedTranscodingFull = localStorage.getItem('transcodingFullOnOff') === 'true';
@@ -2692,8 +2019,6 @@ function setupCheckboxes() {
     if (typeof AppState !== 'undefined') {
       AppState.transcodingFullOnOff = transcodingFullOnOff;
     }
-    // Сервер уже ответил, что HLS отключён (config.js: loadHlsOffStatus), —
-    // сохранённый выбор его не перебивает
     if (AppState.serverHlsOff && window.applyServerHlsOff) applyServerHlsOff();
     transcodingCheckboxOnOff.addEventListener('change', function (e) {
       transcodingFullOnOff = e.target.checked;
@@ -2704,27 +2029,15 @@ function setupCheckboxes() {
       tsLog('🎬 Транскодирование:', transcodingFullOnOff ? 'включено' : 'выключено');
     });
   }
-
-  // Автопереключение серий — для всех. В браузере до появления настройки серии
-  // переключались всегда, поэтому там без сохранённого значения она включена;
-  // в Android-приложении по умолчанию выключена, как и была
   if (!window.AndroidJS && localStorage.getItem('autoSwitchEpisodes') === null) {
     localStorage.setItem('autoSwitchEpisodes', 'true');
   }
   setupCheckboxWithStorage('auto-switch-episodes', 'autoSwitchEpisodes', 'autoSwitchEpisodes');
-
-  // Устройства Apple — выбор внешнего плеера (Infuse, VLC, плееры tvOS…)
   setupApplePlayerChoice();
-
-  // Размер субтитров — для всех, кроме Android
   setupSubtitleSizeSetting();
   setupOnlineSubsLangSetting();
-  // Android-приложение — выход по «Назад» и меню приложения («Прочее»)
   setupAndroidAppSettings();
-
   if (window.AndroidJS) {
-    // 7. Плеер по умолчанию — только в Android-приложении,
-    // т.к. воспроизведение там всегда идёт через внешний плеер (AndroidJS.openPlayer).
     var choosePlayerContainer = getEl('choose-player-container');
     if (choosePlayerContainer) choosePlayerContainer.hidden = false;
     var choosePlayerBtn = getEl('choose-player-btn');
@@ -2734,7 +2047,6 @@ function setupCheckboxes() {
       });
     }
   } else {
-    // 7. Инициализация проверки Dolby Vision (безопасный вызов)
     if (typeof initDolbyVisionCheck === 'function') {
       try {
         initDolbyVisionCheck();
@@ -2746,35 +2058,23 @@ function setupCheckboxes() {
     }
   }
 }
-
-/**
- * Настройки → Плеер → «Плеер для видео» на устройствах Apple: строка выбора с именем
- * выбранного плеера, по ней — список плееров этого устройства. Список и запуск —
- * player.js (APPLE_PLAYERS, openAppleExternalPlayer).
- * В Android-приложении выбор свой (AndroidJS.choosePlayer), там раздел не нужен.
- */
 function setupApplePlayerChoice() {
   var section = getEl('apple-player-section');
   var btn = getEl('apple-player-btn');
   var list = (!window.AndroidJS && typeof getApplePlayers === 'function') ? getApplePlayers() : null;
   if (!section || !btn || !list || !list.length) return;
   section.hidden = false;
-  // Apple TV, iPhone, iPad: в «Плеере» только выбор плеера и автопереключение
-  // серий — остальное про серверный поток (styles.css: .apple-device-player)
   if (AppState.applePlatform === 'apple_tv' || AppState.applePlatform === 'apple') {
     var tab = getEl('player-tab-content');
     if (tab) tab.classList.add('apple-device-player');
   }
-
   var select = getEl('apple-player-select');
   var value = getEl('apple-player-value');
-
   function label() {
     var current = getApplePlayer();
     select.value = current ? current.id : list[0].id;
     if (value) value.textContent = current ? current.name : '—';
   }
-
   list.forEach(function (p) {
     var o = document.createElement('option');
     o.value = p.id;
@@ -2789,13 +2089,6 @@ function setupApplePlayerChoice() {
   label();
   if (typeof window.invalidateFocusCache === 'function') window.invalidateFocusCache();
 }
-
-/**
- * «Язык онлайн-субтитров» в разделе «Плеер»: окно как у часового пояса, но с
- * несколькими галочками (select multiple — control.js сам не закрывает окно по
- * OK). Языки хранит player.js (getOnlineSubsLangs/setOnlineSubsLangs), Android
- * получает их в online_subs — строку не прячем.
- */
 function setupOnlineSubsLangSetting() {
   var row = getEl('online-subs-lang-container');
   var btn = getEl('online-subs-lang-btn');
@@ -2804,14 +2097,12 @@ function setupOnlineSubsLangSetting() {
   var langs = window.ONLINE_SUBS_LANGS;
   if (!row || !btn || !select) return;
   if (!langs || typeof window.setOnlineSubsLangs !== 'function') { row.hidden = true; return; }
-
   function label() {
     var chosen = window.getOnlineSubsLangs();
     var codes = chosen.map(function (l) { return l.code; });
     for (var i = 0; i < select.options.length; i++) select.options[i].selected = codes.indexOf(select.options[i].value) !== -1;
     if (value) value.textContent = chosen.map(function (l) { return l.label; }).join(', ');
   }
-
   langs.forEach(function (l) {
     var o = document.createElement('option');
     o.value = l.code;
@@ -2827,12 +2118,6 @@ function setupOnlineSubsLangSetting() {
   setupChoiceRow(btn, select);
   label();
 }
-
-/**
- * Строка выбора в настройках — как «Часовой пояс» (home.js): кнопка на всю
- * строку открывает окно со списком скрытого select (control.js:
- * openNativeSearchControl), заголовок окна — data-menu-title кнопки.
- */
 function setupChoiceRow(btn, select) {
   btn.addEventListener('focus', function () { if (typeof focusEl === 'function') focusEl(btn); });
   btn.addEventListener('click', function () {
@@ -2841,13 +2126,6 @@ function setupChoiceRow(btn, select) {
     openNativeSearchControl(select, btn);
   });
 }
-
-/**
- * «Размер субтитров» в разделе «Плеер». Список — то же меню выбора, что у
- * плеера Apple выше (customFilterMenuState); размеры и применение — в
- * player.js (SUBTITLE_SIZES, setSubtitleSize), там же пункт в шестерёнке плеера.
- * Android: субтитры рисует нативный плеер приложения — строку прячем.
- */
 function setupSubtitleSizeSetting() {
   var row = getEl('subtitle-size-container');
   var btn = getEl('subtitle-size-btn');
@@ -2856,15 +2134,12 @@ function setupSubtitleSizeSetting() {
   var sizes = window.SUBTITLE_SIZES;
   if (!row || !btn || !select) return;
   if (window.AndroidJS || !sizes || typeof window.setSubtitleSize !== 'function') { row.hidden = true; return; }
-
   function label() {
     var i = window.getSubtitleSize();
     select.value = String(i);
     if (value) value.textContent = sizes[i].label;
   }
-  // Пункт шестерёнки плеера меняет тот же размер — подпись обновит он
   window.updateSubtitleSizeSetting = label;
-
   sizes.forEach(function (s, i) {
     var o = document.createElement('option');
     o.value = String(i);
@@ -2878,18 +2153,14 @@ function setupSubtitleSizeSetting() {
   setupChoiceRow(btn, select);
   label();
 }
-
 function setupExternalPlayerCheckbox() {
   var externalPlayerCheckbox = getEl('out-player');
   if (!externalPlayerCheckbox) return;
-
   var savedExternalPlayer = localStorage.getItem('externalPlayerEnabled') === 'true';
   window.externalPlayerEnabled = savedExternalPlayer;
   externalPlayerCheckbox.checked = savedExternalPlayer;
-
   if (typeof AppState !== 'undefined') AppState.externalPlayerEnabled = window.externalPlayerEnabled;
   tsLog('📱 Внешний плеер:', window.externalPlayerEnabled ? 'включен' : 'выключен');
-
   externalPlayerCheckbox.addEventListener('change', function (e) {
     window.externalPlayerEnabled = e.target.checked;
     localStorage.setItem('externalPlayerEnabled', window.externalPlayerEnabled);
@@ -2902,12 +2173,6 @@ function setupExternalPlayerCheckbox() {
     }
   });
 }
-
-/**
- * Скрыть/показать часы в плеере. Одна настройка на два места: галочка «Скрыть
- * часы» в настройках (раздел «Плеер») и переключатель в шестерёнке плеера —
- * поэтому синхронизируем и галочку.
- */
 function setClockHidden(hidden) {
   hideClockEnabled = !!hidden;
   try { localStorage.setItem('hideClockEnabled', hideClockEnabled); } catch (e) { }
@@ -2916,8 +2181,6 @@ function setClockHidden(hidden) {
   setupClockVisibility();
 }
 window.setClockHidden = setClockHidden;
-
-/** Автопропуск заставки и титров: галка в разделе «Плеер» и пункт в шестерёнке */
 function setAutoSkip(on) {
   AppState.autoSkipIntro = !!on;
   try { localStorage.setItem('autoSkipIntro', AppState.autoSkipIntro); } catch (e) { }
@@ -2927,50 +2190,33 @@ function setAutoSkip(on) {
   tsLog('⏩ Автопропуск заставки и титров:', AppState.autoSkipIntro ? 'включён' : 'выключен');
 }
 window.setAutoSkip = setAutoSkip;
-
-/** Ручное скрытие интерфейса плеера: галка в разделе «Плеер» и пункт в шестерёнке */
 function setPlayerManualHide(on) {
   AppState.playerManualHide = !!on;
   try { localStorage.setItem('playerManualHide', AppState.playerManualHide); } catch (e) { }
   var cb = getEl('player-manual-hide');
   if (cb) cb.checked = AppState.playerManualHide;
-  // Таймер бездействия перезапускаем по новому правилу: включили — он
-  // снимается, выключили — HUD снова погаснет сам через IDLE_TIMEOUT
   if (AppState.currentScreen === 'player' && typeof window.resetMouseIdleTimer === 'function') {
     window.resetMouseIdleTimer();
   }
 }
 window.setPlayerManualHide = setPlayerManualHide;
-
-/**
- * «Запоминать масштаб видео»: галка в разделе «Плеер» и пункт в шестерёнке.
- * Включена — последний режим кнопки масштаба (playerZoomMode) ставится при
- * следующем запуске приложения; выключена — каждый запуск «С полосами».
- * Флаг читаем прямо из localStorage: setupVideoPlayerControls идёт раньше,
- * чем галки раздела «Плеер» заполняют AppState.
- */
 function isRememberZoomOn() {
   try { return localStorage.getItem('playerRememberZoom') === 'true'; } catch (e) { return false; }
 }
-
 function getRememberedZoomMode() {
   if (!isRememberZoomOn()) return null;
   var m = null;
   try { m = localStorage.getItem('playerZoomMode'); } catch (e) { }
   return /^(contain|fill|cover|zoom|none)$/.test(m || '') ? m : null;
 }
-
 function rememberZoomMode(mode) {
   if (!isRememberZoomOn()) return;
   try { localStorage.setItem('playerZoomMode', mode); } catch (e) { }
 }
-
 function setPlayerRememberZoom(on) {
   AppState.playerRememberZoom = !!on;
   try {
     localStorage.setItem('playerRememberZoom', AppState.playerRememberZoom);
-    // Включили — запоминаем режим, что сейчас на экране (его и выбрали);
-    // выключили — забываем, следующий запуск начнётся «С полосами»
     if (!AppState.playerRememberZoom) localStorage.removeItem('playerZoomMode');
     else if (typeof window.getVideoZoomMode === 'function') rememberZoomMode(window.getVideoZoomMode());
   } catch (e) { }
@@ -2979,43 +2225,24 @@ function setPlayerRememberZoom(on) {
   if (typeof window.updatePlayerSettingsMenu === 'function') window.updatePlayerSettingsMenu();
 }
 window.setPlayerRememberZoom = setPlayerRememberZoom;
-
-/**
- * Галка скринсейвера в разделе «Плеер». В Android-приложении фильм идёт в
- * нативном плеере — там она не нужна. При снятом общем «Скринсейвере» она ни на
- * что не влияла бы, поэтому тоже прячем; своё значение она при этом хранит.
- */
 function updatePlayerScreensaverRow() {
   var cb = getEl('player-screensaver');
   var row = cb && cb.closest('.checkbox-container');
   if (row) row.classList.toggle('hidden', !!window.AndroidJS || AppState.screensaver === false);
 }
-
-/** Скринсейвер целиком: галка в разделе «Прочее» */
 function setScreensaver(on) {
   AppState.screensaver = !!on;
   try { localStorage.setItem('screensaver', AppState.screensaver); } catch (e) { }
   updatePlayerScreensaverRow();
-  // Заставку и пелену, если уже вышли, снимет ближайший тик screensaver.js
 }
 window.setScreensaver = setScreensaver;
-
-/** Скринсейвер в плеере: галка в разделе «Плеер» и пункт в шестерёнке */
 function setPlayerScreensaver(on) {
   AppState.playerScreensaver = !!on;
   try { localStorage.setItem('playerScreensaver', AppState.playerScreensaver); } catch (e) { }
   var cb = getEl('player-screensaver');
   if (cb) cb.checked = AppState.playerScreensaver;
-  // Пелену и заставку, если уже вышли, снимет ближайший тик screensaver.js:
-  // плеер для него перестаёт считаться «на паузе»
 }
 window.setPlayerScreensaver = setPlayerScreensaver;
-
-/**
- * «Скрыть часы»: часы не висят на экране постоянно, но показываются на своём
- * месте вместе с ХУДом и гаснут с ним (styles.css, .clock-hud-only). Раньше
- * они пропадали совсем — и с открытой панелью время было не узнать.
- */
 function setupClockVisibility() {
   var clockDisplay = getEl('clock-display');
   if (clockDisplay) {
@@ -3023,11 +2250,6 @@ function setupClockVisibility() {
     clockDisplay.classList.toggle('clock-hud-only', !!hideClockEnabled);
   }
 }
-
-// ==================== ОБ УСТРОЙСТВЕ ====================
-// Раздел настроек «Об устройстве»: в каком приложении открыт TorrStream,
-// что за платформа и каким плеером пойдёт видео. Нужен, чтобы человек (и
-// поддержка в группе) сразу видел, по какой ветке работает его устройство.
 var PLATFORM_NAMES = {
   vidaa: 'Hisense Vidaa',
   androidtv: 'Android TV',
@@ -3038,9 +2260,7 @@ var PLATFORM_NAMES = {
   android: 'Android',
   desktop: 'Компьютер'
 };
-
 var APPLE_PLATFORM_NAMES = { apple_tv: 'Apple TV', apple: 'iPhone / iPad', macos: 'Mac' };
-
 function deviceAppName() {
   if (window.AndroidJS) return 'Android-приложение TorrStream';
   if (AppState.platform === 'webos') return 'Приложение TorrStream для webOS';
@@ -3048,7 +2268,6 @@ function deviceAppName() {
   if (AppState.vidaaApp) return 'Приложение TorrStream для VIDAA';
   return 'Браузер (web)';
 }
-
 function devicePlayerName() {
   if (window.AndroidJS) return 'Внешний плеер Android';
   var apple = (typeof getApplePlayer === 'function') ? getApplePlayer() : null;
@@ -3058,13 +2277,6 @@ function devicePlayerName() {
   if (AppState.transcodingOnOff) return 'Встроенный, транскодирование TorrServer (HLS)';
   return 'Встроенный, поток через сервер TorrStream (HLS)';
 }
-
-/**
- * Браузер и его версия по userAgent. Порядок важен: Edge, Opera, Яндекс и
- * Samsung пишут в userAgent ещё и «Chrome/…», а Chrome — «Safari/…».
- * На телевизорах и в Android-приложении это встроенный Chromium — по его
- * версии и видно, что умеет страница.
- */
 function browserVersionName() {
   var ua = navigator.userAgent || '';
   var known = [
@@ -3074,47 +2286,30 @@ function browserVersionName() {
     ['Samsung Internet', /SamsungBrowser\/([\d.]+)/],
     ['Firefox', /Firefox\/([\d.]+)/],
     ['Chrome', /(?:Chrome|CriOS)\/([\d.]+)/],
-    // Samsung Tizen пишет версию движка без «Chrome/»: «… like Gecko) 69.0.3497.106/5.5 TV Safari/…»
     ['Chrome', /\) (\d+\.[\d.]+)\/[\d.]+ TV Safari/],
     ['Safari', /Version\/([\d.]+).*Safari/]
   ];
   for (var i = 0; i < known.length; i++) {
     var m = ua.match(known[i][1]);
     if (m) {
-      // Android System WebView помечает себя «; wv)»
       var wv = known[i][0] === 'Chrome' && /; wv\)/.test(ua) ? 'WebView ' : '';
       return wv + known[i][0] + ' ' + m[1];
     }
   }
   return '—';
 }
-
-/**
- * Android-приложение, «Прочее» → «Выход из приложения»: выкл (удержание
- * «Назад» — меню приложения, как было), удержанием «Назад» или двойным
- * нажатием «Назад» на главной (config.js: rootBackPress). Одним выбором из
- * трёх — удержание и двойное нажатие взаимоисключающие. Режим хранит само
- * приложение (AndroidJS.getBackExitMode), подпись и меню берут его оттуда же.
- * В APK без этих методов (до 1.1.42) блок скрыт —
- * веб можно выложить раньше приложения. Кнопка «Меню приложения» — чтобы меню
- * оставалось доступным, когда удержание занято выходом, а кнопки «Меню» на
- * пульте нет.
- */
 var BACK_EXIT_MODES = [
   { value: 'off', label: 'Выключен' },
   { value: 'hold', label: 'Удержанием «Назад»' },
   { value: 'double', label: 'Двойным нажатием «Назад»' }
 ];
-
 function getAndroidBackExitMode() {
   var bridge = window.AndroidJS;
   if (!bridge || typeof bridge.getBackExitMode !== 'function') return 'off';
   try { return String(bridge.getBackExitMode() || 'off'); } catch (e) { return 'off'; }
 }
 window.getAndroidBackExitMode = getAndroidBackExitMode;
-
 var androidAppSettingsReady = false;
-
 function setupAndroidAppSettings() {
   var block = getEl('android-app-settings');
   var btn = getEl('android-back-exit-btn');
@@ -3122,7 +2317,6 @@ function setupAndroidAppSettings() {
   if (!block || !btn || !bridge || typeof bridge.getBackExitMode !== 'function' ||
       typeof bridge.setBackExitMode !== 'function') return;
   block.hidden = false;
-
   function modeIndex() {
     var mode = getAndroidBackExitMode();
     for (var i = 0; i < BACK_EXIT_MODES.length; i++) if (BACK_EXIT_MODES[i].value === mode) return i;
@@ -3136,7 +2330,6 @@ function setupAndroidAppSettings() {
   }
   if (androidAppSettingsReady) { label(); return; }
   androidAppSettingsReady = true;
-
   BACK_EXIT_MODES.forEach(function (m) {
     var o = document.createElement('option');
     o.value = m.value;
@@ -3149,7 +2342,6 @@ function setupAndroidAppSettings() {
   });
   setupChoiceRow(btn, select);
   label();
-
   var menuRow = getEl('android-app-menu-row');
   var menuBtn = getEl('android-app-menu-btn');
   if (menuRow && menuBtn && typeof bridge.openAppMenu === 'function') {
@@ -3160,11 +2352,6 @@ function setupAndroidAppSettings() {
   }
   if (typeof window.invalidateFocusCache === 'function') window.invalidateFocusCache();
 }
-
-// Службы на Tizen — по IP телевизора или 127.0.0.1 (player.js: tizenServiceGet):
-// 8096 — разбор заголовка MKV/MP4 (внутри TorrStream-Tizen.wgt), 8095 — ffprobe
-// (отдельный TorrStream-ffprobe.wgt), 8099 и 8090 — TorrServer (checkTizenTorrServer). Ответы запоминаем на сеанс и
-// перерисовываем «Об устройстве»
 var tizenServiceStatus = {};
 function checkTizenService(port, missing) {
   if (checkTizenService['busy' + port] || typeof window.tizenServiceGet !== 'function') return;
@@ -3177,14 +2364,11 @@ function checkTizenService(port, missing) {
       try { d = JSON.parse(x.responseText); } catch (e) { }
       if (!d) { finish('ответ не разобран (HTTP ' + x.status + ')'); return; }
       var head = 'служба ' + (d.service || '?') + ' (' + base.replace(/^http:\/\//, '') + ') · ';
-      // Служба проверяет ffprobe в фоне при старте — спросим ещё раз через 3 с
       if (d.checking) {
         finish(head + 'проверяю ffprobe…');
         setTimeout(function () { tizenServiceStatus[port] = ''; renderDeviceInfo(); }, 3000);
         return;
       }
-      // exec — чем служба читает файл: «файл» или «память» (запуск ffprobe),
-      // «разбор» (заголовок MKV/MP4 на C# — ffprobe нет или запускать нельзя)
       if (d.ffprobe) {
         finish(head + d.ffprobe + (d.exec === 'память' ? ' · запуск из памяти' + (d.fileError ? ' (файл: ' + d.fileError + ')' : '') : '') +
           (d.exec === 'разбор' && d.note ? ' (' + d.note + ')' : ''));
@@ -3195,9 +2379,6 @@ function checkTizenService(port, missing) {
     })();
   });
 }
-
-// TorrServer на телевизоре (MonoServer с 2.0.6 — 8099, прежние и обычный TorrServer — 8090): наша служба MonoServer-Tizen.wgt (до 1.0.18 — TorrServer-Tizen) отвечает
-// на /version подробностями (движок, .NET, кэш), чужой TorrServer — только /echo
 function checkTizenTorrServer(port) {
   port = port || 8099;
   if (port === 8099 && checkTizenService.busyTs || typeof window.tizenServiceGet !== 'function') return;
@@ -3205,7 +2386,7 @@ function checkTizenTorrServer(port) {
   var finish = function (text) { checkTizenService.busyTs = false; tizenServiceStatus.ts = text; renderDeviceInfo(); };
   tizenServiceGet(port, '/version', port === 8099 ? 4000 : 10000, function (err, x, base) {
     if (err && port === 8099) { checkTizenTorrServer(8090); return; }
-    if (err) { finish(err === 'нет ответа' ? 'не отвечает за 10 с' : 'не установлен (на Tizen 5.5 — MonoServer-Tizen.wgt)'); return; }
+    if (err) { finish(err === 'нет ответа' ? 'не отвечает за 10 с' : 'не установлен (на Tizen 5.5 — MonoServer-Tizen4-5.5.wgt)'); return; }
     var d = null;
     try { d = JSON.parse(x.responseText); } catch (e) { }
     var where = ' (' + base.replace(/^http:\/\//, '') + ')';
@@ -3220,19 +2401,13 @@ function checkTizenTorrServer(port) {
     });
   });
 }
-
-// Окно с системной клавиатурой (config.js: kbdViewportInfo) — ужимает ли она
-// окно и до скольких. Пусто, пока клавиатура окно не уменьшала.
 function deviceKeyboardViewport() {
   var k = window.kbdViewportInfo && window.kbdViewportInfo.keyboard;
   return k ? ' · с клавиатурой ' + k.w + '×' + k.h : '';
 }
-
 function renderDeviceInfo() {
   var box = getEl('device-info');
   if (!box) return;
-  // Разрешение интерфейса в Android (index.html: uiViewport): страница
-  // уменьшена масштабом — показываем настоящий множитель и исходную ширину
   var vp = window.uiViewport;
   var dpr = (window.devicePixelRatio || 1) * (vp ? vp.native / vp.width : 1);
   var vpNote = vp && vp.width !== vp.native ? ' · у системы ' + vp.native + '×' + (vp.height || screen.height) : '';
@@ -3245,15 +2420,11 @@ function renderDeviceInfo() {
     ['User-Agent', navigator.userAgent || '—'],
     ['Экран', window.innerWidth + '×' + window.innerHeight + (dpr !== 1 ? ' (×' + (Math.round(dpr * 100) / 100) + ')' : '') + vpNote + deviceKeyboardViewport()]
   ];
-  // Hisense: прошивка и VIDAA OS (config.js: detectVidaaInfo) — от версии
-  // VIDAA зависит, играет ли плеер файл напрямую
   if (AppState.vidaaOsVersion || AppState.vidaaFirmware) {
     rows.splice(2, 0,
       ['Прошивка', AppState.vidaaFirmware || '—'],
       ['VIDAA OS', (AppState.vidaaOsVersion || '—') + (AppState.vidaaDirectPlay ? ' · видео напрямую с TorrServer' : '')]);
   }
-  // webOS: как прошёл поиск субтитров у медиасервиса при последнем запуске
-  // видео (player.js: webosSubsStart) — чтобы по отчёту было видно, где обрыв
   if (AppState.platform === 'webos') {
     var d = window.webosSubsDiag;
     var subs;
@@ -3271,17 +2442,12 @@ function renderDeviceInfo() {
     }
     rows.push(['Субтитры webOS', subs]);
   }
-  // Tizen: доступен ли этой странице Device API (выход «Назад», медиаклавиши).
-  // Открытой с сервера странице прошивка может его не дать — тогда приложение
-  // узнаётся по метке запускалки, а медиаклавиши регистрирует сама запускалка
   if (AppState.platform === 'tizen') {
     rows.splice(2, 0, ['Tizen', (AppState.tizenVersion || '—') + (AppState.tizenModel ? ' · ' + AppState.tizenModel : '')]);
   }
   if (AppState.tizenApp) {
     rows.push(['Tizen API', window.tizen ? 'есть' : 'нет (только метка запускалки)']);
   }
-  // Прямой файл (без перекодирования): что отдал <video> при последнем запуске
-  // и ответил ли сервис названий дорожек (player.js: initTranscodingOffPlayback)
   var dp = window.directPlaybackDiag;
   if (dp && dp.file) {
     rows.push(['Прямой файл', dp.file +
@@ -3290,37 +2456,25 @@ function renderDeviceInfo() {
       (dp.probe ? ' · названия: ' + dp.probe : '')]);
     if (dp.subs) rows.push(['Выбор субтитров', dp.subs]);
   }
-  // Tizen: свои службы названий дорожек — работают ли
   if (AppState.tizenApp) {
     var tracksPort = window.TIZEN_TRACKS_PORT || 8096, ffprobePort = window.TIZEN_FFPROBE_PORT || 8095;
-    // Итог служб по последнему файлу (player.js: directProbeStart) — даже если
-    // названия первым прислал CUB
     var lastLocal = window.directPlaybackDiag && directPlaybackDiag.local;
     rows.push(['Дорожки на ТВ', (tizenServiceStatus[tracksPort] || 'проверка…') + (lastLocal ? ' · последний файл: ' + lastLocal : '')]);
     rows.push(['ffprobe на ТВ', tizenServiceStatus[ffprobePort] || 'проверка…']);
     rows.push(['TorrServer на ТВ', tizenServiceStatus.ts || 'проверка…']);
-    // Карточки Smart Hub Preview (js/tizen-preview.js): что ответил Smart Hub
     rows.push(['Smart Hub', window.TizenPreview ? TizenPreview.statusText() : 'не загружено (нет Device API)']);
     if (!tizenServiceStatus.ts) checkTizenTorrServer();
     if (!tizenServiceStatus[tracksPort]) checkTizenService(tracksPort, 'не запущена (нужен TorrStream-Tizen 1.1.4+)');
     if (!tizenServiceStatus[ffprobePort]) checkTizenService(ffprobePort, 'не установлена (TorrStream-ffprobe.wgt, Tizen 6+)');
   }
-  // Прямой файл через WASM (wasm-playback.js): включится ли и почему нет, что
-  // умеет MSE этого браузера (HEVC, 10 бит, Dolby Vision) и до какого этапа
-  // дошёл последний запуск — он хранится и после перезапуска приложения
   if (window.WasmPlayback && WasmPlayback.whyNot) {
     var wasmWhy = WasmPlayback.whyNot();
     rows.push(['WASM', (wasmWhy ? 'не включится: ' + wasmWhy : 'включится в прямом режиме') + ' · ' + WasmPlayback.support()]);
     rows.push(['WASM, последний запуск', WasmPlayback.lastRunText()]);
   }
-  // Последний трейлер RuTube (catalog.js: rutubeTrailerDiagText): видео напрямую
-  // с RuTube или через сервер, поиск — службой на ТВ или через сервер и почему
   rows.push(['Трейлеры RuTube', typeof window.rutubeTrailerDiagText === 'function' ? rutubeTrailerDiagText() : '—']);
-  // Tizen: дорожки, как их видит AVPlay (js/tizen-avplay.js), — сырые extra_info
   if (window.tizenAvplayDiag) rows.push(['Дорожки AVPlay', window.tizenAvplayDiag]);
-  // Выбранная / игравшая дорожка на последней сверке (tizen-avplay.js: enforceTracks)
   if (window.tizenAvplayTrackDiag) rows.push(['Выбор дорожек AVPlay', window.tizenAvplayTrackDiag]);
-  // Есть ли у AVPlay setVideoRoi — без него «Обрезка» и «Увеличить» как «С полосами»
   if (window.tizenAvplayRoi) rows.push(['Обрезка кадра AVPlay', window.tizenAvplayRoi]);
   var html = '';
   for (var i = 0; i < rows.length; i++) {
@@ -3330,8 +2484,6 @@ function renderDeviceInfo() {
   box.innerHTML = html;
 }
 window.renderDeviceInfo = renderDeviceInfo;
-
-// ==================== МЕНЮ КОНФИГУРАЦИИ ====================
 function setupConfigMenu() {
   if (!Element.prototype.closest) {
     Element.prototype.closest = function (selector) {
@@ -3343,18 +2495,15 @@ function setupConfigMenu() {
       return null;
     };
   }
-
   var menuItems = document.querySelectorAll('.menu-item');
   for (var i = 0; i < menuItems.length; i++) {
     var menuItem = menuItems[i];
     menuItem.removeEventListener('click', menuItem._configClickHandler);
-
     var clickHandler = function (event) {
       if (event.stopPropagation) event.stopPropagation();
       var tabId = this.getAttribute('data-tab') || this.id;
       var isActive = this.classList.contains('active');
       tsLog('🔘 Нажато меню:', tabId, 'Активно:', isActive);
-
       if (isActive) {
         var content = getEl(tabId + '-content');
         if (content) content.style.display = 'none';
@@ -3365,19 +2514,13 @@ function setupConfigMenu() {
         if (typeof setConfigMenuActive === 'function') setConfigMenuActive(this.id);
         if (this.focus) this.focus();
       }
-      // Рамка пульта (.focused) — туда же, куда нажали мышью или пальцем: иначе
-      // она оставалась на прежнем разделе (по умолчанию «TorrServer»), и пульт
-      // продолжал бы от него
       if (typeof focusEl === 'function') focusEl(this);
     };
-
     menuItem._configClickHandler = clickHandler;
     menuItem.addEventListener('click', clickHandler);
   }
   tsLog('✅ Настройки меню инициализированы, элементов:', menuItems.length);
 }
-
-// ==================== ОШИБКИ ====================
 function showInitError() {
   var errorDiv = document.createElement('div');
   errorDiv.style.cssText = 'position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.9); color: #ff6a6a; padding: 20px; border-radius: 12px; text-align: center; z-index: 10000; border: 1px solid #ff6a6a;';
@@ -3387,26 +2530,15 @@ function showInitError() {
     '<button onclick="location.reload()" style="margin-top: 15px; padding: 8px 20px; background: #4a9eff; border: none; border-radius: 6px; color: white; cursor: pointer;">Обновить</button>';
   document.body.appendChild(errorDiv);
 }
-
-// ==================== МЫШЬ И ИНТЕРФЕЙС ====================
-// showPlayerHint — в player.js. Здесь была вторая, упрощённая копия: app.js
-// грузится позже и перекрывала ту, поэтому «Нажмите Назад ещё раз» при
-// скрытом HUD не было видно.
-
-// ==================== ТЕСТ СКОРОСТИ ====================
 function setupSpeedTest() {
   var speedtestBtn = getEl('speedtest-btn');
   if (!speedtestBtn) return;
-
   speedtestBtn.addEventListener('click', async function () {
     tsLog('📡 Запуск замера скорости...');
     var torrserverUrlInput = getEl('torrserver-url');
-    // С протоколом, даже если его не ввели (torrents.js: normalizeTorrServerUrl)
     var torrServerUrl = typeof window.torrServerUrlFromField === 'function'
       ? window.torrServerUrlFromField()
       : (torrserverUrlInput ? torrserverUrlInput.value.trim() : '');
-
-    // Окно замера (speedtest.js) показывает и пустой адрес, и ошибки
     if (typeof SpeedTest !== 'undefined' && SpeedTest.run) {
       await SpeedTest.run(torrServerUrl);
     } else {
@@ -3414,44 +2546,30 @@ function setupSpeedTest() {
     }
   });
 }
-
-// ==================== JACRED URL ====================
 function initJacredUrlStorage() {
   bindJacredField('jacred-url', 'jacred URL');
-  // В приложении Tizen поиска по умолчанию нет (torrents.js: getJacredHost),
-  // и подсказка «jac.red» в пустом поле читалась бы как значение по умолчанию
   var jacredInput = getEl('jacred-url');
   if (jacredInput && AppState.tizenApp) jacredInput.placeholder = 'Адрес вашего Jacred или Jackett';
-  // API ключ — поле рядом с адресом; в запрос уходит как &apikey=
-  // (torrents.js: buildJacredSearchUrl). Значение в лог не пишем.
   bindJacredField('jacred-apikey', null);
 }
-
 function bindJacredField(id, logName) {
   var input = getEl(id);
   if (!input) return;
-
   var saved = localStorage.getItem(id);
   if (saved) {
     input.value = saved;
     if (logName) tsLog('📦 Загружен ' + logName + ':', saved);
   }
-
   var debouncedSave = debounce(function () {
     var value = input.value.trim();
     localStorage.setItem(id, value);
     if (logName) tsLog('💾 Сохранён ' + logName + ':', value);
   }, APP_CONSTANTS.JACRED_SAVE_DELAY_MS);
-
   input.addEventListener('input', debouncedSave);
   input.addEventListener('blur', function () {
     localStorage.setItem(id, input.value.trim());
   });
 }
-// ==================== ПРОВЕРКА DOLBY VISION ====================
-// Поддержка кодека: MSE (hls.js), ManagedMediaSource (Safari/iOS 17+) и
-// нативный <video>. Прежде проверялся только MediaSource с dvh1.08.06, и
-// устройства, умеющие лишь dvhe (часть webOS/Tizen/Vidaa), считались «без DV».
 function isCodecSupportedAnywhere(type) {
   try {
     if (typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported && MediaSource.isTypeSupported(type)) return true;
@@ -3465,7 +2583,6 @@ function isCodecSupportedAnywhere(type) {
   } catch (e) { }
   return false;
 }
-
 function checkDolbyVisionSupport() {
   var tests = [
     { name: 'HEVC Main 10', codec: 'video/mp4; codecs="hvc1.2.4.L150.B0"' },
@@ -3477,10 +2594,8 @@ function checkDolbyVisionSupport() {
     { name: 'Dolby Vision AV1 (dav1)', codec: 'video/mp4; codecs="dav1.10.06"', dv: 'av1' },
     { name: 'AV1 Main', codec: 'video/mp4; codecs="av01.0.08M.08"' }
   ];
-
   var results = [];
   var variants = { p8: false, p5: false, av1: false };
-
   tsLog('🔍 Проверка поддержки кодеков:');
   for (var i = 0; i < tests.length; i++) {
     var test = tests[i];
@@ -3489,21 +2604,17 @@ function checkDolbyVisionSupport() {
     tsLog('   ' + (supported ? '✅' : '❌') + ' ' + test.name);
     if (supported && test.dv) variants[test.dv] = true;
   }
-
   return {
     supported: variants.p8 || variants.av1,
     variants: variants,
     codecs: results
   };
 }
-
 function updateDolbyVisionUI(result) {
   var statusIcon = getEl('dv-status-icon');
   var statusText = getEl('dv-status-text');
   var codecsList = getEl('dv-codecs-list');
-
   if (!statusIcon || !statusText) return;
-
   if (result.supported) {
     statusIcon.textContent = '✅';
     statusIcon.style.color = '#4caf50';
@@ -3515,7 +2626,6 @@ function updateDolbyVisionUI(result) {
     statusText.innerHTML = '<span style="color: #ff6a6a; font-weight: 600;">Dolby Vision НЕ поддерживается</span>';
     statusText.innerHTML += '<div style="font-size: 12px; color: #aaa; margin-top: 4px;">Будет использоваться стандартное HDR или SDR</div>';
   }
-
   if (codecsList && result.codecs && result.codecs.length > 0) {
     var html = '<div style="color: #888; margin-bottom: 8px;">Поддержка кодеков:</div>';
     for (var i = 0; i < result.codecs.length; i++) {
@@ -3529,40 +2639,25 @@ function updateDolbyVisionUI(result) {
     codecsList.innerHTML = html;
     codecsList.style.display = 'block';
   }
-
   if (typeof AppState !== 'undefined') {
     AppState.dolbyVisionSupported = result.supported;
     AppState.supportedCodecs = result.codecs;
   }
-
   try {
     localStorage.setItem('dolbyVisionSupported', result.supported ? 'true' : 'false');
     localStorage.setItem('supportedCodecs', JSON.stringify(result.codecs));
-    // Результат привязан к браузеру: после обновления прошивки/браузера
-    // старое «не поддерживается» не должно залипать навсегда
     localStorage.setItem('dolbyVisionCheckUA', navigator.userAgent);
   } catch (e) {
     console.warn('Не удалось сохранить результаты проверки DV:', e);
   }
 }
-
 function initDolbyVisionCheck() {
   var checkBtn = getEl('dv-check-btn');
-
-  // Блок «Поддержка Dolby Vision» (статус и список кодеков) не показываем:
-  // с крупными настройками он уходил под прокрутку, а нужен был лишь ради
-  // переключателя «Предпочитать Dolby Vision». Итог проверки теперь — подпись
-  // под этим переключателем (index.html), а сам он виден только при
-  // поддержке (ниже). Проверка и её результаты в localStorage работают как
-  // раньше — блок остаётся в разметке скрытым.
   var dvSection = getEl('dv-support-section');
   if (dvSection) dvSection.hidden = true;
-
-  // ИСПРАВЛЕНО: убран Optional Chaining (?.)
   var dvOnOffEl = getEl('dvOnOff');
   var dvCheckboxContainer = dvOnOffEl ? dvOnOffEl.closest('.checkbox-container') : null;
   var dvCheckbox = dvOnOffEl;
-
   var dvSupported = false;
   try {
     var savedSupported = localStorage.getItem('dolbyVisionSupported');
@@ -3579,7 +2674,6 @@ function initDolbyVisionCheck() {
   } catch (e) {
     console.warn('Не удалось загрузить сохранённые результаты DV:', e);
   }
-
   if (dvCheckboxContainer) {
     if (dvSupported) {
       dvCheckboxContainer.classList.remove('hidden');
@@ -3589,19 +2683,15 @@ function initDolbyVisionCheck() {
       tsLog('❌ Dolby Vision не поддерживается - чекбокс предпочтения скрыт');
     }
   }
-
   if (dvCheckbox) {
-    // Пока пользователь сам не выбирал, DV включён там, где он поддерживается
     var rawDvPreferred = localStorage.getItem('dvPreferred');
     var savedDvPreferred = rawDvPreferred === null ? dvSupported : rawDvPreferred === 'true';
     dvPreferred = savedDvPreferred;
     dvCheckbox.checked = savedDvPreferred;
-
     if (typeof AppState !== 'undefined') {
       AppState.dvPreferred = dvPreferred;
     }
     tsLog('🎬 Предпочтение Dolby Vision:', dvPreferred ? 'включено' : 'выключено');
-
     dvCheckbox.addEventListener('change', function (e) {
       dvPreferred = e.target.checked;
       try {
@@ -3609,13 +2699,10 @@ function initDolbyVisionCheck() {
       } catch (err) {
         console.warn('Не удалось сохранить предпочтение DV:', err);
       }
-
       if (typeof AppState !== 'undefined') {
         AppState.dvPreferred = dvPreferred;
       }
-
       tsLog('🎬 Предпочтение Dolby Vision:', dvPreferred ? 'включено' : 'выключено');
-
       if (typeof showPlayerHint === 'function') {
         var msg = dvPreferred
           ? '🎬 Dolby Vision будет предпочитаться при наличии'
@@ -3624,17 +2711,14 @@ function initDolbyVisionCheck() {
       }
     });
   }
-
   if (checkBtn) {
     checkBtn.addEventListener('click', function () {
       checkBtn.disabled = true;
       checkBtn.textContent = 'Проверка...';
-
       setTimeout(function () {
         try {
           var result = checkDolbyVisionSupport();
           updateDolbyVisionUI(result);
-
           if (dvCheckboxContainer) {
             if (result.supported) {
               dvCheckboxContainer.classList.remove('hidden');
@@ -3642,7 +2726,6 @@ function initDolbyVisionCheck() {
               dvCheckboxContainer.classList.add('hidden');
             }
           }
-
           if (typeof showPlayerHint === 'function') {
             var msg = result.supported
               ? '✅ Dolby Vision поддерживается на вашем устройстве'
@@ -3659,31 +2742,21 @@ function initDolbyVisionCheck() {
     });
   }
 }
-
-// Автоматическая проверка при загрузке (один раз)
 (function () {
   function runAutoCheck() {
     try {
-      // Сохранённый положительный результат для этого же браузера — не
-      // перепроверяем. Отрицательный перепроверяем: проверка дешёвая, а
-      // список кодеков расширялся.
       if (localStorage.getItem('dolbyVisionSupported') === 'true' &&
         localStorage.getItem('dolbyVisionCheckUA') === navigator.userAgent) {
         return;
       }
     } catch (e) {
-      // localStorage недоступен
     }
-
     setTimeout(function () {
       try {
         var result = checkDolbyVisionSupport();
         updateDolbyVisionUI(result);
-
-        // ИСПРАВЛЕНО: убран Optional Chaining
         var dvOnOffEl = getEl('dvOnOff');
         var dvCheckboxContainer = dvOnOffEl ? dvOnOffEl.closest('.checkbox-container') : null;
-
         if (dvCheckboxContainer) {
           if (result.supported) {
             dvCheckboxContainer.classList.remove('hidden');
@@ -3691,9 +2764,6 @@ function initDolbyVisionCheck() {
             dvCheckboxContainer.classList.add('hidden');
           }
         }
-
-        // Первое обнаружение поддержки: включаем DV, если пользователь
-        // ещё не выбирал сам
         var rawPref = null;
         try { rawPref = localStorage.getItem('dvPreferred'); } catch (e) { }
         if (rawPref === null) {
@@ -3706,18 +2776,13 @@ function initDolbyVisionCheck() {
       }
     }, 1000);
   }
-
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', runAutoCheck);
   } else {
     runAutoCheck();
   }
 })();
-
 window.checkDolbyVisionSupport = checkDolbyVisionSupport;
-
-
-// ==================== ЭКСПОРТ ====================
 window.setupSpeedTest = setupSpeedTest;
 window.showPlayerHint = showPlayerHint;
 window.updateTimeDisplay = updateTimeDisplay;
@@ -3750,22 +2815,13 @@ window.renderAudioTracks = renderAudioTracks;
 window.loadFileInfo = loadFileInfo;
 window.saveAudioPreference = saveAudioPreference;
 window.loadAudioPreference = loadAudioPreference;
-
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', function () {
     init();
   });
 } else {
-  // DOM уже готов (скрипт загружен асинхронно) — запускаем сразу
   init();
 }
-
-// Измеритель длинных кадров по ?perf=1 (public/js/perf-probe.js).
-//
-// Подключается отсюда, а не из index.html: главную страницу сервер отдаёт с
-// зеркала (routes/proxy.js), поэтому строка в локальном index.html заработает
-// только после выкладки, а модули под ?local=1 подменяются сразу. Зонд сам
-// проверяет флаг и не грузится дважды.
 if (location.search.indexOf('perf=1') !== -1 && !window.__perfProbe) {
   (function () {
     var s = document.createElement('script');

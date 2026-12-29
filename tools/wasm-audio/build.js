@@ -2,7 +2,7 @@
  * Прямой файл через WASM (msx/js/wasm-playback.js): воркер и сборка libav.js
  * под старые браузеры.
  *
- *   worker.src.js → msx/js/wasm-audio-worker.js
+ *   worker.src.js → msx/js-src/wasm-audio-worker.js
  *     Исходник на async/await. Воркеры правило зеркала (tools/legacy-build)
  *     не пересобирает и требует от них ES2016 — Babel под Chrome 53 переводит
  *     async в генераторы.
@@ -69,7 +69,7 @@
  * Секций должно быть 1–7, 9–11, без 12 (DataCount). Цена — ~16 % скорости
  * воркера на ПК (×7,4 вместо ×8,8 на 1080p 40 Мбит/с), запас всё равно большой.
  *
- * Запуск: node tools/wasm-audio/build.js --dsp, потом tools/legacy-build (ASSET_V).
+ * Запуск: node tools/wasm-audio/build.js --dsp, потом tools/legacy-build (js/, ASSET_V).
  * Для рабочего public/ из этой копии зеркала — --local --dsp.
  * --dsp требует Rust с wasm32v1-none (или TORRSTREAM_RUST_TARGET=wasm32-unknown-unknown
  * — ядра свои, из std ничего не берут). Что в модуле только базовый
@@ -130,7 +130,7 @@ function build(src, out, chrome, banner, prefix, transform) {
 
 if (process.argv.indexOf('--dsp') !== -1) buildDsp();
 
-build(path.join(__dirname, 'worker.src.js'), path.join(output, 'js/wasm-audio-worker.js'), 53,
+build(path.join(__dirname, 'worker.src.js'), path.join(output, local ? 'js/wasm-audio-worker.js' : 'js-src/wasm-audio-worker.js'), 53,
   '/* Сборка из tools/wasm-audio/worker.src.js (tools/wasm-audio/build.js) — руками не править. */\n');
 
 // Фабрики двух сборок: быстрая (-O3) и совместимая (-Oz). Имя экспорта памяти

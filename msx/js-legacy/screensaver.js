@@ -1,4 +1,4 @@
-/* Сборка для старых браузеров (Chrome 53) из js/screensaver.js — tools/legacy-build/build.js. Руками не править. */
+/* Сборка для старых браузеров (Chrome 53) из js-src/screensaver.js — tools/legacy-build/build.js. Руками не править. */
 (function () {
   'use strict';
 
@@ -257,8 +257,13 @@
   function updateClock() {
     if (!clockEl) return;
     var d = new Date();
-    var m = d.getMinutes();
-    clockEl.textContent = d.getHours() + ':' + (m < 10 ? '0' : '') + m;
+    var zone = '';
+    try {
+      zone = localStorage.getItem('homeClockZone') || '';
+    } catch (e) {}
+    if (zone !== '') d = new Date(d.getTime() + Number(zone) * 60000);
+    var m = zone === '' ? d.getMinutes() : d.getUTCMinutes();
+    clockEl.textContent = (zone === '' ? d.getHours() : d.getUTCHours()) + ':' + (m < 10 ? '0' : '') + m;
   }
   function showNext(tries) {
     if (!active || !images.length) return;

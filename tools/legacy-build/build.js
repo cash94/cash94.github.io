@@ -1,5 +1,15 @@
 /*
- * Сборка msx/js-legacy/ для старых браузеров (webOS 4 — Chrome 53).
+ * Сборка интерфейса: исходники msx/js-src/ и msx/css-src/ → msx/js/, msx/css/
+ * и msx/js-legacy/. Правят только исходники.
+ *
+ * msx/js/ и msx/css/ — те же файлы без комментариев и пустых строк: на
+ * комментарии приходилась почти половина скачиваемого при запуске (JS 947 →
+ * 486 КБ после gzip). Код строка в строку прежний, имена не меняются, так что
+ * ошибки с телевизоров читаются. Лицензионные шапки (/*!, @license, @preserve)
+ * остаются. Первая строка js/X.js — пометка с хешем: файл, исправленный
+ * руками, сборка не затрёт, а остановится и скажет перенести правку.
+ *
+ * msx/js-legacy/ — для старых браузеров (webOS 4 — Chrome 53).
  *
  * Chrome 53 не разбирает async/await, ?., ??, { ...obj }, catch без
  * параметра и прочий синтаксис новее ES2016 — модуль с ним не грузится
@@ -7,19 +17,18 @@
  * msx/js-legacy/, куда эта сборка кладёт те же модули, пропущенные через
  * Babel (preset-env, chrome 53), и legacy-polyfills.js из polyfills.js.
  *
- *   npm install && npm run build   — пересобрать js-legacy/
- *   npm run check                  — js-legacy/ совпадает с js/ и всё
+ *   npm install && npm run build   — пересобрать js/, css/ и js-legacy/
+ *   npm run check                  — всё собранное совпадает с исходниками и
  *                                    разбирается как ES2016 (код выхода 1, если нет)
  *
- * После любых правок в msx/js/ — пересобрать, иначе на webOS 4 будет старый код.
+ * После любых правок в js-src/ и css-src/ — пересобрать, иначе они не попадут никуда.
  *
  * Заодно сборка пишет в index.html карту ASSET_V — хеши css/ и js/ для ?v=
- * (см. assetV там же). Поэтому пересобирать и после правок в msx/css/:
- * иначе телевизоры до 10 минут (max-age у GitHub Pages) берут старый файл
- * из кэша. --check проверяет и карту, и то, что каждый assetV('…') в
+ * (см. assetV там же): без новых хешей телевизоры до 10 минут (max-age у
+ * GitHub Pages) берут старый файл из кэша. --check проверяет и карту, и то, что каждый assetV('…') в
  * index.html назван тем же путём, что стоит в адресе рядом.
  *
- * Воркеры (*-worker.js) не собираются: их запускают из js/ (bridge-модули),
+ * Воркеры (*-worker.js) через Babel не идут: их запускают из js/ (bridge-модули),
  * они и так на ES5 и сами подтягивают legacy-polyfills.js через importScripts.
  * --check проверяет, что так и осталось.
  */
@@ -32,7 +41,8 @@ var babel = require('@babel/core');
 var acorn = require('acorn');
 
 var ROOT = path.resolve(__dirname, '../..');
-var SRC = path.join(ROOT, 'msx/js');
+var SRC = path.join(ROOT, 'msx/js-src');
+var CSS_SRC = path.join(ROOT, 'msx/css-src');
 var OUT = path.join(ROOT, 'msx/js-legacy');
 var INDEX = path.join(ROOT, 'msx/index.html');
 var POLYFILLS = path.join(__dirname, 'polyfills.js');
@@ -47,6 +57,60 @@ function isWorker(name) {
 function header(from) {
   return '/* Сборка для старых браузеров (Chrome 53) из ' + from +
     ' — tools/legacy-build/build.js. Руками не править. */\n';
+}
+
+// ── Без комментариев ─────────────────────────────────────────────────────
+var KEEP = /^!|@license|@preserve/;
+
+// Хвостовые пробелы и пустые строки. skip — куски, где они часть текста
+// (шаблонные строки)
+function squeeze(code, skip) {
+  return code.replace(/[ \t]*\n(?:[ \t]*\n)*/g, function (m, at) {
+    for (var i = 0; i < skip.length; i++) {
+      if (at < skip[i][1] && at + m.length > skip[i][0]) return m;
+    }
+    return '\n';
+  }).replace(/^\n/, '');
+}
+
+function stripJs(code) {
+  var comments = [], out = '', at = 0, skip = [], tok;
+  acorn.parse(code, { ecmaVersion: 2022, sourceType: 'script', onComment: comments });
+  comments.forEach(function (c) {
+    if (KEEP.test(c.value)) return;
+    out += code.slice(at, c.start);
+    // Комментарий на несколько строк — это и перевод строки (от него зависит
+    // автоматическая точка с запятой), на одной строке — пробел
+    if (c.type === 'Block') out += c.value.indexOf('\n') !== -1 ? '\n' : ' ';
+    at = c.end;
+  });
+  out += code.slice(at);
+  var tokens = acorn.tokenizer(out, { ecmaVersion: 2022 });
+  while ((tok = tokens.getToken()).type.label !== 'eof') {
+    if (tok.type.label === 'template') skip.push([tok.start, tok.end]);
+  }
+  return squeeze(out, skip);
+}
+
+function stripCss(code) {
+  return squeeze(code.replace(/("(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')|\/\*([\s\S]*?)\*\//g,
+    function (m, str, text) { return str || KEEP.test(text) ? m : ''; }), []);
+}
+
+function read(file) {
+  return fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+}
+
+var MARK_RE = /^\/\* Собрано из [^\n]* ([0-9a-f]{8}) \*\/\n/;
+
+function mark(from, body) {
+  return '/* Собрано из ' + from + ' (tools/legacy-build), руками не править: ' + hash(body) + ' */\n' + body;
+}
+
+// Файл — результат этой сборки, а не чья-то правка поверх неё
+function isBuilt(text) {
+  var m = MARK_RE.exec(text);
+  return !!m && m[1] === hash(text.slice(m[0].length));
 }
 
 function transpile(file) {
@@ -89,11 +153,35 @@ function inlineScripts(html) {
 var expected = {};
 fs.readdirSync(SRC).filter(function (n) { return /\.js$/.test(n) && !isWorker(n); }).sort()
   .forEach(function (name) {
-    expected[name] = header('js/' + name) + transpile(path.join(SRC, name));
+    expected[name] = header('js-src/' + name) + transpile(path.join(SRC, name));
   });
 expected['legacy-polyfills.js'] = header('tools/legacy-build/polyfills.js') + fs.readFileSync(POLYFILLS, 'utf8');
 
 var problems = [];
+
+// js/ и css/: путь от msx/ → содержимое
+var built = {};
+[[SRC, 'js', /\.js$/, stripJs], [CSS_SRC, 'css', /\.css$/, stripCss]].forEach(function (k) {
+  fs.readdirSync(k[0]).filter(function (n) { return k[2].test(n); }).forEach(function (name) {
+    built[k[1] + '/' + name] = mark(k[1] + '-src/' + name, k[3](read(path.join(k[0], name))));
+  });
+  var dir = path.join(MSX, k[1]);
+  if (!fs.existsSync(dir)) return;
+  fs.readdirSync(dir).filter(function (n) { return k[2].test(n); }).forEach(function (name) {
+    var rel = k[1] + '/' + name, text = read(path.join(dir, name));
+    if (text === built[rel]) return;
+    if (!isBuilt(text)) problems.push(rel + ': правлен руками — перенесите правку в msx/' + k[1] + '-src/' + name + ' и удалите msx/' + rel);
+    else if (CHECK) problems.push(rel + (built[rel] ? ': устарел' : ': лишний (нет в ' + k[1] + '-src/)'));
+    else if (!built[rel]) fs.unlinkSync(path.join(dir, name));
+  });
+  if (CHECK) Object.keys(built).forEach(function (rel) {
+    if (rel.indexOf(k[1] + '/') === 0 && !fs.existsSync(path.join(MSX, rel))) problems.push(rel + ': нет файла');
+  });
+});
+if (problems.length && !CHECK) {
+  console.error(problems.join('\n'));
+  process.exit(1);
+}
 
 // ── Карта ASSET_V для index.html ─────────────────────────────────────────
 // Хеш js/X.js — по нему и по собранному js-legacy/X.js вместе: старые
@@ -104,12 +192,8 @@ function hash(text) {
 }
 
 var assetMap = {};
-fs.readdirSync(path.join(MSX, 'css')).filter(function (n) { return /\.css$/.test(n); })
-  .forEach(function (name) {
-    assetMap['css/' + name] = hash(fs.readFileSync(path.join(MSX, 'css', name)));
-  });
-fs.readdirSync(SRC).filter(function (n) { return /\.js$/.test(n); }).forEach(function (name) {
-  assetMap['js/' + name] = hash(fs.readFileSync(path.join(SRC, name), 'utf8') + (expected[name] || ''));
+Object.keys(built).forEach(function (rel) {
+  assetMap[rel] = hash(built[rel] + (/^js\//.test(rel) && expected[rel.slice(3)] || ''));
 });
 assetMap['js-legacy/legacy-polyfills.js'] = hash(expected['legacy-polyfills.js']);
 
@@ -147,9 +231,9 @@ Object.keys(expected).forEach(function (name) {
   var err = parseError(expected[name], name === 'legacy-polyfills.js' ? 5 : 2016);
   if (err) problems.push('js-legacy/' + name + ': ' + err);
 });
-fs.readdirSync(SRC).filter(isWorker).forEach(function (name) {
-  var err = parseError(fs.readFileSync(path.join(SRC, name), 'utf8'), 2016);
-  if (err) problems.push('js/' + name + ' (воркер, не собирается): ' + err);
+Object.keys(built).filter(isWorker).forEach(function (name) {
+  var err = parseError(built[name], 2016);
+  if (err) problems.push(+ name + ' (воркер, не собирается): ' + err);
 });
 inlineScripts(fs.readFileSync(INDEX, 'utf8')).forEach(function (s) {
   var err = parseError(s.code, 2016);
@@ -164,9 +248,13 @@ if (CHECK) {
     else if (fs.readFileSync(file, 'utf8') !== expected[name]) problems.push('js-legacy/' + name + ': устарел');
   });
   existing.forEach(function (name) {
-    if (!expected[name]) problems.push('js-legacy/' + name + ': лишний (нет в js/)');
+    if (!expected[name]) problems.push('js-legacy/' + name + ': лишний (нет в js-src/)');
   });
 } else {
+  Object.keys(built).forEach(function (rel) {
+    if (!fs.existsSync(path.dirname(path.join(MSX, rel)))) fs.mkdirSync(path.dirname(path.join(MSX, rel)));
+    fs.writeFileSync(path.join(MSX, rel), built[rel]);
+  });
   if (!fs.existsSync(OUT)) fs.mkdirSync(OUT);
   fs.readdirSync(OUT).forEach(function (name) {
     if (/\.js$/.test(name) && !expected[name]) fs.unlinkSync(path.join(OUT, name));
@@ -174,7 +262,7 @@ if (CHECK) {
   Object.keys(expected).forEach(function (name) {
     fs.writeFileSync(path.join(OUT, name), expected[name]);
   });
-  console.log('js-legacy/: ' + Object.keys(expected).length + ' файлов, index.html: ASSET_V — ' +
+  console.log('js/ и css/: ' + Object.keys(built).length + ' файлов, js-legacy/: ' + Object.keys(expected).length + ' файлов, index.html: ASSET_V — ' +
     Object.keys(assetMap).length + ' хешей');
 }
 
@@ -183,4 +271,4 @@ if (problems.length) {
   if (!CHECK) console.error('Без пересборки не обойтись: поправьте источник (см. выше)');
   process.exit(1);
 }
-if (CHECK) console.log('js-legacy/ и ASSET_V в порядке');
+if (CHECK) console.log('js/, css/, js-legacy/ и ASSET_V в порядке');

@@ -1,4 +1,4 @@
-/* Сборка для старых браузеров (Chrome 53) из js/catalog-worker-bridge.js — tools/legacy-build/build.js. Руками не править. */
+/* Сборка для старых браузеров (Chrome 53) из js-src/catalog-worker-bridge.js — tools/legacy-build/build.js. Руками не править. */
 var CatalogWorker = function () {
   var worker = null;
   var pendingCallbacks = {};

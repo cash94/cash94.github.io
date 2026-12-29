@@ -1,4 +1,4 @@
-/* Сборка для старых браузеров (Chrome 53) из js/best-torrents.js — tools/legacy-build/build.js. Руками не править. */
+/* Сборка для старых браузеров (Chrome 53) из js-src/best-torrents.js — tools/legacy-build/build.js. Руками не править. */
 (function () {
   'use strict';
 
