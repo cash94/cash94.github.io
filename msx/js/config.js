@@ -1,4 +1,4 @@
-/* Собрано из js-src/config.js (tools/legacy-build), руками не править: 31751a28 */
+/* Собрано из js-src/config.js (tools/legacy-build), руками не править: 1f73bcd6 */
 var TS_DEBUG = (function () {
   if (/[?&]debug=1/.test(String(window.location && window.location.search))) return true;
   try { return localStorage.getItem('tsDebug') === 'true'; } catch (e) { return false; }
@@ -78,7 +78,7 @@ function readHomeRowTransformFlag() {
 var AppState = {
   protocol: window.TS_SERVER ? window.TS_SERVER.split('//')[0] : window.location.protocol,
   currentTorrserverUrl: '',
-  currentVersion: 'TorrStream.2.0.2',
+  currentVersion: 'TorrStream.2.0.3',
   authEnabled: false,
   serverOnline: false,
   monoServer: null,

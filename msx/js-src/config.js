@@ -131,7 +131,7 @@ var AppState = {
   // у страницы из пакета Tizen location.protocol — «file:»
   protocol: window.TS_SERVER ? window.TS_SERVER.split('//')[0] : window.location.protocol,
   currentTorrserverUrl: '',
-  currentVersion: 'TorrStream.2.0.2',
+  currentVersion: 'TorrStream.2.0.3',
   authEnabled: false,
   serverOnline: false,
   // Ответ /api/info, если торрент-сервер — MonoServer (checkServer в torrents.js),
