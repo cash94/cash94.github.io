@@ -1,4 +1,4 @@
-/* Собрано из js-src/torrents.js (tools/legacy-build), руками не править: 1771719b */
+/* Собрано из js-src/torrents.js (tools/legacy-build), руками не править: 587f8425 */
 var searchResults = [];
 var filteredResults = [];
 var currentSearchQuery = '';
@@ -1977,6 +1977,7 @@ function torrentBackdropUrl(path) {
 }
 window.renderTorrentTitleLogo = renderTorrentTitleLogo;
 var TORRENT_LOGO_WAIT_MS = 1500;
+var TORRENT_LOGO_GRACE_MS = 1200;
 var torrentLogoGen = 0;
 var torrentLogoUrls = new LruCache(300, 24 * 60 * 60 * 1000);
 function torrentLogoUrl(tmdbId, mediaType) {
@@ -2061,12 +2062,16 @@ function renderTorrentTitleLogo(torrent, tmdbId, mediaType) {
         if (!url) { giveUp(); img._logoKey = ''; return; }
         var queue = (typeof window._detailBackdropQueue === 'function') ? window._detailBackdropQueue(url) : [url];
         var at = 0;
+        var mirrorTimer = null;
         var next = function () {
+            clearTimeout(mirrorTimer);
             if (mine !== torrentLogoGen) return;
             if (at >= queue.length) { giveUp(); return; }
             img.src = queue[at++];
+            if (at < queue.length) mirrorTimer = setTimeout(next, TORRENT_LOGO_GRACE_MS);
         };
         img.onload = function () {
+            clearTimeout(mirrorTimer);
             if (mine !== torrentLogoGen) return;
             if (!img.naturalWidth) { next(); return; }
             clearTimeout(timer);

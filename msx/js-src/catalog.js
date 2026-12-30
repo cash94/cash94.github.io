@@ -112,7 +112,11 @@ var CATALOG_CONSTANTS = {
     // Сколько ждать картинку, прежде чем считать зеркало молчащим. Ни load, ни
     // error от него может не прийти вовсе, а на промисе загрузки висит слот
     // очереди — см. сторож в setRowPosterImg.
+    // Полный срок — последнему источнику: после него пробовать уже нечего.
     POSTER_LOAD_TIMEOUT_MS: 12000,
+    // Первому адресу — меньше: за ним есть запасные. Совсем коротким не делать:
+    // постеры стоят в очереди браузера (6 соединений на хост), и срок идёт и там
+    POSTER_FIRST_TIMEOUT_MS: 4000,
     // То же для запасных зеркал между первым адресом и последним: их несколько,
     // и по 12 секунд на каждое молчащее слот очереди был бы занят минуту
     POSTER_RETRY_TIMEOUT_MS: 3000,
@@ -132,6 +136,12 @@ var CATALOG_CONSTANTS = {
     // Фон детального просмотра: сколько ждём молчащее зеркало, прежде чем идти
     // к следующему — ни load, ни error от него может не прийти вообще.
     DETAIL_BACKDROP_GRACE_MS: 1200,
+    // Логотип названия: то же самое, картинка одна
+    LOGO_GRACE_MS: 1200,
+    // Столько таймаутов постеров подряд — и зеркало считаем молчащим: на этот
+    // срок оно уходит в конец перебора (noteMirrorSilent)
+    MIRROR_SILENT_LIMIT: 3,
+    MIRROR_SILENT_MS: 5 * 60 * 1000,
     IMG_SIZES: {
         POSTER_CARD: 'w342',
         POSTER_SMALL: 'w185',
@@ -146,6 +156,39 @@ var CATALOG_CONSTANTS = {
 // перезагрузки страницы. Добавлять зеркала — в apiproxy.json, не сюда.
 var mirrors = AppState.imageMirrors;
 
+// Молчащие зеркала: хост → { fails: таймаутов подряд, until: до какого времени
+// пропускать }. Без этого каждый постер с мёртвого хоста заново ждал свой срок.
+var mirrorSilence = {};
+
+/** Хост из адреса картинки TMDB — в том же виде, что в списке mirrors */
+function mirrorOfUrl(url) {
+    var m = String(url || '').match(/^https?:\/\/(.+?)\/t\/p\//i);
+    return m ? m[1] : '';
+}
+
+function isMirrorSilent(host) {
+    var s = mirrorSilence[host];
+    return !!s && s.until > Date.now();
+}
+
+/**
+ * Зеркало не ответило за срок постера. Счёт сбрасывает только удачная загрузка
+ * (noteMirrorAlive): пауза кончилась, а хост всё молчит — хватит одного таймаута.
+ */
+function noteMirrorSilent(url) {
+    var host = mirrorOfUrl(url);
+    if (!host) return;
+    var s = mirrorSilence[host] || (mirrorSilence[host] = { fails: 0, until: 0 });
+    if (++s.fails >= CATALOG_CONSTANTS.MIRROR_SILENT_LIMIT) {
+        s.until = Date.now() + CATALOG_CONSTANTS.MIRROR_SILENT_MS;
+    }
+}
+
+function noteMirrorAlive(url) {
+    var host = mirrorOfUrl(url);
+    if (host && mirrorSilence[host]) delete mirrorSilence[host];
+}
+
 /**
  * Выбирает зеркало детерминированно — по пути самого изображения.
  * Раньше здесь был Math.random(): один и тот же постер каждый раз приезжал
@@ -153,13 +196,19 @@ var mirrors = AppState.imageMirrors;
  * шанс попасть в уже скачанный файл — 1/5), а URL в posterCache не совпадал
  * с тем, что реально грузилось. Балансировка сохраняется: разные постеры
  * по-прежнему расходятся по всем зеркалам, но каждый — всегда на своё.
+ * Своё молчит (isMirrorSilent) — следующее по кругу, как в getTmdbImageSources.
  */
 function pickMirror(path) {
     var h = 0;
     for (var i = 0; i < path.length; i++) {
         h = ((h << 5) - h + path.charCodeAt(i)) | 0;
     }
-    return mirrors[Math.abs(h) % mirrors.length];
+    var at = Math.abs(h) % mirrors.length;
+    for (var j = 0; j < mirrors.length; j++) {
+        var host = mirrors[(at + j) % mirrors.length];
+        if (!isMirrorSilent(host)) return host;
+    }
+    return mirrors[at];
 }
 
 /**
@@ -172,6 +221,9 @@ function pickMirror(path) {
  * ронял бы один и тот же набор картинок всегда. Готовым списком, а не «дай
  * следующее»: mirrors меняется на месте (loadClientConfig), и обход по кругу
  * мог бы не замкнуться. Не картинка TMDB — в списке только она сама.
+ *
+ * Молчащие зеркала — в конец, а не вон: замолчать могла и сама сеть, тогда
+ * молчат все и порядок остаётся обычным. Поэтому первым может стоять не url.
  */
 function getTmdbImageSources(url) {
     if (!url || typeof url !== 'string') return [];
@@ -185,7 +237,11 @@ function getTmdbImageSources(url) {
     }
     var cdn = m[1] + '//' + expandImageMirror('wsrv.nl') + m[3];
     if (out.indexOf(cdn) === -1) out.push(cdn);
-    return out;
+    var live = [], silent = [];
+    for (var k = 0; k < out.length; k++) {
+        (isMirrorSilent(mirrorOfUrl(out[k])) ? silent : live).push(out[k]);
+    }
+    return live.concat(silent);
 }
 
 function getTmdbImageUrl(pathOrUrl, size) {
@@ -4103,6 +4159,8 @@ function createCatalogCard(item, index) {
     var rating = item.vote_average ? Math.round(item.vote_average * 10) / 10 : null;
     var cacheKey = id + '_' + mt;
     var cached = catalogState.posterCache.get(cacheKey);
+    // Зеркало из кэша могло замолчать — тогда первым встанет другое
+    if (cached) cached = getTmdbImageSources(cached)[0] || cached;
     var ratingColor = rating ? getRatingColor(rating) : '';
 
     // Адрес постера уже известен — рисуем картинку сразу, вместе с карточкой.
@@ -4150,12 +4208,27 @@ function createCatalogCard(item, index) {
             var ph = card.querySelector('.no-poster');
             if (ph && ph.parentNode) ph.parentNode.removeChild(ph);
         };
+        // Зеркало из кэша молчит (ни load, ни error) — отдаём карточку обычному
+        // пути сразу со следующего источника: у него свой сторож и перебор
+        var readyTimer = null;
         if (readyImg.complete && readyImg.naturalWidth > 0) dropSkeleton();
+        else readyTimer = setTimeout(function () {
+            if (!readyImg.isConnected || (readyImg.complete && readyImg.naturalWidth > 0)) return;
+            noteMirrorSilent(cached);
+            var rest = getTmdbImageSources(cached);
+            var next = rest[0] === cached ? rest[1] : rest[0];
+            var box = card.querySelector('.torrent-poster');
+            if (!next || !box) return;
+            releaseCardPoster(card);
+            updatePosterDOM(box, card.dataset.rating, next);
+        }, CATALOG_CONSTANTS.POSTER_FIRST_TIMEOUT_MS);
         // Не затираем onload сборщика карточки: без img.decode() (Chrome < 64,
         // webOS 4) именно он проявляет постер — иначе картинка так и
         // оставалась прозрачной
         var revealOnload = readyImg.onload;
         readyImg.onload = function (e) {
+            clearTimeout(readyTimer);
+            noteMirrorAlive(cached);
             if (revealOnload) revealOnload.call(this, e);
             dropSkeleton();
         };
@@ -4977,12 +5050,13 @@ function updatePosterDOM(div, rating, url) {
     if (url.indexOf('/t/p/' + size + '/') === -1) {
         url = getTmdbImageUrl(url, size);
     }
+    var sources = getTmdbImageSources(url);
 
     var img = new Image();
     img.className = 'catalog-poster-img';
     img.decoding = 'async';  // подсказка браузеру; настоящий декод ниже, через img.decode()
     img.alt = '';
-    img.src = url;
+    img.src = sources[0] || url;
 
     // Убираем старый контент
     var oldImg = div.querySelector('img.catalog-poster-img');
@@ -5020,25 +5094,53 @@ function updatePosterDOM(div, rating, url) {
         });
     }
 
-    img.onload = function () {
-        if (typeof img.decode === 'function') img.decode().then(reveal).catch(reveal);
-        else reveal();
-    };
-
     // Обработка ошибок: зеркало теперь выбирается детерминированно, поэтому
     // мёртвый хост ронял бы один и тот же набор постеров всегда — пробуем
     // остальные источники (getTmdbImageSources) и только потом сдаёмся.
-    var sources = getTmdbImageSources(url);
     var sourceAt = 0;
+    var watchdog = null;
+
+    function stopWatchdog() {
+        if (watchdog) { clearTimeout(watchdog); watchdog = null; }
+    }
+
+    // Сторож на молчащее зеркало (ни load, ни error) — сроки те же, что у рядов
+    // (setRowPosterImg). Последний источник не ограничиваем: слот очереди сетка
+    // не держит, а на медленной сети обрыв дал бы ложное «Нет постера».
+    function armWatchdog(ms) {
+        stopWatchdog();
+        if (sourceAt >= sources.length - 1) return;
+        watchdog = setTimeout(function () {
+            watchdog = null;
+            // Карточку свернули (releaseCardPoster) или картинка уже пришла
+            if (!img.isConnected || (img.complete && img.naturalWidth > 0)) return;
+            noteMirrorSilent(sources[sourceAt]);
+            tryNextSource();
+        }, ms);
+    }
+
+    function tryNextSource() {
+        stopWatchdog();
+        if (++sourceAt >= sources.length) return false;
+        // Смена src сама обрывает прежнюю загрузку, обработчики те же
+        img.src = sources[sourceAt];
+        armWatchdog(CATALOG_CONSTANTS.POSTER_RETRY_TIMEOUT_MS);
+        return true;
+    }
+
+    img.onload = function () {
+        stopWatchdog();
+        noteMirrorAlive(sources[sourceAt]);
+        if (typeof img.decode === 'function') img.decode().then(reveal).catch(reveal);
+        else reveal();
+    };
     img.onerror = function () {
-        if (++sourceAt < sources.length) {
-            img.src = sources[sourceAt];
-            return;
-        }
+        if (tryNextSource()) return;
         if (div.isConnected && !div.querySelector('.no-poster')) {
             div.innerHTML = '<div class="no-poster">Нет постера</div>';
         }
     };
+    armWatchdog(CATALOG_CONSTANTS.POSTER_FIRST_TIMEOUT_MS);
 }
 
 /**
@@ -5229,13 +5331,17 @@ function renderCinemaLogo(item, src) {
     var timer = setTimeout(function () {
         if (mine === cinemaLogoGen) showName();
     }, CINEMA_LOGO_WAIT_MS);
+    var mirrorTimer = null;    // зеркало молчит — к следующему
 
     function next() {
+        clearTimeout(mirrorTimer);
         if (mine !== cinemaLogoGen) return;
         if (at >= queue.length) { clearTimeout(timer); showName(); return; }
         img.src = queue[at++];
+        if (at < queue.length) mirrorTimer = setTimeout(next, CATALOG_CONSTANTS.LOGO_GRACE_MS);
     }
     img.onload = function () {
+        clearTimeout(mirrorTimer);
         if (mine !== cinemaLogoGen) return;
         if (!img.naturalWidth) { next(); return; }
         clearTimeout(timer);
@@ -9749,6 +9855,7 @@ function setRowPosterImg(box, url, deferDuringNav) {
                 // просто не в фоновом потоке.
                 if (img.complete && img.naturalWidth > 0) { insert(); return; }
 
+                noteMirrorSilent(sources[sourceAt]);
                 // Смена src сама обрывает прежнюю загрузку, обработчики те же
                 if (tryNextSource()) return;
                 img.onload = null;
@@ -9827,6 +9934,7 @@ function setRowPosterImg(box, url, deferDuringNav) {
             if (!tryNextSource()) fail();
         };
         img.onload = function () {
+            noteMirrorAlive(sources[sourceAt]);
             // Сторож НЕ снимаем, а перевзводим на короткий срок: дальше ждём
             // декодирование, а оно способно не завершиться никогда (см.
             // POSTER_DECODE_GRACE_MS). Снимет его settle, когда картинка встанет.
@@ -9839,8 +9947,9 @@ function setRowPosterImg(box, url, deferDuringNav) {
                 insert();
             }
         };
-        armPosterWatchdog();
-        img.src = url;
+        // Источник единственный — ему сразу полный срок
+        armPosterWatchdog(sources.length > 1 ? CATALOG_CONSTANTS.POSTER_FIRST_TIMEOUT_MS : 0);
+        img.src = sources[0] || url;
     });
 }
 

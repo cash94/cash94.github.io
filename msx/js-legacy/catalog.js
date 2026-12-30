@@ -41,6 +41,7 @@ var CATALOG_CONSTANTS = {
   POSTER_MOVING_PER_FRAME: 2,
   POSTER_MOVING_GAP_MS: 0,
   POSTER_LOAD_TIMEOUT_MS: 12000,
+  POSTER_FIRST_TIMEOUT_MS: 4000,
   POSTER_RETRY_TIMEOUT_MS: 3000,
   POSTER_DECODE_GRACE_MS: 1500,
   POSTER_FADE_MS: 380,
@@ -48,6 +49,9 @@ var CATALOG_CONSTANTS = {
   VISIBILITY_WINDOW_ROWS: 2,
   VISIBILITY_FALLBACK_MARGIN_PX: 800,
   DETAIL_BACKDROP_GRACE_MS: 1200,
+  LOGO_GRACE_MS: 1200,
+  MIRROR_SILENT_LIMIT: 3,
+  MIRROR_SILENT_MS: 5 * 60 * 1000,
   IMG_SIZES: {
     POSTER_CARD: 'w342',
     POSTER_SMALL: 'w185',
@@ -56,12 +60,41 @@ var CATALOG_CONSTANTS = {
   }
 };
 var mirrors = AppState.imageMirrors;
+var mirrorSilence = {};
+function mirrorOfUrl(url) {
+  var m = String(url || '').match(/^https?:\/\/(.+?)\/t\/p\//i);
+  return m ? m[1] : '';
+}
+function isMirrorSilent(host) {
+  var s = mirrorSilence[host];
+  return !!s && s.until > Date.now();
+}
+function noteMirrorSilent(url) {
+  var host = mirrorOfUrl(url);
+  if (!host) return;
+  var s = mirrorSilence[host] || (mirrorSilence[host] = {
+    fails: 0,
+    until: 0
+  });
+  if (++s.fails >= CATALOG_CONSTANTS.MIRROR_SILENT_LIMIT) {
+    s.until = Date.now() + CATALOG_CONSTANTS.MIRROR_SILENT_MS;
+  }
+}
+function noteMirrorAlive(url) {
+  var host = mirrorOfUrl(url);
+  if (host && mirrorSilence[host]) delete mirrorSilence[host];
+}
 function pickMirror(path) {
   var h = 0;
   for (var i = 0; i < path.length; i++) {
     h = (h << 5) - h + path.charCodeAt(i) | 0;
   }
-  return mirrors[Math.abs(h) % mirrors.length];
+  var at = Math.abs(h) % mirrors.length;
+  for (var j = 0; j < mirrors.length; j++) {
+    var host = mirrors[(at + j) % mirrors.length];
+    if (!isMirrorSilent(host)) return host;
+  }
+  return mirrors[at];
 }
 function getTmdbImageSources(url) {
   if (!url || typeof url !== 'string') return [];
@@ -75,7 +108,12 @@ function getTmdbImageSources(url) {
   }
   var cdn = m[1] + '//' + expandImageMirror('wsrv.nl') + m[3];
   if (out.indexOf(cdn) === -1) out.push(cdn);
-  return out;
+  var live = [],
+    silent = [];
+  for (var k = 0; k < out.length; k++) {
+    (isMirrorSilent(mirrorOfUrl(out[k])) ? silent : live).push(out[k]);
+  }
+  return live.concat(silent);
 }
 function getTmdbImageUrl(pathOrUrl, size) {
   if (!pathOrUrl || typeof pathOrUrl !== 'string') return pathOrUrl || '';
@@ -3293,6 +3331,7 @@ function createCatalogCard(item, index) {
   var rating = item.vote_average ? Math.round(item.vote_average * 10) / 10 : null;
   var cacheKey = id + '_' + mt;
   var cached = catalogState.posterCache.get(cacheKey);
+  if (cached) cached = getTmdbImageSources(cached)[0] || cached;
   var ratingColor = rating ? getRatingColor(rating) : '';
   var year = getCatalogItemYear(item);
   var card = createCardElement({
@@ -3321,9 +3360,21 @@ function createCatalogCard(item, index) {
       var ph = card.querySelector('.no-poster');
       if (ph && ph.parentNode) ph.parentNode.removeChild(ph);
     };
-    if (readyImg.complete && readyImg.naturalWidth > 0) dropSkeleton();
+    var readyTimer = null;
+    if (readyImg.complete && readyImg.naturalWidth > 0) dropSkeleton();else readyTimer = setTimeout(function () {
+      if (!readyImg.isConnected || readyImg.complete && readyImg.naturalWidth > 0) return;
+      noteMirrorSilent(cached);
+      var rest = getTmdbImageSources(cached);
+      var next = rest[0] === cached ? rest[1] : rest[0];
+      var box = card.querySelector('.torrent-poster');
+      if (!next || !box) return;
+      releaseCardPoster(card);
+      updatePosterDOM(box, card.dataset.rating, next);
+    }, CATALOG_CONSTANTS.POSTER_FIRST_TIMEOUT_MS);
     var revealOnload = readyImg.onload;
     readyImg.onload = function (e) {
+      clearTimeout(readyTimer);
+      noteMirrorAlive(cached);
       if (revealOnload) revealOnload.call(this, e);
       dropSkeleton();
     };
@@ -3901,11 +3952,12 @@ function updatePosterDOM(div, rating, url) {
   if (url.indexOf('/t/p/' + size + '/') === -1) {
     url = getTmdbImageUrl(url, size);
   }
+  var sources = getTmdbImageSources(url);
   var img = new Image();
   img.className = 'catalog-poster-img';
   img.decoding = 'async';
   img.alt = '';
-  img.src = url;
+  img.src = sources[0] || url;
   var oldImg = div.querySelector('img.catalog-poster-img');
   if (oldImg) oldImg.remove();
   var placeholder = div.querySelector('.no-poster');
@@ -3917,20 +3969,43 @@ function updatePosterDOM(div, rating, url) {
       if (placeholder) dropPosterPlaceholder(placeholder);
     });
   }
+  var sourceAt = 0;
+  var watchdog = null;
+  function stopWatchdog() {
+    if (watchdog) {
+      clearTimeout(watchdog);
+      watchdog = null;
+    }
+  }
+  function armWatchdog(ms) {
+    stopWatchdog();
+    if (sourceAt >= sources.length - 1) return;
+    watchdog = setTimeout(function () {
+      watchdog = null;
+      if (!img.isConnected || img.complete && img.naturalWidth > 0) return;
+      noteMirrorSilent(sources[sourceAt]);
+      tryNextSource();
+    }, ms);
+  }
+  function tryNextSource() {
+    stopWatchdog();
+    if (++sourceAt >= sources.length) return false;
+    img.src = sources[sourceAt];
+    armWatchdog(CATALOG_CONSTANTS.POSTER_RETRY_TIMEOUT_MS);
+    return true;
+  }
   img.onload = function () {
+    stopWatchdog();
+    noteMirrorAlive(sources[sourceAt]);
     if (typeof img.decode === 'function') img.decode().then(reveal).catch(reveal);else reveal();
   };
-  var sources = getTmdbImageSources(url);
-  var sourceAt = 0;
   img.onerror = function () {
-    if (++sourceAt < sources.length) {
-      img.src = sources[sourceAt];
-      return;
-    }
+    if (tryNextSource()) return;
     if (div.isConnected && !div.querySelector('.no-poster')) {
       div.innerHTML = '<div class="no-poster">Нет постера</div>';
     }
   };
+  armWatchdog(CATALOG_CONSTANTS.POSTER_FIRST_TIMEOUT_MS);
 }
 function showPosterImg(img) {
   var quiet = Date.now() - (window.navStreakAt || 0);
@@ -4026,7 +4101,9 @@ function renderCinemaLogo(item, src) {
   var timer = setTimeout(function () {
     if (mine === cinemaLogoGen) showName();
   }, CINEMA_LOGO_WAIT_MS);
+  var mirrorTimer = null;
   function next() {
+    clearTimeout(mirrorTimer);
     if (mine !== cinemaLogoGen) return;
     if (at >= queue.length) {
       clearTimeout(timer);
@@ -4034,8 +4111,10 @@ function renderCinemaLogo(item, src) {
       return;
     }
     img.src = queue[at++];
+    if (at < queue.length) mirrorTimer = setTimeout(next, CATALOG_CONSTANTS.LOGO_GRACE_MS);
   }
   img.onload = function () {
+    clearTimeout(mirrorTimer);
     if (mine !== cinemaLogoGen) return;
     if (!img.naturalWidth) {
       next();
@@ -7364,6 +7443,7 @@ function setRowPosterImg(box, url, deferDuringNav) {
           insert();
           return;
         }
+        noteMirrorSilent(sources[sourceAt]);
         if (tryNextSource()) return;
         img.onload = null;
         img.onerror = null;
@@ -7412,6 +7492,7 @@ function setRowPosterImg(box, url, deferDuringNav) {
       if (!tryNextSource()) fail();
     };
     img.onload = function () {
+      noteMirrorAlive(sources[sourceAt]);
       if (typeof img.decode === 'function') {
         armPosterWatchdog(CATALOG_CONSTANTS.POSTER_DECODE_GRACE_MS);
         img.decode().then(insert).catch(insert);
@@ -7420,8 +7501,8 @@ function setRowPosterImg(box, url, deferDuringNav) {
         insert();
       }
     };
-    armPosterWatchdog();
-    img.src = url;
+    armPosterWatchdog(sources.length > 1 ? CATALOG_CONSTANTS.POSTER_FIRST_TIMEOUT_MS : 0);
+    img.src = sources[0] || url;
   });
 }
 function onRowItemClick(item, key, index) {

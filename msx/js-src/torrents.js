@@ -2770,6 +2770,8 @@ window.renderTorrentTitleLogo = renderTorrentTitleLogo;
 // Пока логотип грузится, текст названия невидим (место держит); не пришёл за
 // TORRENT_LOGO_WAIT_MS или его нет у TMDB — остаётся текст.
 var TORRENT_LOGO_WAIT_MS = 1500;
+// Сколько ждать молчащее зеркало логотипа, прежде чем идти к следующему
+var TORRENT_LOGO_GRACE_MS = 1200;
 var torrentLogoGen = 0;
 var torrentLogoUrls = new LruCache(300, 24 * 60 * 60 * 1000);   // 'tv:94605' → адрес | ''
 
@@ -2870,12 +2872,16 @@ function renderTorrentTitleLogo(torrent, tmdbId, mediaType) {
         // Зеркало может не отдать файл — следующие зеркала того же пути
         var queue = (typeof window._detailBackdropQueue === 'function') ? window._detailBackdropQueue(url) : [url];
         var at = 0;
+        var mirrorTimer = null;    // зеркало молчит — к следующему
         var next = function () {
+            clearTimeout(mirrorTimer);
             if (mine !== torrentLogoGen) return;
             if (at >= queue.length) { giveUp(); return; }
             img.src = queue[at++];
+            if (at < queue.length) mirrorTimer = setTimeout(next, TORRENT_LOGO_GRACE_MS);
         };
         img.onload = function () {
+            clearTimeout(mirrorTimer);
             if (mine !== torrentLogoGen) return;
             if (!img.naturalWidth) { next(); return; }
             clearTimeout(timer);
