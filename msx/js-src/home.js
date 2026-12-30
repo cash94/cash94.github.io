@@ -231,10 +231,10 @@
         // source отличается от 'tmdb' только эндпоинтом, см. loadCollectionItems;
         // формат ответа и кэш в IndexedDB — общие. Модуль не установлен —
         // запрос отвечает 404, ряд получает пустой список и не рисуется.
-        { key: 'kp_zombie', name: 'Кинопоиск · Про зомби', source: 'kinopoisk' },
-        { key: 'kp_vampire', name: 'Кинопоиск · Про вампиров', source: 'kinopoisk' },
-        { key: 'kp_disaster', name: 'Кинопоиск · Катастрофы', source: 'kinopoisk' },
-        { key: 'kp_kids', name: 'Кинопоиск · Мультфильмы детям', source: 'kinopoisk' }
+        { key: 'kp_zombie', name: 'Про зомби', source: 'kinopoisk' },
+        { key: 'kp_vampire', name: 'Про вампиров', source: 'kinopoisk' },
+        { key: 'kp_disaster', name: 'Катастрофы', source: 'kinopoisk' },
+        { key: 'kp_kids', name: 'Мультфильмы детям', source: 'kinopoisk' }
     ];
 
     // Кнопки общей шапки #home-topbar в порядке DOM — по нему ходит навигация

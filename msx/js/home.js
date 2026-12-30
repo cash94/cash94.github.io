@@ -1,4 +1,4 @@
-/* Собрано из js-src/home.js (tools/legacy-build), руками не править: 53958aa0 */
+/* Собрано из js-src/home.js (tools/legacy-build), руками не править: 8d1634ba */
 (function () {
     'use strict';
     var HOME = {
@@ -81,10 +81,10 @@
         { key: 'top_tv', name: 'Топ рейтинга: сериалы', source: 'tmdb' },
         { key: 'popular_movies', name: 'Популярные фильмы', source: 'tmdb' },
         { key: 'popular_tv', name: 'Популярные сериалы', source: 'tmdb' },
-        { key: 'kp_zombie', name: 'Кинопоиск · Про зомби', source: 'kinopoisk' },
-        { key: 'kp_vampire', name: 'Кинопоиск · Про вампиров', source: 'kinopoisk' },
-        { key: 'kp_disaster', name: 'Кинопоиск · Катастрофы', source: 'kinopoisk' },
-        { key: 'kp_kids', name: 'Кинопоиск · Мультфильмы детям', source: 'kinopoisk' }
+        { key: 'kp_zombie', name: 'Про зомби', source: 'kinopoisk' },
+        { key: 'kp_vampire', name: 'Про вампиров', source: 'kinopoisk' },
+        { key: 'kp_disaster', name: 'Катастрофы', source: 'kinopoisk' },
+        { key: 'kp_kids', name: 'Мультфильмы детям', source: 'kinopoisk' }
     ];
     var NAV_BUTTONS = ['home-nav-home', 'tab-torrents',
         'tab-donate', 'tab-favorites', 'tab-search', 'settings-btn'];

@@ -134,19 +134,19 @@
     source: 'tmdb'
   }, {
     key: 'kp_zombie',
-    name: 'Кинопоиск · Про зомби',
+    name: 'Про зомби',
     source: 'kinopoisk'
   }, {
     key: 'kp_vampire',
-    name: 'Кинопоиск · Про вампиров',
+    name: 'Про вампиров',
     source: 'kinopoisk'
   }, {
     key: 'kp_disaster',
-    name: 'Кинопоиск · Катастрофы',
+    name: 'Катастрофы',
     source: 'kinopoisk'
   }, {
     key: 'kp_kids',
-    name: 'Кинопоиск · Мультфильмы детям',
+    name: 'Мультфильмы детям',
     source: 'kinopoisk'
   }];
   var NAV_BUTTONS = ['home-nav-home', 'tab-torrents', 'tab-donate', 'tab-favorites', 'tab-search', 'settings-btn'];

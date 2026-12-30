@@ -129,17 +129,17 @@ var CATALOG_CONFIG = {
     mediaType: 'movie'
   },
   kp_popular: {
-    name: 'Кинопоиск · Популярное',
+    name: 'Популярное',
     url: SERVER_URL + '/api/catalog/kp_popular',
     mediaType: 'movie'
   },
   kp_pop_movies: {
-    name: 'Кинопоиск · Популярные фильмы',
+    name: 'Популярные фильмы',
     url: SERVER_URL + '/api/catalog/kp_pop_movies',
     mediaType: 'movie'
   },
   kp_pop_series: {
-    name: 'Кинопоиск · Популярные сериалы',
+    name: 'Популярные сериалы',
     url: SERVER_URL + '/api/catalog/kp_pop_series',
     mediaType: 'tv'
   },
@@ -149,27 +149,27 @@ var CATALOG_CONFIG = {
     mediaType: 'tv'
   },
   kp_top250: {
-    name: 'Кинопоиск · Топ 250 фильмов',
+    name: 'Топ 250 фильмов',
     url: SERVER_URL + '/api/catalog/kp_top250',
     mediaType: 'movie'
   },
   kp_top250_tv: {
-    name: 'Кинопоиск · Топ 250 сериалов',
+    name: 'Топ 250 сериалов',
     url: SERVER_URL + '/api/catalog/kp_top250_tv',
     mediaType: 'tv'
   },
   kp_family: {
-    name: 'Кинопоиск · Семейное',
+    name: 'Семейное',
     url: SERVER_URL + '/api/catalog/kp_family',
     mediaType: 'movie'
   },
   kp_comics: {
-    name: 'Кинопоиск · Комиксы',
+    name: 'Комиксы',
     url: SERVER_URL + '/api/catalog/kp_comics',
     mediaType: 'movie'
   },
   kp_love: {
-    name: 'Кинопоиск · Про любовь',
+    name: 'Про любовь',
     url: SERVER_URL + '/api/catalog/kp_love',
     mediaType: 'movie'
   },
