@@ -53,6 +53,9 @@ var CatalogWorker = function () {
       return null;
     }
   }
+  function currentAuthToken() {
+    return typeof tsAuthToken === 'function' ? tsAuthToken() || null : null;
+  }
   function request(type, payload, timeout) {
     timeout = timeout || 10000;
     return new Promise(function (resolve, reject) {
@@ -161,7 +164,8 @@ var CatalogWorker = function () {
     },
     loadHistory: function () {
       return request('LOAD_HISTORY', {
-        clientId: currentClientId()
+        clientId: currentClientId(),
+        authToken: currentAuthToken()
       });
     },
     fetchCatalogs: function () {
@@ -179,12 +183,14 @@ var CatalogWorker = function () {
         title: title,
         mt: mt,
         pp: pp,
-        clientId: currentClientId()
+        clientId: currentClientId(),
+        authToken: currentAuthToken()
       });
     },
     clearHistory: function () {
       return request('CLEAR_HISTORY', {
-        clientId: currentClientId()
+        clientId: currentClientId(),
+        authToken: currentAuthToken()
       });
     },
     deduplicate: function (items, ids) {

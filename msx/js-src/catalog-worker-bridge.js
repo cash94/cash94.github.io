@@ -72,6 +72,15 @@ var CatalogWorker = (function () {
     try { return localStorage.getItem('clientId') || null; } catch (e) { return null; }
   }
 
+  /**
+   * Токен входа — для тех же запросов. Данные учётки сервер (2.0.0+) отдаёт
+   * только с её входом, а cookie ts_auth воркеру не всегда доступна: до
+   * Chrome 72 fetch её не шлёт, а поставленная по https не уходит по http
+   */
+  function currentAuthToken() {
+    return typeof tsAuthToken === 'function' ? tsAuthToken() || null : null;
+  }
+
   function request(type, payload, timeout) {
     timeout = timeout || 10000;
     return new Promise(function (resolve, reject) {
@@ -137,11 +146,11 @@ var CatalogWorker = (function () {
     loadCatalogItems: function (url, from, limit) { return request('LOAD_CATALOG_ITEMS', { url: url, from: from, limit: limit }); },
     loadAllCatalogItems: function (url) { return request('LOAD_ALL_CATALOG_ITEMS', { url: url }, 15000); },
     // clientId — из localStorage страницы: у воркера его нет (см. withClientId в config.js)
-    loadHistory: function () { return request('LOAD_HISTORY', { clientId: currentClientId() }); },
+    loadHistory: function () { return request('LOAD_HISTORY', { clientId: currentClientId(), authToken: currentAuthToken() }); },
     fetchCatalogs: function () { return request('FETCH_CATALOGS', {}); },
     checkCatalogUpdate: function (id, iso) { return request('CHECK_CATALOG_UPDATE', { catalogId: id, iso: iso }); },
-    saveToHistory: function (id, title, mt, pp) { return request('SAVE_TO_HISTORY', { id: id, title: title, mt: mt, pp: pp, clientId: currentClientId() }); },
-    clearHistory: function () { return request('CLEAR_HISTORY', { clientId: currentClientId() }); },
+    saveToHistory: function (id, title, mt, pp) { return request('SAVE_TO_HISTORY', { id: id, title: title, mt: mt, pp: pp, clientId: currentClientId(), authToken: currentAuthToken() }); },
+    clearHistory: function () { return request('CLEAR_HISTORY', { clientId: currentClientId(), authToken: currentAuthToken() }); },
     deduplicate: function (items, ids) { return request('DEDUPLICATE', { newItems: items, loadedItemIds: ids }); },
     mergeDetails: function (base, extra) { return request('MERGE_DETAILS', { base: base, extra: extra }); },
     normalizeGenres: function (src) { return request('NORMALIZE_GENRES', { src: src }); },

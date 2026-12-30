@@ -1,4 +1,4 @@
-/* Собрано из js-src/catalog-worker.js (tools/legacy-build), руками не править: 78f10340 */
+/* Собрано из js-src/catalog-worker.js (tools/legacy-build), руками не править: 6c2406bc */
 'use strict';
 if (typeof AbortController === 'undefined') {
   try {
@@ -1100,8 +1100,15 @@ function withWorkerClientId(url, clientId) {
   if (!clientId) return url;
   return url + (url.indexOf('?') === -1 ? '?' : '&') + 'clientId=' + encodeURIComponent(clientId);
 }
-function workerLoadHistory(clientId) {
-  return safeFetch(withWorkerClientId('/api/history', clientId), { timeout: WORKER_CONSTANTS.FETCH_TIMEOUT_MS });
+function withWorkerAuth(headers, authToken) {
+  if (authToken) headers.Authorization = 'Bearer ' + authToken;
+  return headers;
+}
+function workerLoadHistory(clientId, authToken) {
+  return safeFetch(withWorkerClientId('/api/history', clientId), {
+    headers: withWorkerAuth({}, authToken),
+    timeout: WORKER_CONSTANTS.FETCH_TIMEOUT_MS
+  });
 }
 function workerFetchAvailableCatalogs() {
   return safeFetch('/api/catalogs');
@@ -1120,18 +1127,21 @@ function workerCheckCatalogUpdate(id, iso) {
   }
   return Promise.resolve(false);
 }
-function workerSaveToHistory(id, title, mt, pp, clientId) {
+function workerSaveToHistory(id, title, mt, pp, clientId, authToken) {
   var save = pp || null;
   var mm = save ? matchMirrorImageUrl(save) : null;
   if (mm) save = mm.path;
   return safeFetch(withWorkerClientId('/api/history/add', clientId), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withWorkerAuth({ 'Content-Type': 'application/json' }, authToken),
     body: JSON.stringify({ tmdbId: String(id), title: title, mediaType: mt, posterPath: save })
   });
 }
-function workerClearHistory(clientId) {
-  return safeFetch(withWorkerClientId('/api/history/clear', clientId), { method: 'DELETE' });
+function workerClearHistory(clientId, authToken) {
+  return safeFetch(withWorkerClientId('/api/history/clear', clientId), {
+    method: 'DELETE',
+    headers: withWorkerAuth({}, authToken)
+  });
 }
 function deduplicateItems(newItems, loadedItemIds) {
   var unique = [];
@@ -1531,7 +1541,7 @@ self.onmessage = function (e) {
         });
       break;
     case 'LOAD_HISTORY':
-      workerLoadHistory(payload && payload.clientId).then(function (data) {
+      workerLoadHistory(payload && payload.clientId, payload && payload.authToken).then(function (data) {
         self.postMessage({ id: id, type: 'RESULT', data: data });
       });
       break;
@@ -1546,12 +1556,12 @@ self.onmessage = function (e) {
       });
       break;
     case 'SAVE_TO_HISTORY':
-      workerSaveToHistory(payload.id, payload.title, payload.mt, payload.pp, payload.clientId).then(function (data) {
+      workerSaveToHistory(payload.id, payload.title, payload.mt, payload.pp, payload.clientId, payload.authToken).then(function (data) {
         self.postMessage({ id: id, type: 'RESULT', data: data });
       });
       break;
     case 'CLEAR_HISTORY':
-      workerClearHistory(payload && payload.clientId).then(function (data) {
+      workerClearHistory(payload && payload.clientId, payload && payload.authToken).then(function (data) {
         self.postMessage({ id: id, type: 'RESULT', data: data });
       });
       break;

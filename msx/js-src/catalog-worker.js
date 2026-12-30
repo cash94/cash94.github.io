@@ -1346,8 +1346,18 @@ function withWorkerClientId(url, clientId) {
   return url + (url.indexOf('?') === -1 ? '?' : '&') + 'clientId=' + encodeURIComponent(clientId);
 }
 
-function workerLoadHistory(clientId) {
-  return safeFetch(withWorkerClientId('/api/history', clientId), { timeout: WORKER_CONSTANTS.FETCH_TIMEOUT_MS });
+// Токен входа передаёт мост: одной cookie мало, без входа сервер отвечает на
+// clientId учётки 403 (foreign_client)
+function withWorkerAuth(headers, authToken) {
+  if (authToken) headers.Authorization = 'Bearer ' + authToken;
+  return headers;
+}
+
+function workerLoadHistory(clientId, authToken) {
+  return safeFetch(withWorkerClientId('/api/history', clientId), {
+    headers: withWorkerAuth({}, authToken),
+    timeout: WORKER_CONSTANTS.FETCH_TIMEOUT_MS
+  });
 }
 
 function workerFetchAvailableCatalogs() {
@@ -1369,7 +1379,7 @@ function workerCheckCatalogUpdate(id, iso) {
   return Promise.resolve(false);
 }
 
-function workerSaveToHistory(id, title, mt, pp, clientId) {
+function workerSaveToHistory(id, title, mt, pp, clientId, authToken) {
   var save = pp || null;
   // В историю кладём путь картинки, а не адрес: зеркало могут сменить, а
   // путь TMDB — нет. Раньше отрезался только адрес tsimg размера w200.
@@ -1377,13 +1387,16 @@ function workerSaveToHistory(id, title, mt, pp, clientId) {
   if (mm) save = mm.path;
   return safeFetch(withWorkerClientId('/api/history/add', clientId), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withWorkerAuth({ 'Content-Type': 'application/json' }, authToken),
     body: JSON.stringify({ tmdbId: String(id), title: title, mediaType: mt, posterPath: save })
   });
 }
 
-function workerClearHistory(clientId) {
-  return safeFetch(withWorkerClientId('/api/history/clear', clientId), { method: 'DELETE' });
+function workerClearHistory(clientId, authToken) {
+  return safeFetch(withWorkerClientId('/api/history/clear', clientId), {
+    method: 'DELETE',
+    headers: withWorkerAuth({}, authToken)
+  });
 }
 
 // ==================== ДЕДУПЛИКАЦИЯ ====================
@@ -1917,7 +1930,7 @@ self.onmessage = function (e) {
 
     // --- History ---
     case 'LOAD_HISTORY':
-      workerLoadHistory(payload && payload.clientId).then(function (data) {
+      workerLoadHistory(payload && payload.clientId, payload && payload.authToken).then(function (data) {
         self.postMessage({ id: id, type: 'RESULT', data: data });
       });
       break;
@@ -1938,14 +1951,14 @@ self.onmessage = function (e) {
 
     // --- Save to History ---
     case 'SAVE_TO_HISTORY':
-      workerSaveToHistory(payload.id, payload.title, payload.mt, payload.pp, payload.clientId).then(function (data) {
+      workerSaveToHistory(payload.id, payload.title, payload.mt, payload.pp, payload.clientId, payload.authToken).then(function (data) {
         self.postMessage({ id: id, type: 'RESULT', data: data });
       });
       break;
 
     // --- Clear History ---
     case 'CLEAR_HISTORY':
-      workerClearHistory(payload && payload.clientId).then(function (data) {
+      workerClearHistory(payload && payload.clientId, payload && payload.authToken).then(function (data) {
         self.postMessage({ id: id, type: 'RESULT', data: data });
       });
       break;
