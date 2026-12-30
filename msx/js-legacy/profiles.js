@@ -30,7 +30,7 @@
     playerDiag: 1,
     tsDebug: 1
   };
-  var DEVICE_PREFIXES = ['profile', 'ts_collmap_', 'ts_img_accept', 'ts_home_row'];
+  var DEVICE_PREFIXES = ['profile', 'userData', 'ts_collmap_', 'ts_img_accept', 'ts_home_row'];
   var IDENTITY = {
     clientId: 1,
     authToken: 1,

@@ -6,6 +6,8 @@
 // для каждого аккаунта (по clientId = dataId). Остальное лежит на устройстве:
 //   localStorage — внешний вид, плеер, поиск, трекеры, список расширений…
 //   IndexedDB    — избранное, метки «Выбирали», данные расширений.
+// История, позиции, дорожки и избранное — в user-data.js: там записи помечены
+// владельцем, и подменять при переключении нечего.
 // Здесь это разводится по профилям: при переключении ключи localStorage уходят
 // в снимок profileData:<id>, на их место встают ключи другого профиля, а базы
 // открываются со своим суффиксом (dbName).
@@ -51,7 +53,7 @@
         tsDeviceWebosPort: 1, tsDeviceTizenPort: 1, tsDeviceStopOnExit: 1,
         tsSmartHubPreview2: 1, tsSmartHubStatus: 1, playerDiag: 1, tsDebug: 1
     };
-    var DEVICE_PREFIXES = ['profile', 'ts_collmap_', 'ts_img_accept', 'ts_home_row'];
+    var DEVICE_PREFIXES = ['profile', 'userData', 'ts_collmap_', 'ts_img_accept', 'ts_home_row'];
     // Кто вошёл — меняет applyPending; ни в снимок, ни под замену не идёт
     var IDENTITY = { clientId: 1, authToken: 1, authLogin: 1 };
 

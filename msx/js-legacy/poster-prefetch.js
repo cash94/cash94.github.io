@@ -283,6 +283,9 @@
     for (var i = 0; i < list.length; i++) list[i](workerReady);
   }
   function bgFetch(url, init) {
+    return window.UserData && UserData.handle(url, init) || direct(url, init);
+  }
+  function direct(url, init) {
     init = init || {};
     if (init.body != null && typeof init.body !== 'string') return nativeFetch(url, init);
     if (workerReady) return workerFetch(url, init);
@@ -444,7 +447,8 @@
   };
   window.BgFetch = {
     fetch: bgFetch,
-    json: json
+    json: json,
+    direct: direct
   };
   var early = window._bgFetchQueue;
   if (early && early.length) {

@@ -1,4 +1,4 @@
-/* Собрано из js-src/account.js (tools/legacy-build), руками не править: 9f212f76 */
+/* Собрано из js-src/account.js (tools/legacy-build), руками не править: 962ec71f */
 (function () {
     'use strict';
     var LS_TOKEN = 'authToken';
@@ -74,8 +74,9 @@
         var read = function (id, token) {
             return fetch(url + '?clientId=' + encodeURIComponent(id), { headers: headers(token) }).then(function (r) { return r.json(); });
         };
-        return Promise.all([read(from, ls(LS_TOKEN)), read(to, token)]).then(function (r) {
-            var c = r[0].config || {};
+        var own = window.UserData ? UserData.torrServer() : Promise.resolve(null);
+        return Promise.all([read(from, ls(LS_TOKEN)), read(to, token), own]).then(function (r) {
+            var c = r[2] || r[0].config || {};
             if (!c.url || (r[1].config && r[1].config.url)) return;
             return fetch(url, {
                 method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers(token)),

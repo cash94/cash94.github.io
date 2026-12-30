@@ -7601,21 +7601,32 @@ function exitPlayer() {
     nearEndCheckInterval = null;
   }
 }
+function saveTimecodeOnExit() {
+  var body = {
+    clientId: localStorage.getItem('clientId'),
+    hash: currentTimecodeData.hash,
+    fileId: currentTimecodeData.fileId,
+    timecode: currentTimecodeData.timecode,
+    duration: currentTimecodeData.duration,
+    mediaKey: currentTimecodeMediaKey()
+  };
+  if (window.UserData && UserData.saveOnExit(body)) return;
+  fetch(SERVER_URL + '/api/timecode/save', {
+    method: 'POST',
+    keepalive: true,
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(body)
+  })['catch'](function () {});
+}
 function setupPageUnloadHandler() {
   if (!window.AndroidJS) {
     currentSubtitleTrack = -1;
     window.addEventListener('unload', function () {
       if (AppState && AppState.currentStreamId) navigator.sendBeacon(SERVER_URL + '/hls/stop/' + AppState.currentStreamId, '');
       if (currentTimecodeData && currentTimecodeData.hash && currentTimecodeData.fileId && currentTimecodeData.timecode > 0) {
-        var savedClientId = localStorage.getItem('clientId');
-        navigator.sendBeacon(SERVER_URL + '/api/timecode/save', JSON.stringify({
-          clientId: savedClientId,
-          hash: currentTimecodeData.hash,
-          fileId: currentTimecodeData.fileId,
-          timecode: currentTimecodeData.timecode,
-          duration: currentTimecodeData.duration,
-          mediaKey: currentTimecodeMediaKey()
-        }));
+        saveTimecodeOnExit();
       }
     });
     window.addEventListener('beforeunload', function () {
@@ -7627,29 +7638,13 @@ function setupPageUnloadHandler() {
         })['catch'](function () {});
       }
       if (currentTimecodeData.hash && currentTimecodeData.fileId && currentTimecodeData.timecode > 0) {
-        var savedClientId = localStorage.getItem('clientId');
-        navigator.sendBeacon(SERVER_URL + '/api/timecode/save', JSON.stringify({
-          clientId: savedClientId,
-          hash: currentTimecodeData.hash,
-          fileId: currentTimecodeData.fileId,
-          timecode: currentTimecodeData.timecode,
-          duration: currentTimecodeData.duration,
-          mediaKey: currentTimecodeMediaKey()
-        }));
+        saveTimecodeOnExit();
       }
     });
     window.addEventListener('pagehide', function () {
       if (AppState.currentStreamId) navigator.sendBeacon(SERVER_URL + '/hls/stop/' + AppState.currentStreamId, '');
       if (currentTimecodeData.hash && currentTimecodeData.fileId && currentTimecodeData.timecode > 0) {
-        var savedClientId = localStorage.getItem('clientId');
-        navigator.sendBeacon(SERVER_URL + '/api/timecode/save', JSON.stringify({
-          clientId: savedClientId,
-          hash: currentTimecodeData.hash,
-          fileId: currentTimecodeData.fileId,
-          timecode: currentTimecodeData.timecode,
-          duration: currentTimecodeData.duration,
-          mediaKey: currentTimecodeMediaKey()
-        }));
+        saveTimecodeOnExit();
       }
     });
     document.addEventListener('visibilitychange', function () {

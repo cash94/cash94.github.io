@@ -187,5 +187,6 @@
     clear: clear,
     count: count
   };
+  if (window.UserData) window.FavoritesDB = UserData.favorites(window.FavoritesDB);
   ready();
 })();

@@ -1,4 +1,4 @@
-/* Собрано из js-src/favorites-db.js (tools/legacy-build), руками не править: 3528e07f */
+/* Собрано из js-src/favorites-db.js (tools/legacy-build), руками не править: 7e35fd0b */
 (function () {
     'use strict';
     var DB_NAME = Profiles.dbName('FavoritesDB');
@@ -154,5 +154,6 @@
         clear: clear,
         count: count
     };
+    if (window.UserData) window.FavoritesDB = UserData.favorites(window.FavoritesDB);
     ready();
 })();

@@ -105,7 +105,7 @@ function _asyncToGenerator(n) { return function () { var t = this, e = arguments
       return [];
     });
   };
-  window.addToWatchHistory = function (id, title, mt, pp) {
+  if (!window.UserData) window.addToWatchHistory = function (id, title, mt, pp) {
     return CatalogWorker.saveToHistory(id, title, mt, pp).catch(function () {
       return _origAddToWatchHistory(id, title, mt, pp);
     });

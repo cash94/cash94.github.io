@@ -1,4 +1,4 @@
-/* Собрано из js-src/profiles.js (tools/legacy-build), руками не править: f8aea031 */
+/* Собрано из js-src/profiles.js (tools/legacy-build), руками не править: 4b824216 */
 (function () {
     'use strict';
     var LIST = 'profiles';
@@ -17,7 +17,7 @@
         tsDeviceWebosPort: 1, tsDeviceTizenPort: 1, tsDeviceStopOnExit: 1,
         tsSmartHubPreview2: 1, tsSmartHubStatus: 1, playerDiag: 1, tsDebug: 1
     };
-    var DEVICE_PREFIXES = ['profile', 'ts_collmap_', 'ts_img_accept', 'ts_home_row'];
+    var DEVICE_PREFIXES = ['profile', 'userData', 'ts_collmap_', 'ts_img_accept', 'ts_home_row'];
     var IDENTITY = { clientId: 1, authToken: 1, authLogin: 1 };
     function get(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
     function set(key, val) { localStorage.setItem(key, val); }

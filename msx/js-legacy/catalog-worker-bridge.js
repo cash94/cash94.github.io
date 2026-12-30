@@ -56,6 +56,14 @@ var CatalogWorker = function () {
   function currentAuthToken() {
     return typeof tsAuthToken === 'function' ? tsAuthToken() || null : null;
   }
+  function pageHistory(path, method) {
+    if (!window.UserData) return null;
+    return bgFetch(withClientId(SERVER_URL + path), {
+      method: method || 'GET'
+    }).then(function (r) {
+      return r.json();
+    });
+  }
   function request(type, payload, timeout) {
     timeout = timeout || 10000;
     return new Promise(function (resolve, reject) {
@@ -163,7 +171,7 @@ var CatalogWorker = function () {
       }, 15000);
     },
     loadHistory: function () {
-      return request('LOAD_HISTORY', {
+      return pageHistory('/api/history') || request('LOAD_HISTORY', {
         clientId: currentClientId(),
         authToken: currentAuthToken()
       });
@@ -188,7 +196,7 @@ var CatalogWorker = function () {
       });
     },
     clearHistory: function () {
-      return request('CLEAR_HISTORY', {
+      return pageHistory('/api/history/clear', 'DELETE') || request('CLEAR_HISTORY', {
         clientId: currentClientId(),
         authToken: currentAuthToken()
       });

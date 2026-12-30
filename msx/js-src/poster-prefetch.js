@@ -388,7 +388,12 @@
         for (var i = 0; i < list.length; i++) list[i](workerReady);
     }
 
+    /** Данные зрителя отдаёт user-data.js, остальное — в сеть */
     function bgFetch(url, init) {
+        return (window.UserData && UserData.handle(url, init)) || direct(url, init);
+    }
+
+    function direct(url, init) {
         init = init || {};
         if (init.body != null && typeof init.body !== 'string') return nativeFetch(url, init);
         if (workerReady) return workerFetch(url, init);
@@ -551,7 +556,7 @@
     // Общий вход для остальных модулей: BgFetch.fetch / BgFetch.json.
     // Модули зовут его через window.bgFetch — если этот файл не загрузился
     // (старая сборка с зеркала), там стоит обычный fetch.
-    window.BgFetch = { fetch: bgFetch, json: json };
+    window.BgFetch = { fetch: bgFetch, json: json, direct: direct };
 
     // Запросы, которые config.js успел поставить в очередь до этого файла
     // (bgFetch там — заглушка): теперь их можно отправить через воркер

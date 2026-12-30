@@ -1,4 +1,4 @@
-/* Собрано из js-src/poster-prefetch.js (tools/legacy-build), руками не править: 4b1fd956 */
+/* Собрано из js-src/poster-prefetch.js (tools/legacy-build), руками не править: 87309c98 */
 (function () {
     'use strict';
     var PF = {
@@ -249,6 +249,9 @@
         for (var i = 0; i < list.length; i++) list[i](workerReady);
     }
     function bgFetch(url, init) {
+        return (window.UserData && UserData.handle(url, init)) || direct(url, init);
+    }
+    function direct(url, init) {
         init = init || {};
         if (init.body != null && typeof init.body !== 'string') return nativeFetch(url, init);
         if (workerReady) return workerFetch(url, init);
@@ -369,7 +372,7 @@
             return { accept: ACCEPTS[acceptIdx], idx: acceptIdx, calibrated: calibrated, stats: stats, known: knownOrder.length, worker: !!worker, ready: workerReady };
         }
     };
-    window.BgFetch = { fetch: bgFetch, json: json };
+    window.BgFetch = { fetch: bgFetch, json: json, direct: direct };
     var early = window._bgFetchQueue;
     if (early && early.length) {
         var q = early.splice(0);

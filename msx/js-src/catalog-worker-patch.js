@@ -128,7 +128,9 @@
     };
 
     // ==================== addToWatchHistory ====================
-    window.addToWatchHistory = function (id, title, mt, pp) {
+    // С user-data.js история идёт через bgFetch главного потока — в воркере
+    // IndexedDB зрителя не видна (то же ниже: loadHistory, clearHistory)
+    if (!window.UserData) window.addToWatchHistory = function (id, title, mt, pp) {
         return CatalogWorker.saveToHistory(id, title, mt, pp)
             .catch(function () { return _origAddToWatchHistory(id, title, mt, pp); });
     };

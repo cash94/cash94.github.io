@@ -1,4 +1,4 @@
-/* Собрано из js-src/catalog-worker-patch.js (tools/legacy-build), руками не править: 8bf3b5d6 */
+/* Собрано из js-src/catalog-worker-patch.js (tools/legacy-build), руками не править: 196f2ff9 */
 (function () {
     'use strict';
     var _origFetchTmdbDetails = window.fetchTmdbDetails || fetchTmdbDetails;
@@ -96,7 +96,7 @@
             })
             .catch(function () { return []; });
     };
-    window.addToWatchHistory = function (id, title, mt, pp) {
+    if (!window.UserData) window.addToWatchHistory = function (id, title, mt, pp) {
         return CatalogWorker.saveToHistory(id, title, mt, pp)
             .catch(function () { return _origAddToWatchHistory(id, title, mt, pp); });
     };

@@ -208,6 +208,9 @@
         clear: clear,
         count: count
     };
+    // Избранное переехало к остальным данным зрителя (user-data.js), отсюда оно
+    // забирается один раз. Без user-data.js (старый index.html) — всё как было
+    if (window.UserData) window.FavoritesDB = UserData.favorites(window.FavoritesDB);
 
     // Индекс греем сразу: к моменту открытия первой карточки он уже на месте
     ready();

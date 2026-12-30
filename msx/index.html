@@ -132,14 +132,14 @@
       "css/uicons-thin-chubby.css": "695e39d6",
       "css/uicons-thin-rounded.css": "99833dab",
       "js-legacy/legacy-polyfills.js": "e0e9de38",
-      "js/account.js": "2822cf7b",
+      "js/account.js": "da5d4d2d",
       "js/animations.js": "8d3ba7fe",
       "js/app.js": "a0f76c28",
       "js/best-torrents-pick.js": "3beac2da",
       "js/best-torrents.js": "84c1ead1",
       "js/catalog-idb-patch.js": "1fce051e",
-      "js/catalog-worker-bridge.js": "597e0d16",
-      "js/catalog-worker-patch.js": "bf4e14ff",
+      "js/catalog-worker-bridge.js": "146219b9",
+      "js/catalog-worker-patch.js": "8b6dc8ec",
       "js/catalog-worker-posters-batch-patch.js": "cf857ac6",
       "js/catalog-worker-posters-patch.js": "83afe5d1",
       "js/catalog-worker.js": "f91932ca",
@@ -150,7 +150,7 @@
       "js/donate.js": "460412e0",
       "js/episode-picker.js": "692f0096",
       "js/extensions.js": "b94baffd",
-      "js/favorites-db.js": "d99fee97",
+      "js/favorites-db.js": "d26e4375",
       "js/home.js": "e552d84d",
       "js/magnet-store.js": "4b46beac",
       "js/nav.js": "3e3acd50",
@@ -158,10 +158,10 @@
       "js/perf-probe.js": "6f357af4",
       "js/player-diag.js": "1142a5ce",
       "js/player-memory-fix.js": "8dcdd223",
-      "js/player.js": "962b0227",
+      "js/player.js": "0d28dab1",
       "js/poster-db.js": "9e133855",
-      "js/poster-prefetch.js": "40a06405",
-      "js/profiles.js": "fc137f1d",
+      "js/poster-prefetch.js": "dda0da6d",
+      "js/profiles.js": "a00af063",
       "js/screensaver.js": "5db2bc61",
       "js/smooth-scroll.js": "0454d9c6",
       "js/speedtest.js": "645d0d10",
@@ -176,6 +176,7 @@
       "js/torrents.js": "13254ee9",
       "js/torrserverstats.js": "d7b07c77",
       "js/ui-customizer.js": "90b24555",
+      "js/user-data.js": "8c7de264",
       "js/wasm-audio-worker.js": "701a58e7",
       "js/wasm-playback.js": "53192b0c"
       // ASSET_V:end
@@ -1114,7 +1115,7 @@
           <div id="account-tab-content" class="tab-content" style="display: none;">
             <div class="settings-section">
               <h2>Аккаунт</h2>
-              <p class="settings-lead">У каждого профиля свои история, избранное, настройки приложения и TorrServer. История, позиции просмотра и TorrServer — общие на всех устройствах, где вы вошли.</p>
+              <p class="settings-lead">У каждого профиля свои история, избранное, настройки приложения и TorrServer. История, позиции просмотра, избранное и TorrServer — общие на всех устройствах, где вы вошли. Без входа они хранятся только на этом устройстве и пропадут, если очистить данные браузера или приложения.</p>
 
               <!-- Профили этого устройства: рисует js/account.js (renderProfiles) -->
               <div id="account-profiles" hidden></div>
@@ -1886,6 +1887,9 @@
     // Первым: подставляет данные выбранного профиля до того, как их прочтут модули
     document.write('<script src="https://cash94.github.io/msx/js/profiles.js?v=' + assetV('js/profiles.js') + '"><\/script>');
     document.write('<script src="https://cash94.github.io/msx/js/config.js?v=' + assetV('js/config.js') + '"><\/script>');
+    // Данные зрителя (история, позиции, избранное) — до poster-prefetch.js: его
+    // bgFetch сначала спрашивает этот модуль и только потом сеть
+    document.write('<script src="https://cash94.github.io/msx/js/user-data.js?v=' + assetV('js/user-data.js') + '"><\/script>');
     // Заставка — сразу после config: её слушатели клавиш должны встать на window
     // раньше всех остальных, чтобы нажатие, будящее заставку, не разобрал никто другой
     document.write('<script src="https://cash94.github.io/msx/js/screensaver.js?v=' + assetV('js/screensaver.js') + '"><\/script>');
