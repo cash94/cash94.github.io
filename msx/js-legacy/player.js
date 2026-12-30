@@ -3059,6 +3059,7 @@ function playInExternalPlayer(url, title, timecode, fromSearch) {
       season: skipTarget ? skipTarget.season : getTorrentSingleSeason(skipTorrent) || AppState.currentSeason || null,
       timecode_api: SERVER_URL + '/api/timecode/save',
       client_id: localStorage.getItem('clientId') || null,
+      local_data: window.UserData ? UserData.playerData(torrentHash) : null,
       timeline: {
         hash: torrentHash + '_' + fileId,
         time: seekTime,

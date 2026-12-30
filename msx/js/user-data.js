@@ -1,4 +1,4 @@
-/* Собрано из js-src/user-data.js (tools/legacy-build), руками не править: 6a6b01c9 */
+/* Собрано из js-src/user-data.js (tools/legacy-build), руками не править: 2e8af365 */
 (function () {
     'use strict';
     var DB_NAME = 'UserDataDB';
@@ -18,6 +18,7 @@
     var LS_SERVER = 'userDataServer';
     var LS_EXIT = 'userDataExit:';
     var LS_TICK = 'userDataTick';
+    var LS_TS = 'userDataTorrServer';
     function ls(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
     function lsSet(key, val) { try { localStorage.setItem(key, val); } catch (e) { } }
     function lsDel(key) { try { localStorage.removeItem(key); } catch (e) { } }
@@ -89,6 +90,7 @@
         return write(owner, ops);
     }
     function setMeta(key, val) { return save([['meta', key, val]]); }
+    function shareTorrServer() { if (!account && mem.meta.torrserver) lsSet(LS_TS, JSON.stringify(mem.meta.torrserver)); }
     window.addEventListener('storage', function (e) { if (e.key === LS_TICK) stale = true; });
     function syncable(part, row) {
         if (part !== 'history' && part !== 'favorites') return true;
@@ -239,7 +241,11 @@
     var importing = null;
     function importGuest() {
         var id = ls('clientId');
-        if (!id) return Promise.resolve(false);
+        if (!id) {
+            return supported() ? Promise.resolve(true) : net(SERVER_URL + '/api/user-data').then(function (r) {
+                if (r.status === 400) lsSet(LS_SERVER, SERVER_URL);
+            });
+        }
         if (importing) return importing;
         importing = call('/api/user-data?clientId=' + encodeURIComponent(id)).then(function (d) {
             if (local === false) return;
@@ -289,6 +295,7 @@
     var opened = openDB().then(function () { return readAll(owner); }).then(function (data) {
         mem = data;
         clock = mem.meta.clock || 0;
+        links = mem.meta.links || {};
         var exit = null;
         try { exit = JSON.parse(ls(LS_EXIT + owner) || 'null'); } catch (e) { }
         lsDel(LS_EXIT + owner);
@@ -303,6 +310,7 @@
         });
     }).then(function () {
         if (local && account) flushSoon(1000);
+        if (local) shareTorrServer();
         return local;
     })['catch'](function (e) {
         console.warn('⚠️ UserDataDB недоступна — данные хранит сервер:', e);
@@ -310,9 +318,32 @@
         return false;
     });
     function current() {
-        if (!stale) return Promise.resolve();
+        if (!stale) return fromPlayer();
         stale = false;
-        return readAll(owner).then(function (data) { mem = data; }, function () { });
+        return readAll(owner).then(function (data) { mem = data; }, function () { }).then(fromPlayer);
+    }
+    function appKeepsData() { return !account && !!(window.AndroidJS && typeof AndroidJS.takePlayerData === 'function'); }
+    function fromPlayer() {
+        if (!appKeepsData()) return Promise.resolve();
+        var rows = [];
+        try { rows = JSON.parse(AndroidJS.takePlayerData() || '[]'); } catch (e) { }
+        return Promise.all(rows.map(function (r) {
+            var at = r.at + clock;
+            return r.audioTrack === undefined ? saveTimecode(r, at) : savePref(r, 'audioTrack', at);
+        }));
+    }
+    function playerData(hash) {
+        if (!appKeepsData() || !local) return null;
+        var out = { audio: {} }, last = null, mine = {};
+        values(mem.prefs).forEach(function (p) {
+            if (p.hash !== hash || num(p.audioTrack) === null) return;
+            out.audio[p.fileId] = p.audioTrack;
+            if (!last || last.at < p.at) last = p;
+        });
+        if (last) out.audioLast = last.audioTrack;
+        Object.keys(links).forEach(function (k) { if (k.indexOf(hash + '|') === 0) mine[k] = links[k]; });
+        setMeta('links', mine);
+        return out;
     }
     function resumeOf(row, tv) {
         var m = row.mediaType === 'tv' ? tv[row.tmdbId] : mem.media['movie:' + row.tmdbId];
@@ -410,11 +441,12 @@
         if (q.mediaKey) tellServer(q.hash, [q.fileId], url);
         return t ? { success: true, timecode: t.timecode, duration: t.duration, timestamp: t.at } : { success: true, timecode: 0, duration: null };
     }
-    function savePref(b, field) {
+    function savePref(b, field, at) {
         var k = b.hash + '|' + b.fileId;
+        if (at && mem.prefs[k] && mem.prefs[k].at > at) return Promise.resolve();
         var row = Object.assign({ hash: String(b.hash), fileId: String(b.fileId), audioTrack: null, subtitleTrack: null }, mem.prefs[k]);
         row[field] = num(b[field]);
-        row.at = now();
+        row.at = at || now();
         return change([['prefs', k, row]]).then(function () { return { success: true }; });
     }
     function prefs(q) {
@@ -457,6 +489,7 @@
     }
     function saveConfig(b, url, init) {
         var saved = setMeta('torrserver', torrServerRow(b));
+        shareTorrServer();
         if (account || isHomeServer()) return net(url, init);
         return saved.then(function () { return { success: true, clientId: ls('clientId') }; });
     }
@@ -601,6 +634,7 @@
         handle: handle,
         saveOnExit: saveOnExit,
         favorites: favorites,
+        playerData: playerData,
         ready: ready,
         isLocalOnly: function () { return local === true && !account; },
         torrServer: function () { return ready.then(function () { return local && !account ? mem.meta.torrserver || null : null; }); }

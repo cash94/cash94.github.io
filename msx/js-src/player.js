@@ -3540,6 +3540,9 @@ function playInExternalPlayer(url, title, timecode, fromSearch) {
       // убьют или пропадёт питание, прогресс терялся целиком.
       timecode_api: SERVER_URL + '/api/timecode/save',
       client_id: localStorage.getItem('clientId') || null,
+      // Без учётной записи встроенный плеер (с 1.1.54) хранит позиции и озвучку
+      // на устройстве (user-data.js); null — шлёт на сервер, как раньше
+      local_data: window.UserData ? UserData.playerData(torrentHash) : null,
       timeline: { hash: torrentHash + '_' + fileId, time: seekTime, duration: 0, percent: 0 },
       poster: getCurrentItemPoster(),
       id: item && (item.tmdbId || item.id) || null,

@@ -1,4 +1,4 @@
-/* Собрано из js-src/player.js (tools/legacy-build), руками не править: be5fcbf5 */
+/* Собрано из js-src/player.js (tools/legacy-build), руками не править: 4b126ff0 */
 var currentEpisodeFiles = [];
 var currentEpisodeIndex = 0;
 var currentTorrentHash = null;
@@ -2516,6 +2516,7 @@ function playInExternalPlayer(url, title, timecode, fromSearch) {
       season: skipTarget ? skipTarget.season : (getTorrentSingleSeason(skipTorrent) || AppState.currentSeason || null),
       timecode_api: SERVER_URL + '/api/timecode/save',
       client_id: localStorage.getItem('clientId') || null,
+      local_data: window.UserData ? UserData.playerData(torrentHash) : null,
       timeline: { hash: torrentHash + '_' + fileId, time: seekTime, duration: 0, percent: 0 },
       poster: getCurrentItemPoster(),
       id: item && (item.tmdbId || item.id) || null,

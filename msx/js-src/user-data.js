@@ -40,6 +40,7 @@
     var LS_SERVER = 'userDataServer'; // сервер, который умеет /api/user-data
     var LS_EXIT = 'userDataExit:';    // позиция, записанная при закрытии страницы
     var LS_TICK = 'userDataTick';     // «данные изменились» — другим вкладкам
+    var LS_TS = 'userDataTorrServer'; // адрес гостя — каналам Android TV (MainActivity.kt)
 
     function ls(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
     function lsSet(key, val) { try { localStorage.setItem(key, val); } catch (e) { } }
@@ -126,6 +127,7 @@
         return write(owner, ops);
     }
     function setMeta(key, val) { return save([['meta', key, val]]); }
+    function shareTorrServer() { if (!account && mem.meta.torrserver) lsSet(LS_TS, JSON.stringify(mem.meta.torrserver)); }
 
     window.addEventListener('storage', function (e) { if (e.key === LS_TICK) stale = true; });
 
@@ -311,9 +313,13 @@
     /** Гость один раз забирает с сервера то, что тот хранил для него раньше */
     function importGuest() {
         var id = ls('clientId');
-        // Своего id ещё нет — на сервере ничего и не было. Отметку не ставим:
-        // со следующего запуска id будет, тогда и убедимся
-        if (!id) return Promise.resolve(false);
+        // Своего id ещё нет — забирать нечего, узнаём только, новый ли сервер (на
+        // запрос без id такой отвечает 400). Появится id — fresh() проверит и его
+        if (!id) {
+            return supported() ? Promise.resolve(true) : net(SERVER_URL + '/api/user-data').then(function (r) {
+                if (r.status === 400) lsSet(LS_SERVER, SERVER_URL);
+            });
+        }
         if (importing) return importing;
         importing = call('/api/user-data?clientId=' + encodeURIComponent(id)).then(function (d) {
             // Не дождались и работаем через сервер — заберём при следующем запуске
@@ -371,6 +377,7 @@
     var opened = openDB().then(function () { return readAll(owner); }).then(function (data) {
         mem = data;
         clock = mem.meta.clock || 0;
+        links = mem.meta.links || {};
         var exit = null;
         try { exit = JSON.parse(ls(LS_EXIT + owner) || 'null'); } catch (e) { }
         lsDel(LS_EXIT + owner);
@@ -389,6 +396,7 @@
         });
     }).then(function () {
         if (local && account) flushSoon(1000);
+        if (local) shareTorrServer();
         return local;
     })['catch'](function (e) {
         console.warn('⚠️ UserDataDB недоступна — данные хранит сервер:', e);
@@ -396,11 +404,44 @@
         return false;
     });
 
-    /** Другая вкладка записала своё — перечитываем базу */
+    /** Другая вкладка записала своё — перечитываем базу; встроенный плеер — забираем */
     function current() {
-        if (!stale) return Promise.resolve();
+        if (!stale) return fromPlayer();
         stale = false;
-        return readAll(owner).then(function (data) { mem = data; }, function () { });
+        return readAll(owner).then(function (data) { mem = data; }, function () { }).then(fromPlayer);
+    }
+
+    // ==================== ВСТРОЕННЫЙ ПЛЕЕР ANDROID ====================
+    //
+    // С учётной записью он сам пишет на сервер, без неё — в свою память
+    // (PlayerLocalData.kt), а мы забираем оттуда позиции и озвучку.
+
+    function appKeepsData() { return !account && !!(window.AndroidJS && typeof AndroidJS.takePlayerData === 'function'); }
+
+    function fromPlayer() {
+        if (!appKeepsData()) return Promise.resolve();
+        var rows = [];
+        try { rows = JSON.parse(AndroidJS.takePlayerData() || '[]'); } catch (e) { }
+        return Promise.all(rows.map(function (r) {
+            var at = r.at + clock;
+            return r.audioTrack === undefined ? saveTimecode(r, at) : savePref(r, 'audioTrack', at);
+        }));
+    }
+
+    /** Данные для запуска плеера (local_data): озвучка по файлам раздачи. null — хранит сервер */
+    function playerData(hash) {
+        if (!appKeepsData() || !local) return null;
+        var out = { audio: {} }, last = null, mine = {};
+        values(mem.prefs).forEach(function (p) {
+            if (p.hash !== hash || num(p.audioTrack) === null) return;
+            out.audio[p.fileId] = p.audioTrack;
+            if (!last || last.at < p.at) last = p;
+        });
+        if (last) out.audioLast = last.audioTrack;
+        // Плеер фильма не знает, а страницу могут закрыть вместе с ним
+        Object.keys(links).forEach(function (k) { if (k.indexOf(hash + '|') === 0) mine[k] = links[k]; });
+        setMeta('links', mine);
+        return out;
     }
 
     // ==================== ИСТОРИЯ ====================
@@ -527,11 +568,12 @@
 
     // ==================== ДОРОЖКИ ====================
 
-    function savePref(b, field) {
+    function savePref(b, field, at) {
         var k = b.hash + '|' + b.fileId;
+        if (at && mem.prefs[k] && mem.prefs[k].at > at) return Promise.resolve();
         var row = Object.assign({ hash: String(b.hash), fileId: String(b.fileId), audioTrack: null, subtitleTrack: null }, mem.prefs[k]);
         row[field] = num(b[field]);
-        row.at = now();
+        row.at = at || now();
         return change([['prefs', k, row]]).then(function () { return { success: true }; });
     }
 
@@ -588,6 +630,7 @@
 
     function saveConfig(b, url, init) {
         var saved = setMeta('torrserver', torrServerRow(b));
+        shareTorrServer();
         if (account || isHomeServer()) return net(url, init);
         return saved.then(function () { return { success: true, clientId: ls('clientId') }; });
     }
@@ -758,6 +801,7 @@
         handle: handle,
         saveOnExit: saveOnExit,
         favorites: favorites,
+        playerData: playerData,
         ready: ready,
         /** Данные только на этом устройстве: учётной записи нет */
         isLocalOnly: function () { return local === true && !account; },
