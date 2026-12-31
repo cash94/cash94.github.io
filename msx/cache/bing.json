@@ -1,6 +1,12 @@
 {
  "images": [
   {
+   "url": "https://www.bing.com/th?id=OHR.LondonNYE_ROW5579559017_1920x1080.jpg",
+   "title": "Big Ben at midnight on New Year's Eve, London, England",
+   "copyright": "© oversnap/Getty Images",
+   "date": "20261231"
+  },
+  {
    "url": "https://www.bing.com/th?id=OHR.CastleCalascio_ROW5486259144_1920x1080.jpg",
    "title": "Rocca Calascio castle, Abruzzo, Italy",
    "copyright": "© Robert Harding/Adobe Stock",
@@ -83,12 +89,6 @@
    "title": "Snow geese fly in Bosque del Apache wildlife refuge, New Mexico, USA",
    "copyright": "© John Morrison/Getty Images",
    "date": "20261217"
-  },
-  {
-   "url": "https://www.bing.com/th?id=OHR.Pokljuka_ROW6861386147_1920x1080.jpg",
-   "title": "Spruce forest and mountains at sunrise, Pokljuka, Slovenia",
-   "copyright": "© 24K-Production/Alamy",
-   "date": "20261216"
   }
  ]
 }
