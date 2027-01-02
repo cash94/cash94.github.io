@@ -1,0 +1,257 @@
+/* Собрано из css-src/flex-gap-fallback.css (tools/legacy-build), руками не править: f810708b */
+html.no-flex-gap .action-row > *,
+html.no-flex-gap .section-header > *,
+html.no-flex-gap .detail-progress-info > * {
+  margin-right:12px;
+  margin-bottom:12px;
+}
+html.no-flex-gap .action-row > *:last-child,
+html.no-flex-gap .section-header > *:last-child,
+html.no-flex-gap .detail-progress-info > *:last-child {
+  margin-right: 0;
+}
+html.no-flex-gap .view-tabs > * + *,
+html.no-flex-gap .volume-container > * + * {
+  margin-left:8px;
+}
+html.no-flex-gap .search-input-group > * + * {
+  margin-left:8.56px;
+}
+html.no-flex-gap .search-filters > * {
+  margin-right:10.7px;
+  margin-bottom:10.7px;
+}
+html.no-flex-gap .search-filters > *:last-child {
+  margin-right: 0;
+}
+html.no-flex-gap .progress-content > * + * {
+  margin-top:4px;
+}
+html.no-flex-gap .catalog-row-track > * + * {
+  margin-left:18px;
+}
+html.no-flex-gap .detail-header > * {
+  margin-right:18px;
+}
+html.no-flex-gap .detail-header > :last-child {
+  margin-right:0;
+}
+html.no-flex-gap .detail-progress-content > * {
+  margin-top:0;
+}
+html.no-flex-gap .detail-progress-content > * {
+  margin-right:12px;
+  margin-bottom:12px;
+}
+html.no-flex-gap .detail-progress-content > *:last-child {
+  margin-right: 0;
+}
+html.no-flex-gap .files-list > * + * {
+  margin-left:12px;
+}
+html.no-flex-gap .catalog-detail-meta > * {
+  margin-right:9.85px;
+  margin-bottom:9.85px;
+}
+html.no-flex-gap .catalog-detail-meta > *:last-child {
+  margin-right: 0;
+}
+html.no-flex-gap .catalog-trailer-meta > * + * {
+  margin-left:9.21px;
+}
+html.no-flex-gap .catalog-row-title > * + * {
+  margin-left:10px;
+}
+html.no-flex-gap #catalog-detail-actions > *,
+html.no-flex-gap .catalog-detail-actions > * {
+  margin-right:14px;
+  margin-bottom:14px;
+}
+html.no-flex-gap #catalog-detail-actions > *:last-child,
+html.no-flex-gap .catalog-detail-actions > *:last-child {
+  margin-right: 0;
+}
+html.no-flex-gap .catalog-watch-btn > * + *,
+html.no-flex-gap #catalog-watch-btn > * + *,
+html.no-flex-gap .catalog-trailer-btn > * + *,
+html.no-flex-gap #catalog-trailer-btn > * + *,
+html.no-flex-gap .detail-progress-btn > * + *,
+html.no-flex-gap #detail-progress-btn > * + *,
+html.no-flex-gap .catalog-toggle-overview-btn > * + *,
+html.no-flex-gap #catalog-toggle-overview-btn > * + * {
+  margin-left:6px;
+}
+html.no-flex-gap .catalog-show-all .show-all-inner > * + * {
+  margin-top:14px;
+}
+@media (max-width: 768px) {
+  html.no-flex-gap .detail-progress-content > * {
+    margin-right:0;
+    margin-bottom:0;
+  }
+  html.no-flex-gap .detail-progress-content > * + * {
+    margin-top:12px;
+  }
+}
+@media screen and (min-width: 960px) and (max-width: 1399px) {
+  html.no-flex-gap .detail-progress-content > * {
+    margin-top:0;
+  }
+  html.no-flex-gap .detail-progress-content > * {
+    margin-right:12.36px;
+    margin-bottom:12.36px;
+  }
+  html.no-flex-gap .detail-progress-content > *:last-child {
+    margin-right: 0;
+  }
+  html.no-flex-gap .detail-progress-info > * {
+    margin-right:12.36px;
+    margin-bottom:12.36px;
+  }
+  html.no-flex-gap .detail-progress-info > *:last-child {
+    margin-right: 0;
+  }
+  html.no-flex-gap .catalog-detail-meta > * {
+    margin-right:10.15px;
+    margin-bottom:10.15px;
+  }
+  html.no-flex-gap .catalog-detail-meta > *:last-child {
+    margin-right: 0;
+  }
+  html.no-flex-gap .catalog-trailer-meta > * + * {
+    margin-left:9.49px;
+  }
+  html.no-flex-gap .search-input-group > * + * {
+    margin-left:8.82px;
+  }
+  html.no-flex-gap .search-filters > * {
+    margin-right:11.02px;
+    margin-bottom:11.02px;
+  }
+  html.no-flex-gap .search-filters > *:last-child {
+    margin-right: 0;
+  }
+}
+@media screen and (min-width: 1400px) {
+  html.no-flex-gap .detail-progress-content > * {
+    margin-top:0;
+  }
+  html.no-flex-gap .detail-progress-content > * {
+    margin-right:15px;
+    margin-bottom:15px;
+  }
+  html.no-flex-gap .detail-progress-content > *:last-child {
+    margin-right: 0;
+  }
+  html.no-flex-gap .detail-progress-info > * {
+    margin-right:15px;
+    margin-bottom:15px;
+  }
+  html.no-flex-gap .detail-progress-info > *:last-child {
+    margin-right: 0;
+  }
+  html.no-flex-gap .catalog-detail-meta > * {
+    margin-right:12.31px;
+    margin-bottom:12.31px;
+  }
+  html.no-flex-gap .catalog-detail-meta > *:last-child {
+    margin-right: 0;
+  }
+  html.no-flex-gap .catalog-trailer-meta > * + * {
+    margin-left:11.51px;
+  }
+  html.no-flex-gap .search-input-group > * + * {
+    margin-left:10.7px;
+  }
+  html.no-flex-gap .search-filters > * {
+    margin-right:13.38px;
+    margin-bottom:13.38px;
+  }
+  html.no-flex-gap .search-filters > *:last-child {
+    margin-right: 0;
+  }
+}
+@media screen and (max-width: 1024px) {
+  html.no-flex-gap .detail-header > * {
+    margin-right:14px;
+  }
+  html.no-flex-gap .detail-header > :last-child {
+    margin-right:0;
+  }
+}
+@media screen and (max-width: 600px) {
+  html.no-flex-gap .detail-header > * {
+    margin-right:10px;
+  }
+  html.no-flex-gap .detail-header > :last-child {
+    margin-right:0;
+  }
+}
+@media (min-width: 720px) and (max-width: 960px) {
+  html.no-flex-gap .catalog-row-title > * + * {
+    margin-left:8px;
+  }
+  html.no-flex-gap .catalog-row-track > * + * {
+    margin-left:14px;
+  }
+  html.no-flex-gap .catalog-show-all .show-all-inner > * + * {
+    margin-top:10px;
+  }
+}
+@media screen and (min-width: 720px) and (max-width: 1024px) and (max-height: 620px) {
+  html.no-flex-gap .catalog-row-title > * + * {
+    margin-left:6px;
+  }
+  html.no-flex-gap .catalog-row-track > * + * {
+    margin-left:10px;
+  }
+  html.no-flex-gap .detail-header > * {
+    margin-right:12px;
+  }
+  html.no-flex-gap .detail-header > :last-child {
+    margin-right:0;
+  }
+  html.no-flex-gap .catalog-detail-meta > * {
+    margin-right:6px;
+    margin-bottom:6px;
+  }
+  html.no-flex-gap .catalog-detail-meta > *:last-child {
+    margin-right: 0;
+  }
+  html.no-flex-gap #catalog-detail-actions > *,
+  html.no-flex-gap .catalog-detail-actions > * {
+    margin-right:10px;
+    margin-bottom:10px;
+  }
+  html.no-flex-gap #catalog-detail-actions > *:last-child,
+  html.no-flex-gap .catalog-detail-actions > *:last-child {
+    margin-right: 0;
+  }
+  html.no-flex-gap .catalog-detail-actors-grid > * + *,
+  html.no-flex-gap #catalog-detail-actors > * + *,
+  html.no-flex-gap .catalog-detail-recommendations-grid > * + *,
+  html.no-flex-gap #catalog-detail-recommendations > * + * {
+    margin-left:12px;
+  }
+}
+html.no-flex-gap .fg-col-5 > * + * {
+  margin-top:5px;
+}
+html.no-flex-gap .fg-row-15 > * + * {
+  margin-left:15px;
+}
+html.no-flex-gap .fg-wrap-15 > * {
+  margin-right:15px;
+  margin-bottom:15px;
+}
+html.no-flex-gap .fg-wrap-15 > *:last-child {
+  margin-right: 0;
+}
+html.no-flex-gap .fg-row-10 > * + * {
+  margin-left:10px;
+}
+@supports not (aspect-ratio: 2/3) {
+  .catalog-row-card .torrent-poster {
+    padding-bottom: 0;
+  }
+}

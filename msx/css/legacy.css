@@ -1,0 +1,83 @@
+/* Собрано из css-src/legacy.css (tools/legacy-build), руками не править: b93b94b7 */
+html.legacy-browser {
+  --safe-top: 0px;
+  --safe-left: 0px;
+  --safe-right: 0px;
+}
+html.legacy-browser #home-topbar {
+  position: relative;
+}
+html.legacy-browser #detail-view::before {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  margin-bottom: 0;
+}
+html.legacy-browser #catalog-grid,
+html.legacy-browser #torrents-grid,
+html.legacy-browser .global-search-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  margin-right: -10px;
+}
+html.legacy-browser #catalog-grid > *,
+html.legacy-browser #torrents-grid > *,
+html.legacy-browser .global-search-grid > * {
+  flex: 0 0 auto;
+  width: calc(100% / 5 - 10px - 0.05px);
+  margin: 0 10px 10px 0;
+}
+html.legacy-browser #catalog-grid > [style*="grid-column"],
+html.legacy-browser #torrents-grid > [style*="grid-column"],
+html.legacy-browser .global-search-grid > [style*="grid-column"],
+html.legacy-browser #catalog-grid > .catalog-chunk-spacer,
+html.legacy-browser #catalog-grid > .catalog-header,
+html.legacy-browser #catalog-grid > .load-more-trigger {
+  width: calc(100% - 10px);
+}
+html.legacy-browser #catalog-detail-trailers[style*="grid"] {
+  display: flex !important;
+  flex-wrap: wrap;
+  margin-right: -16px;
+}
+html.legacy-browser #catalog-detail-trailers[style*="grid"] > * {
+  flex: 0 0 auto;
+  width: calc(100% / 6 - 16px - 0.05px);
+  margin: 0 16px 16px 0;
+}
+html.legacy-browser .catalog-detail-row-msg {
+  width: 100%;
+}
+html.legacy-browser #config-screen .checkbox-container > span::after {
+  -webkit-transition: right 0.2s ease;
+  transition: right 0.2s ease;
+}
+html.legacy-browser #config-screen .checkbox-container input:checked + span::after {
+  -webkit-transform: none;
+  transform: none;
+  right: 23px;
+}
+html.legacy-browser .ui-checkbox > span::after {
+  -webkit-transition: right 0.2s ease;
+  transition: right 0.2s ease;
+}
+html.legacy-browser .ui-checkbox input:checked + span::after {
+  -webkit-transform: none;
+  transform: none;
+  right: 23px;
+}
+html.legacy-browser #home-hero.home-hero-playing .home-hero-video {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+html.legacy-browser .search-input-header::-webkit-input-placeholder {
+  color: #888;
+}
+html.legacy-browser .search-input-screen::-webkit-input-placeholder {
+  color: #6d7686;
+}
+html.legacy-browser #config-screen .text-input::-webkit-input-placeholder {
+  color: #5c5c66;
+}
